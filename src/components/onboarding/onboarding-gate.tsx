@@ -30,11 +30,13 @@ export function OnboardingGate() {
     loading,
     profile,
     profileLoading,
+    profileError,
     refreshProfile,
     sendVerificationEmail,
     refreshVerification,
     signOutUser,
   } = useAuth();
+  const [retrying, setRetrying] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -172,6 +174,52 @@ export function OnboardingGate() {
 
   /* ─── profile loading → keep wizard hidden until we know resume state ─── */
   if (profileLoading || profile === null) {
+    // Profile fetch failed (server/config issue) → explicit error + retry.
+    // NEVER remain stuck on "Preparing workspace".
+    if (!profileLoading && profileError && user?.emailVerified !== false) {
+      return (
+        <div className="min-h-screen bg-[#FBFBFA] flex items-center justify-center px-4">
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="w-full max-w-md bg-white border border-[#EFEFEA] p-8 space-y-5 text-center relative overflow-hidden"
+          >
+            <span aria-hidden="true" className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-80" />
+            <div className="space-y-2.5">
+              <h1 className="text-xl font-light tracking-tight">We couldn&apos;t finish setting up your workspace.</h1>
+              <p className="text-xs text-[#66666E] leading-relaxed">
+                Your account was created, but Rankly couldn&apos;t load your workspace
+                settings. This is temporary — please try again.
+              </p>
+            </div>
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={async () => {
+                  setRetrying(true);
+                  await refreshProfile();
+                  setRetrying(false);
+                }}
+                disabled={retrying}
+                className="w-full inline-flex items-center justify-center gap-2 bg-[#121214] px-4 py-3 min-h-[46px] text-xs font-medium text-white hover:bg-black transition-colors cursor-pointer disabled:opacity-60 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
+              >
+                {retrying ? "Retrying…" : "Try again"}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await signOutUser();
+                  router.replace("/login?next=/onboarding");
+                }}
+                className="text-[11px] font-mono text-[#8C8C94] hover:text-[#121214] underline underline-offset-2 cursor-pointer min-h-[36px]"
+              >
+                Sign out
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      );
+    }
     return <OnboardingSkeleton label="Preparing your workspace…" />;
   }
 

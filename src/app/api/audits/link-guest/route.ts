@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAdminConfigured, verifyAuthToken } from "@/lib/firebase/admin";
+import {
+  FirebaseAdminUnavailableError,
+  verifyAuthToken,
+  type AuthContext,
+} from "@/lib/firebase/admin";
 import { linkGuestAudits } from "@/lib/firebase/firestore-repo";
 import { readGuestId } from "@/lib/auth/guest";
 
@@ -12,19 +16,24 @@ export const dynamic = "force-dynamic";
  * so a user can never claim another visitor's audits.
  */
 export async function POST(req: NextRequest) {
-  const authCtx = await verifyAuthToken(req.headers.get("authorization"));
-  if (!isAdminConfigured()) {
-    // Production misconfiguration: tokens cannot be verified at all. This is
-    // NOT the caller's fault — fail loudly with a distinct server error.
-    console.error("[auth] Firebase Admin not configured — cannot verify tokens.");
-    return NextResponse.json(
-      {
-        success: false,
-        error: "FIREBASE_ADMIN_NOT_CONFIGURED",
-        message: "Rankly's authentication service isn't configured on this deployment.",
-      },
-      { status: 503 }
-    );
+  let authCtx: AuthContext | null = null;
+  try {
+    authCtx = await verifyAuthToken(req.headers.get("authorization"));
+  } catch (err) {
+    if (err instanceof FirebaseAdminUnavailableError) {
+      // Server-side Firebase infrastructure failure — never mask as 401.
+      console.error("[auth] Admin unavailable:", err.message);
+      return NextResponse.json(
+        {
+          success: false,
+          error: "FIREBASE_ADMIN_UNAVAILABLE",
+          message:
+            "Rankly's authentication service is temporarily unavailable. Please try again shortly.",
+        },
+        { status: 503 }
+      );
+    }
+    throw err;
   }
 
   if (!authCtx) {

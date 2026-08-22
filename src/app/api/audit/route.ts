@@ -12,6 +12,7 @@ import {
   verifyAuthToken,
   isProductionDeployment,
 } from "@/lib/firebase/admin";
+import { FirebaseAdminUnavailableError } from "@/lib/firebase/admin";
 import {
   saveAuditToFirestore,
   getAuditFromFirestore,
@@ -22,6 +23,7 @@ import {
   checkIpFirestoreLimit,
 } from "@/lib/firebase/firestore-repo";
 import { attachGuestCookie, readGuestId, createGuestId } from "@/lib/auth/guest";
+import type { AuthContext } from "@/lib/firebase/admin";
 import type { AuditVisibility } from "@/lib/firebase/firestore-repo";
 import { detectPageType } from "@/lib/seo/page-classifier";
 import { SeoAuditReport } from "@/types/audit";
@@ -162,7 +164,26 @@ export async function POST(req: NextRequest) {
   }
 
   // 4. Authentication context (optional — guests are supported)
-  const authCtx = await verifyAuthToken(req.headers.get("authorization"));
+  // Admin infrastructure failure → 503, never a misleading 401.
+  let authCtx: AuthContext | null = null;
+  try {
+    authCtx = await verifyAuthToken(req.headers.get("authorization"));
+  } catch (err) {
+    if (err instanceof FirebaseAdminUnavailableError) {
+      console.error("[auth] Admin unavailable during audit:", err.message);
+      return NextResponse.json(
+        {
+          success: false,
+          stage: "VALIDATING",
+          error: "FIREBASE_ADMIN_UNAVAILABLE",
+          message:
+            "Rankly's authentication service is temporarily unavailable. Please try again shortly.",
+        },
+        { status: 503 }
+      );
+    }
+    throw err;
+  }
 
   // 4b. Resolve guest identity (signed httpOnly cookie) for unauthenticated users
   let guestId: string | null = null;

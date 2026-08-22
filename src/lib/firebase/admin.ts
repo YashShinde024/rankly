@@ -56,6 +56,8 @@ export function isProductionDeployment(): boolean {
 }
 
 let configLogged = false;
+/** Captured initialization failure so verification can distinguish case C. */
+let initError: Error | null = null;
 function logConfigOnce() {
   if (configLogged) return;
   configLogged = true;
@@ -63,7 +65,6 @@ function logConfigOnce() {
   if (missing.length > 0) {
     console.warn(
       `[firebase/admin] Admin SDK DISABLED — missing env vars: ${missing.join(", ")}. ` +
-        "Protected endpoints will return 401 and audits will use the legacy fallback store. " +
         "Set these in Vercel → Settings → Environment Variables."
     );
   } else {
@@ -73,7 +74,12 @@ function logConfigOnce() {
 
 function getAdminApp(): App | null {
   logConfigOnce();
-  if (!isAdminConfigured()) return null;
+  if (!isAdminConfigured()) {
+    initError = new Error(
+      `Missing server env vars: ${missingAdminVars().join(", ")}`
+    );
+    return null;
+  }
 
   try {
     if (getApps().length > 0) {
@@ -89,9 +95,10 @@ function getAdminApp(): App | null {
       projectId: process.env.FIREBASE_PROJECT_ID,
     });
   } catch (err) {
+    initError = err instanceof Error ? err : new Error(String(err));
     console.error(
       "[firebase/admin] Failed to initialize Admin SDK. Check FIREBASE_PRIVATE_KEY format:",
-      err instanceof Error ? err.message : err
+      initError.message
     );
     return null;
   }
@@ -110,20 +117,44 @@ export function getAdminDb(): Firestore | null {
 }
 
 /**
- * Verify a Firebase ID token from an Authorization: Bearer header value.
- * Returns the auth context or null when absent/invalid.
+ * Thrown when the Admin SDK itself cannot initialize or load (missing env
+ * vars, bad credentials, ESM/CJS runtime failure) — a SERVER problem that
+ * must surface as 503, never as a user-facing 401.
+ */
+export class FirebaseAdminUnavailableError extends Error {
+  readonly code = "FIREBASE_ADMIN_UNAVAILABLE";
+  constructor(cause: unknown) {
+    super(
+      "Firebase Admin SDK is unavailable: " +
+        (cause instanceof Error ? cause.message : String(cause))
+    );
+    this.name = "FirebaseAdminUnavailableError";
+  }
+}
+
+/**
+ * Three-state token verification:
+ *   A. No/blank Authorization header → returns null (unauthenticated, 401)
+ *   B. Present but invalid/expired token → returns null (401)
+ *   C. Admin infrastructure cannot initialize/load → THROWS
+ *      FirebaseAdminUnavailableError (routes must answer 503)
+ *
+ * Routes wrap calls in try/catch and translate case C — a configuration or
+ * runtime failure must never be masked as an invalid user credential.
  */
 export async function verifyAuthToken(authHeader: string | null): Promise<AuthContext | null> {
+  // A. Unauthenticated
   if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
   const token = authHeader.slice(7).trim();
   if (!token) return null;
 
   const app = getAdminApp();
+
+  // C. Infrastructure/configuration unavailable
   if (!app) {
-    // Admin SDK unavailable — cannot verify ANY token. This is the root cause
-    // of production 401s when FIREBASE_* env vars are missing on Vercel.
-    console.warn("[firebase/admin] Token verification skipped: Admin SDK not configured.");
-    return null;
+    const cause = initError ?? new Error("Admin SDK not configured (check server env vars)");
+    console.error("[firebase/admin] Verification unavailable:", cause.message);
+    throw new FirebaseAdminUnavailableError(cause);
   }
 
   try {
@@ -140,11 +171,21 @@ export async function verifyAuthToken(authHeader: string | null): Promise<AuthCo
           : (decoded.firebase?.sign_in_provider ?? "password"),
     };
   } catch (err) {
+    // C. If loading the auth module itself failed (runtime/bundling issue),
+    // that is infrastructure — not an invalid token.
+    const msg = err instanceof Error ? err.message : String(err);
+    if (
+      /ERR_REQUIRE_ESM|ERR_MODULE_NOT_FOUND|Cannot find (module|package)/i.test(msg) ||
+      !(err instanceof Error)
+    ) {
+      console.error("[firebase/admin] Auth module load/runtime failure:", msg);
+      throw new FirebaseAdminUnavailableError(err);
+    }
+
+    // B. Invalid / expired / malformed token → caller answers 401.
     console.warn(
       "[firebase/admin] ID token verification failed:",
-      err instanceof Error
-        ? `${(err as { code?: string }).code ?? "unknown"} ${err.message}`
-        : err
+      `${(err as { code?: string }).code ?? "unknown"} ${msg}`
     );
     return null;
   }

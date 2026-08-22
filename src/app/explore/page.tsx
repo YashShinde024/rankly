@@ -6,6 +6,7 @@ import { RanklyIndexView } from "@/components/explore/rankly-index-view";
 import { auditStore } from "@/lib/store/audit-store";
 import { ArrowRight, Shield } from "lucide-react";
 import type { Metadata } from "next";
+import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,8 @@ export default async function ExplorePage() {
             </div>
 
             <h1 className="mt-3 text-3xl sm:text-5xl font-light tracking-tight text-[#121214]">
-              Rankly Index
+              Explore website{" "}
+              <SpectralEnding>intelligence.</SpectralEnding>
             </h1>
 
             <p className="mt-3 text-sm sm:text-base text-[#121214] font-medium">
