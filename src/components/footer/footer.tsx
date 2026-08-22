@@ -11,6 +11,7 @@ import {
 const PRODUCT_LINKS = [
   { href: "/how-it-works", label: "How it works" },
   { href: "/explore", label: "Rankly Index" },
+  { href: "/blog", label: "Blog" },
   { href: "/", label: "Analyze website" },
 ];
 

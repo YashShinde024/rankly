@@ -27,7 +27,7 @@ export function Navbar() {
   const menuRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   const router = useRouter();
-  const { user, loading: authLoading, signOutUser } = useAuth();
+  const { user, loading: authLoading, signOutUser, profile } = useAuth();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -67,7 +67,22 @@ export function Navbar() {
     .join("")
     .toUpperCase();
 
+  /** Analyze CTA routing: guest ? login; incomplete onboarding ? wizard; else home hero. */
+  function handleAnalyzeClick() {
+    setMobileOpen(false);
+    if (!user) {
+      router.push("/login?next=/onboarding");
+      return;
+    }
+    if (profile && !profile.onboardingCompleted) {
+      router.push("/onboarding");
+      return;
+    }
+    router.push("/");
+  }
+
   async function handleSignOut() {
+
     setMenuOpen(false);
     await signOutUser();
     router.push("/");
@@ -217,7 +232,7 @@ export function Navbar() {
             </Link>
           )}
 
-          <button onClick={() => router.push("/")} className="group block relative cursor-pointer">
+          <button onClick={handleAnalyzeClick} className="group block relative cursor-pointer">
             <AiAccent variant="border" className="transition-transform group-hover:scale-[1.03]">
               <span className="px-3.5 py-1.5 text-xs font-medium flex items-center gap-1.5 text-white">
                 <span>Analyze website</span>
@@ -340,13 +355,7 @@ export function Navbar() {
                     Sign out
                   </button>
                 )}
-                <button
-                  onClick={() => {
-                    setMobileOpen(false);
-                    router.push("/");
-                  }}
-                  className="w-full"
-                >
+                <button onClick={handleAnalyzeClick} className="w-full">
                   <AiAccent variant="border" className="w-full">
                     <span className="w-full py-2.5 min-h-[44px] text-xs font-medium flex items-center justify-center gap-1.5 text-white">
                       <span>Analyze website</span>

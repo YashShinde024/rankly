@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowRight, Globe, FileSearch, AlertCircle } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { authenticatedFetch } from "@/lib/firebase/api";
 import { AuthGateModal } from "@/components/auth/auth-gate-modal";
 
 interface ReportRow {
@@ -36,20 +37,20 @@ function ScoreBadge({ label, value }: { label: string; value: number }) {
 }
 
 export function MyReportsView() {
-  const { user, loading: authLoading, getIdToken } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [reports, setReports] = useState<ReportRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const token = await getIdToken();
-      if (!token) return;
-      const res = await fetch("/api/me/reports", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      // authenticatedFetch throws UnauthenticatedError when signed out —
+      // the effect already gates on `user`, so this is a safety net.
+      const res = await authenticatedFetch("/api/me/reports");
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setReports(data.reports);
+      } else if (res.status === 401) {
+        setReports([]); // signed out mid-session — don't show a scary error
       } else {
         setReports([]);
         setLoadError(data?.message || "Couldn't load your reports. Please refresh to retry.");
@@ -58,7 +59,7 @@ export function MyReportsView() {
       setReports([]);
       setLoadError("Network issue while loading your reports. Please refresh to retry.");
     }
-  }, [getIdToken]);
+  }, []);
 
   useEffect(() => {
     // Mount-time data fetch: all state updates happen after the awaited token

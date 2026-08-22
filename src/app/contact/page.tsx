@@ -5,6 +5,7 @@ import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { ContactForm } from "@/components/contact/contact-form";
 import { Reveal } from "@/components/ui/reveal";
+import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 export const metadata: Metadata = {
   title: "Contact — Talk to the Rankly Team",
@@ -27,9 +28,9 @@ export default function ContactPage() {
             </span>
             <h1 className="mt-4 text-4xl sm:text-5xl font-light tracking-tight leading-[1.1]">
               Let&apos;s talk about{" "}
-              <span className="spectral-text">
+              <SpectralEnding>
                 your visibility.
-              </span>
+              </SpectralEnding>
             </h1>
             <p className="mt-5 text-sm sm:text-base text-[#66666E] leading-relaxed">
               Whether it&apos;s feedback on an audit report, a technical issue, a feature idea, or

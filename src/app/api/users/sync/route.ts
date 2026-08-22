@@ -4,10 +4,22 @@ import { ensureUserProfile } from "@/lib/firebase/firestore-repo";
 
 export const dynamic = "force-dynamic";
 
+const VALID_GOALS = new Set(["all", "seo", "aeo", "geo"]);
+const VALID_TYPE_RE = /^[a-z]{2,16}$/;
+
+interface SyncBody {
+  nickname?: unknown;
+  onboarding?: unknown;
+  onboardingStep?: unknown;
+  onboardingCompleted?: unknown;
+}
+
 /**
  * POST /api/users/sync
- * Creates/updates the caller's Firestore profile after sign-in.
- * Body (optional): { nickname?: string }
+ * Creates/updates the caller's Firestore profile after sign-in, and persists
+ * onboarding drafts (nickname, website type, goals, current step) so a user
+ * who leaves midway can resume.
+ *
  * Identity comes exclusively from the verified ID token — never the body.
  */
 export async function POST(req: NextRequest) {
@@ -19,15 +31,38 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let nickname: string | undefined;
+  let body: SyncBody = {};
   try {
-    const body = await req.json();
-    if (body && typeof body.nickname === "string" && body.nickname.trim().length <= 60) {
-      nickname = body.nickname.trim();
-    }
+    body = (await req.json()) as SyncBody;
   } catch {
     // empty body is fine
   }
+
+  const nickname =
+    typeof body.nickname === "string" && body.nickname.trim().length > 0 && body.nickname.trim().length <= 60
+      ? body.nickname.trim()
+      : undefined;
+
+  let onboarding: { websiteType?: string; goals?: string } | undefined;
+  if (body.onboarding && typeof body.onboarding === "object") {
+    const ob = body.onboarding as Record<string, unknown>;
+    onboarding = {};
+    if (typeof ob.websiteType === "string" && VALID_TYPE_RE.test(ob.websiteType)) {
+      onboarding.websiteType = ob.websiteType;
+    }
+    if (typeof ob.goals === "string" && VALID_GOALS.has(ob.goals)) {
+      onboarding.goals = ob.goals;
+    }
+    if (Object.keys(onboarding).length === 0) onboarding = undefined;
+  }
+
+  const onboardingStep =
+    typeof body.onboardingStep === "number" && Number.isFinite(body.onboardingStep)
+      ? Math.max(1, Math.min(5, Math.round(body.onboardingStep)))
+      : undefined;
+
+  const onboardingCompleted =
+    typeof body.onboardingCompleted === "boolean" ? body.onboardingCompleted : undefined;
 
   try {
     await ensureUserProfile(
@@ -38,7 +73,7 @@ export async function POST(req: NextRequest) {
         photoURL: authCtx.picture,
         provider: authCtx.provider,
       },
-      { nickname, markLogin: true }
+      { nickname, markLogin: true, onboarding, onboardingStep, onboardingCompleted }
     );
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (err) {

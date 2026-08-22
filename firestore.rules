@@ -8,13 +8,15 @@ service cloud.firestore {
     // ---- users/{uid} -------------------------------------------------
     // A user may read/update ONLY their own profile. Creation happens
     // server-side (Admin SDK) after token verification; clients may update
-    // only safe profile fields.
+    // only safe profile fields (nickname + onboarding draft/completion).
     match /users/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow update: if request.auth != null
                     && request.auth.uid == uid
                     && request.resource.data.diff(resource.data).affectedKeys()
-                       .hasOnly(['nickname', 'displayName', 'photoURL', 'updatedAt']);
+                       .hasOnly(['nickname', 'displayName', 'photoURL', 'updatedAt',
+                                 'onboardingCompleted', 'onboardingStep',
+                                 'onboarding']);
       allow create, delete: if false; // server-managed
     }
 

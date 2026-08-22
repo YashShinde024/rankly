@@ -195,7 +195,7 @@ export function DetailedChecksTable({ checks }: DetailedChecksTableProps) {
 
                     {chk.codeSnippet && (
                       <div className="mt-2">
-                        <pre className="bg-[#18181B] p-3 text-[11px] font-mono text-white overflow-x-auto">
+                        <pre className="bg-[#18181B] p-3 text-[11px] font-mono text-white overflow-x-auto scroll-subtle">
                           <code>{chk.codeSnippet}</code>
                         </pre>
                       </div>

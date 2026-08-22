@@ -52,10 +52,10 @@ Google sign-in and email verification links only work on authorized domains.
 
 | Collection        | Purpose | Written by |
 |-------------------|---------|------------|
-| `users/{uid}`     | Profile: uid, email, nickname, photoURL, provider, createdAt, updatedAt, lastLoginAt | Admin SDK (create), owner (limited field updates) |
+| `users/{uid}`     | Profile: uid, email, nickname, photoURL, provider, `onboardingCompleted`, `onboardingStep`, `onboarding {websiteType, goals}`, createdAt/updatedAt/lastLoginAt | Admin SDK (create), owner (limited field updates) |
 | `audits/{auditId}`| Full report + index card + scores + ownership (`userId`) + visibility (`public`/`private`) + `analysisType`, `websiteType`, `nextAllowedAt`; guest docs add `expiresAt` (+7 days) | Admin SDK only |
 | `domains/{hostname}` | 7-day canonical-domain cooldown source of truth (`latestAuditId`, `lastAuditAt`, `nextAllowedAt`) | Admin SDK only |
-| `guests/{guestId}`   | Guest free-analysis consumption flag (signed httpOnly cookie identity) | Admin SDK only |
+| `guests/{guestId}`   | Guest free-analysis consumption flag (signed httpOnly cookie identity; legacy backstop — UI now requires auth before analysis) | Admin SDK only |
 
 Document ID for audits is the public report code (`RKL-XXXXXX`), so report URLs are stable:
 `/audit/RKL-A1B2C3`.

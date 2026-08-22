@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { ScrollProgress } from "@/components/ui/scroll-progress";
+import { PageProgress } from "@/components/ui/page-progress";
 import { AuthProvider } from "@/components/auth/auth-provider";
 
 export const SITE_URL = "https://rankly.nyxen.in";
@@ -117,7 +117,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col bg-[#FBFBFA] text-[#121214]">
         <AuthProvider>
-          <ScrollProgress />
+          <PageProgress />
           {children}
         </AuthProvider>
       </body>

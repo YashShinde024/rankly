@@ -163,7 +163,7 @@ export function AiRecommendations({ recommendations, isAvailable = true }: AiRec
                     )}
                   </button>
                 </div>
-                <pre className="bg-[#18181B] p-4 text-xs font-mono text-white overflow-x-auto leading-relaxed">
+                <pre className="bg-[#18181B] p-4 text-xs font-mono text-white overflow-x-auto scroll-subtle leading-relaxed">
                   <code>{rec.codeExample}</code>
                 </pre>
               </div>

@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { ArrowRight, Eye, Lock, ScrollText, ServerCog, Sparkles, ShieldCheck } from "lucide-react";
 import { AiAccent } from "@/components/ui/ai-accent";
+import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 type Tab = "privacy" | "terms";
 
@@ -284,9 +285,9 @@ export function LegalPage() {
         </div>
         <h1 className="mt-4 text-4xl sm:text-5xl font-light tracking-tight leading-[1.08]">
           Privacy &amp; Terms,{" "}
-          <span className="spectral-text">
+          <SpectralEnding>
             in plain language.
-          </span>
+          </SpectralEnding>
         </h1>
         <p className="mt-4 max-w-xl text-sm sm:text-base text-[#66666E] leading-relaxed">
           Clear rules about what happens when you run an

@@ -6,7 +6,10 @@ import Link from "next/link";
 import { ArrowRight, Check, AlertCircle, Sparkles, Clock, ArrowUpRight } from "lucide-react";
 import { AuditHeroPreview } from "./audit-hero-preview";
 import { AuthGateModal } from "@/components/auth/auth-gate-modal";
+import { useAuth } from "@/components/auth/auth-provider";
+import { authenticatedFetch } from "@/lib/firebase/api";
 import { cacheAuditReport } from "@/lib/client/audit-cache";
+import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 type ScanStep = "validating" | "connecting" | "checking" | "ai" | "saving" | "done";
 
@@ -25,6 +28,7 @@ export function HeroSection() {
   const [gateOpen, setGateOpen] = useState(false);
   const [gateHostname, setGateHostname] = useState<string | null>(null);
   const router = useRouter();
+  const { user, profile, profileLoading } = useAuth();
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,6 +43,24 @@ export function HeroSection() {
 
     if (!inputUrl.includes(".") || inputUrl.length < 4) {
       setError("That doesn't look like a valid website URL.");
+      return;
+    }
+
+    // ── Flow gate: authentication comes before analysis ──
+    if (!user) {
+      // Guest → auth gate; onboarding happens right after sign-in.
+      try {
+        const u = new URL(inputUrl.startsWith("http") ? inputUrl : `https://${inputUrl}`);
+        setGateHostname(u.hostname);
+      } catch {
+        setGateHostname(null);
+      }
+      setGateOpen(true);
+      return;
+    }
+    if (!profileLoading && profile && !profile.onboardingCompleted) {
+      // Authenticated but hasn't finished workspace setup.
+      router.push("/onboarding");
       return;
     }
 
@@ -67,11 +89,10 @@ export function HeroSection() {
         setActiveStep("saving");
       }, 3200);
 
-      const response = await fetch("/api/audit", {
+      const response = await authenticatedFetch("/api/audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: inputUrl }),
-        // Guest identity travels via the signed cookie; no auth header needed here.
       });
 
       clearTimeout(t1);
@@ -196,29 +217,20 @@ export function HeroSection() {
         {/* Left-Aligned Editorial Composition */}
         <div className="max-w-3xl">
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs uppercase tracking-widest text-[#66666E]">
-            <span>Website intelligence for the AI search era</span>
-            <span className="text-[#D4D4D0]">·</span>
-            <span className="inline-flex items-center gap-1 font-semibold text-[#121214]">
-              <Sparkles className="h-3 w-3 text-violet-600" />
-              <span>SEO · AEO · GEO</span>
-            </span>
+            <span>Website Intelligence</span>
           </div>
 
           <h1 className="mt-4 text-4xl sm:text-6xl font-light tracking-tight text-[#121214] leading-[1.08]">
             Understand how your website performs across{" "}
-            <span className="spectral-text">
+            <SpectralEnding>
               Search, Answers, and AI.
-            </span>
+            </SpectralEnding>
           </h1>
 
           <p className="mt-6 max-w-xl text-sm sm:text-base text-[#66666E] leading-relaxed">
-            Rankly audits your website&apos;s <strong className="font-medium text-[#121214]">SEO</strong>{" "}
-            (search visibility),{" "}
-            <strong className="font-medium text-[#121214]">AEO</strong>{" "}
-            (answer-engine readiness), and{" "}
-            <strong className="font-medium text-[#121214]">GEO</strong>{" "}
-            (generative AI discoverability) — then shows exactly what to improve, with the evidence
-            behind every score.
+            Rankly analyzes your website for traditional search visibility, answer-engine
+            readiness, and generative AI discoverability — then turns the findings into
+            clear, prioritized actions.
           </p>
 
           {/* Instrument URL Input with Gemini Spectrum Border on CTA */}
@@ -428,41 +440,39 @@ export function HeroSection() {
               </div>
             )}
 
-            {/* Sub-copy & Sample URL Chips */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#66666E]">
-              <div className="flex items-center gap-3">
-                <span>Traditional SEO</span>
-                <span>·</span>
-                <span>Answer Engine (AEO)</span>
-                <span>·</span>
-                <span>Generative AI (GEO)</span>
-              </div>
+            {/* Compact pillar signals — explanatory, not feature cards */}
+            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2">
+              {[
+                { k: "SEO", v: "Search visibility" },
+                { k: "AEO", v: "Answer readiness" },
+                { k: "GEO", v: "AI discoverability" },
+              ].map((p, i) => (
+                <React.Fragment key={p.k}>
+                  {i > 0 && <span aria-hidden="true" className="h-3 w-px bg-[#D4D4D0] hidden sm:block" />}
+                  <span className="inline-flex items-baseline gap-1.5 text-xs">
+                    <span className="font-mono text-[11px] font-semibold text-[#121214]">{p.k}</span>
+                    <span className="text-[#66666E]">{p.v}</span>
+                  </span>
+                </React.Fragment>
+              ))}
+            </div>
 
-              <div className="flex items-center gap-2 font-mono text-[11px]">
-                <span className="text-[#8C8C94]">Try:</span>
+            <div className="mt-3 flex items-center gap-2 font-mono text-[11px]">
+              <span className="text-[#8C8C94]">Try:</span>
+              {["linear.app", "github.com"].map((d) => (
                 <button
+                  key={d}
                   type="button"
                   onClick={() => {
-                    setUrl("linear.app");
+                    setUrl(d);
                     setError(null);
                     setCooldownInfo(null);
                   }}
-                  className="text-[#121214] hover:underline"
+                  className="text-[#121214] hover:underline min-h-[32px]"
                 >
-                  linear.app
+                  {d}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUrl("github.com");
-                    setError(null);
-                    setCooldownInfo(null);
-                  }}
-                  className="text-[#121214] hover:underline"
-                >
-                  github.com
-                </button>
-              </div>
+              ))}
             </div>
           </div>
         </div>

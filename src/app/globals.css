@@ -158,6 +158,73 @@
     background: #6D28D9;
   }
 }
+
+/* Auth field frame — neutral hairline that gains the spectral edge on focus */
+.field-frame {
+  padding: 1.5px;
+  background: #efefea;
+  transition: box-shadow 0.3s ease;
+}
+
+.field-frame:focus-within {
+  background: linear-gradient(120deg, #3b82f6, #8b5cf6, #ec4899);
+  box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.06);
+}
+
+/* ─── Spectral flow line — information moving through connectors ───
+   One slow pulse along a neutral hairline. Hidden under reduced motion
+   (the plain hairline remains). */
+.flow-line {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: #e7e7e2;
+}
+.flow-line::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 30%;
+  background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.7), transparent);
+  animation: spectral-travel 4.8s linear infinite;
+}
+.flow-line-vertical {
+  width: 1px;
+  min-height: 48px;
+}
+.flow-line-vertical::after {
+  top: 0;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  height: 30%;
+  width: auto;
+  background: linear-gradient(180deg, transparent, rgba(139, 92, 246, 0.7), transparent);
+  animation-name: spectral-travel-y;
+}
+@keyframes spectral-travel {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(440%);
+  }
+}
+@keyframes spectral-travel-y {
+  0% {
+    transform: translateY(-110%);
+  }
+  100% {
+    transform: translateY(440%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-line::after {
+    display: none;
+  }
+}
   background: linear-gradient(135deg, rgba(139, 92, 246, 0.08) 0%, rgba(59, 130, 246, 0.08) 100%);
   border-color: rgba(139, 92, 246, 0.25);
   color: #6D28D9;
@@ -179,4 +246,59 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Global scrollbar concealment — Rankly hides scrollbars app-wide
+   while keeping every page and container fully scrollable.
+
+   Cross-browser:
+   - Firefox / standard:  scrollbar-width: none
+   - Chrome/Safari/Edge (WebKit/Blink): ::-webkit-scrollbar { display:none }
+   - Legacy Edge/IE:      -ms-overflow-style: none
+
+   Wheel, touch, keyboard, and programmatic scrolling are untouched.
+   The page-level scrollbar is hidden too, which reclaims ~15px of
+   layout width consistently across browsers.
+   ───────────────────────────────────────────────────────────── */
+html,
+body,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+*::-webkit-scrollbar,
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-thumb {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* Subtle themed scrollbar for the few containers where a scroll affordance
+   genuinely aids comprehension (code blocks, capped diagnostic lists).
+   Opt in with class="scroll-subtle". Visually consistent with Rankly's
+   neutral hairline system; respects the same palette as borders. */
+.scroll-subtle {
+  scrollbar-width: thin;
+  scrollbar-color: #d4d4d0 transparent;
+  -ms-overflow-style: auto;
+}
+.scroll-subtle::-webkit-scrollbar {
+  display: block;
+  width: 6px;
+  height: 6px;
+}
+.scroll-subtle::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scroll-subtle::-webkit-scrollbar-thumb {
+  background: #d4d4d0;
+  border-radius: 9999px;
+}
+.scroll-subtle::-webkit-scrollbar-thumb:hover {
+  background: #b9b9b4;
+}
+.scroll-subtle::-webkit-scrollbar-corner {
+  background: transparent;
 }
