@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAuthToken } from "@/lib/firebase/admin";
+import { isAdminConfigured, verifyAuthToken } from "@/lib/firebase/admin";
 import { ensureUserProfile } from "@/lib/firebase/firestore-repo";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +24,20 @@ interface SyncBody {
  */
 export async function POST(req: NextRequest) {
   const authCtx = await verifyAuthToken(req.headers.get("authorization"));
+  if (!isAdminConfigured()) {
+    // Production misconfiguration: tokens cannot be verified at all. This is
+    // NOT the caller's fault — fail loudly with a distinct server error.
+    console.error("[auth] Firebase Admin not configured — cannot verify tokens.");
+    return NextResponse.json(
+      {
+        success: false,
+        error: "FIREBASE_ADMIN_NOT_CONFIGURED",
+        message: "Rankly's authentication service isn't configured on this deployment.",
+      },
+      { status: 503 }
+    );
+  }
+
   if (!authCtx) {
     return NextResponse.json(
       { success: false, error: "UNAUTHENTICATED", message: "Sign in to sync your profile." },

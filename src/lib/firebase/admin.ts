@@ -46,6 +46,15 @@ export function isAdminConfigured(): boolean {
   return missingAdminVars().length === 0;
 }
 
+/**
+ * True on Vercel production deployments. In production, Firestore is the ONLY
+ * acceptable persistence layer — legacy Blob/KV/filesystem fallbacks exist for
+ * local development convenience and pre-Firebase read compatibility only.
+ */
+export function isProductionDeployment(): boolean {
+  return process.env.VERCEL_ENV === "production" || process.env.NEXT_PHASE === "phase-production-build";
+}
+
 let configLogged = false;
 function logConfigOnce() {
   if (configLogged) return;

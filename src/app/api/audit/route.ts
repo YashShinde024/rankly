@@ -10,6 +10,7 @@ import { auditStore, normalizeAuditId } from "@/lib/store/audit-store";
 import {
   getAdminDb,
   verifyAuthToken,
+  isProductionDeployment,
 } from "@/lib/firebase/admin";
 import {
   saveAuditToFirestore,
@@ -18,6 +19,7 @@ import {
   getDomainCooldown,
   isGuestAuditUsed,
   markGuestAuditUsed,
+  checkIpFirestoreLimit,
 } from "@/lib/firebase/firestore-repo";
 import { attachGuestCookie, readGuestId, createGuestId } from "@/lib/auth/guest";
 import type { AuditVisibility } from "@/lib/firebase/firestore-repo";
@@ -45,6 +47,8 @@ export async function POST(req: NextRequest) {
   );
 
   // 1. IP Rate Limiting (5 audits / IP / hour)
+  // Local in-process limiter = fast pre-check. When Firestore is available, a
+  // transactional counter provides the globally consistent production limit.
   const clientIp = antiAbuse.extractClientIp(req);
   const ipCheck = antiAbuse.checkIpLimit(clientIp);
 
@@ -99,12 +103,52 @@ export async function POST(req: NextRequest) {
   const canonicalHostname = validation.domain;
   const db = getAdminDb();
 
+  // 1c. Globally consistent production rate limit (Firestore transaction).
+  // The in-process check above is a fast pre-filter; this one holds across
+  // all Vercel instances. Fail-open on transient errors (other guards remain).
+  if (db) {
+    const ipLimit = await checkIpFirestoreLimit(clientIp);
+    if (!ipLimit.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          stage: "VALIDATING",
+          error: "RATE_LIMITED",
+          message: "You've reached the current audit limit (5 audits per hour). Please try again later.",
+          retryAfter: ipLimit.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": ipLimit.retryAfterSeconds.toString() },
+        }
+      );
+    }
+  }
+
+  // Production deployments: Firestore is the ONLY persistence layer.
+  // No silent legacy fallback — a missing configuration must fail loudly.
+  if (isProductionDeployment() && !db) {
+    console.error(
+      "[audit] PRODUCTION deployment without Firestore configuration. " +
+        "Set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY in Vercel."
+    );
+    return NextResponse.json(
+      {
+        success: false,
+        stage: "SAVING_REPORT",
+        error: "FIRESTORE_NOT_CONFIGURED",
+        message:
+          "Rankly's report storage isn't configured on this deployment. This is a server configuration issue — please contact us if it persists.",
+      },
+      { status: 503 }
+    );
+  }
+
   // Storage availability gate — placed AFTER validation so malformed/invalid
-  // requests still receive their specific 4xx. With neither Firestore nor a
-  // legacy durable store, the report could never be saved: fail fast with an
-  // actionable, distinct code instead of a generic 503.
+  // requests still receive their specific 4xx. Local development only: with
+  // neither Firestore nor a legacy durable store, fail fast.
   if (!db && !process.env.BLOB_READ_WRITE_TOKEN && !process.env.KV_REST_API_URL) {
-    console.error("[audit] No durable storage configured (no Firestore, Blob, or KV env vars).");
+    console.error("[audit] No durable storage configured locally (no Firestore, Blob, or KV env vars).");
     return NextResponse.json(
       {
         success: false,
@@ -127,8 +171,12 @@ export async function POST(req: NextRequest) {
   }
 
   // 5. Strict 7-Day Server-Side Domain Cooldown Enforcement
+  // SINGLE AUTHORITY: Firestore domains/{hostname} when configured; the legacy
+  // in-process store is consulted only in local dev without Firebase.
   // Returning an EXISTING public report is never a new audit — allowed for everyone.
-  let domainCheck = await antiAbuse.checkDomainCooldown(canonicalHostname);
+  let domainCheck = db
+    ? { allowed: true, cooldownActive: false, cooldownRemainingSeconds: 0 }
+    : await antiAbuse.checkDomainCooldown(canonicalHostname);
   if (db) {
     const fsCooldown = await getDomainCooldown(canonicalHostname).catch(() => null);
     const nowMs = Date.now();
