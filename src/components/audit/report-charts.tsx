@@ -1,14 +1,19 @@
+"use client";
+
 import React from "react";
+import { motion, useReducedMotion } from "framer-motion";
 
 /**
  * Data visualizations for Rankly reports.
  * All charts are hand-rolled SVG/CSS from real audit data — no chart libraries,
  * fully responsive, accessible via role="img" + aria-label, and print-friendly.
+ * Charts animate ONCE when entering the viewport; static under reduced motion.
  */
 
 /* ─────────────── Overall score donut ─────────────── */
 
 export function OverallScoreDonut({ score }: { score: number }) {
+  const reduce = useReducedMotion();
   const size = 132;
   const stroke = 10;
   const r = (size - stroke) / 2;
@@ -34,8 +39,8 @@ export function OverallScoreDonut({ score }: { score: number }) {
         </defs>
         {/* track */}
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#EFEFEA" strokeWidth={stroke} />
-        {/* value */}
-        <circle
+        {/* value — draws once in view */}
+        <motion.circle
           cx={size / 2}
           cy={size / 2}
           r={r}
@@ -43,8 +48,11 @@ export function OverallScoreDonut({ score }: { score: number }) {
           stroke="url(#score-donut-grad)"
           strokeWidth={stroke}
           strokeLinecap="butt"
-          strokeDasharray={`${dash} ${c - dash}`}
           transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          initial={{ strokeDasharray: reduce ? `${dash} ${c - dash}` : `0 ${c}` }}
+          whileInView={{ strokeDasharray: `${dash} ${c - dash}` }}
+          viewport={{ once: true, margin: "-40px" }}
+          transition={{ duration: reduce ? 0 : 1.1, ease: [0.21, 0.47, 0.32, 0.98] }}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -68,6 +76,7 @@ export function PillarComparisonBars({
 }: {
   pillars: { seo: { score: number }; aeo: { score: number }; geo: { score: number } };
 }) {
+  const reduce = useReducedMotion();
   const rows: PillarBar[] = [
     { label: "Search", tag: "SEO", value: pillars.seo.score },
     { label: "Answers", tag: "AEO", value: pillars.aeo.score },
@@ -81,7 +90,7 @@ export function PillarComparisonBars({
       aria-label={`Pillar comparison — SEO ${rows[0].value}, AEO ${rows[1].value}, GEO ${rows[2].value} out of 100.`}
       className="space-y-4"
     >
-      {rows.map((row) => (
+      {rows.map((row, i) => (
         <div key={row.tag}>
           <div className="flex items-baseline justify-between mb-1.5">
             <span className="font-mono text-[10px] uppercase tracking-wider text-[#66666E]">
@@ -90,9 +99,21 @@ export function PillarComparisonBars({
             <span className="font-mono text-xs font-semibold text-[#121214]">{row.value}</span>
           </div>
           <div className="h-[6px] bg-[#EFEFEA] overflow-hidden">
-            <div
-              className={`h-full ${row.value === best ? "bg-gradient-to-r from-blue-500 via-violet-500 to-pink-500" : "bg-[#121214]"}`}
-              style={{ width: `${Math.max(1, row.value)}%` }}
+            <motion.div
+              className={`h-full ${
+                row.value === best
+                  ? "bg-gradient-to-r from-blue-500 via-violet-500 to-pink-500"
+                  : "bg-[#121214]"
+              }`}
+              style={{ width: `${Math.max(1, row.value)}%`, transformOrigin: "left" }}
+              initial={{ scaleX: reduce ? 1 : 0 }}
+              whileInView={{ scaleX: 1 }}
+              viewport={{ once: true, margin: "-40px" }}
+              transition={{
+                duration: reduce ? 0 : 0.9,
+                delay: reduce ? 0 : i * 0.12,
+                ease: [0.21, 0.47, 0.32, 0.98],
+              }}
             />
           </div>
         </div>
@@ -104,11 +125,19 @@ export function PillarComparisonBars({
 /* ─────────────── Category mini-bars ─────────────── */
 
 export function CategoryMiniBar({ value }: { value: number }) {
+  const reduce = useReducedMotion();
   const tone =
     value >= 80 ? "bg-emerald-600" : value >= 60 ? "bg-amber-500" : "bg-rose-500";
   return (
     <div className="mt-2 h-[3px] bg-[#EFEFEA] overflow-hidden" aria-hidden="true">
-      <div className={`h-full ${tone}`} style={{ width: `${Math.max(1, value)}%` }} />
+      <motion.div
+        className={`h-full ${tone}`}
+        style={{ width: `${Math.max(1, value)}%`, transformOrigin: "left" }}
+        initial={{ scaleX: reduce ? 1 : 0 }}
+        whileInView={{ scaleX: 1 }}
+        viewport={{ once: true, margin: "-40px" }}
+        transition={{ duration: reduce ? 0 : 0.7, ease: "easeOut" }}
+      />
     </div>
   );
 }
