@@ -27,7 +27,7 @@ export function Navbar() {
   const menuRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   const router = useRouter();
-  const { user, loading: authLoading, signOutUser, profile } = useAuth();
+  const { user, loading: authLoading, signOutUser, profile, profileLoading } = useAuth();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -74,6 +74,9 @@ export function Navbar() {
       router.push("/login?next=/onboarding");
       return;
     }
+    // While the profile is still loading we cannot know onboarding state —
+    // do nothing rather than guessing and causing a redirect loop.
+    if (profileLoading) return;
     if (profile && !profile.onboardingCompleted) {
       router.push("/onboarding");
       return;

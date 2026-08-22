@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import "server-only";
 
 /**
@@ -390,6 +391,56 @@ export async function markGuestAuditUsed(
       },
       { merge: true }
     );
+}
+
+/* ────────────────────────────────────────────────────────────────
+ * Per-IP audit window (globally consistent production rate limit).
+ * Process-local maps cannot enforce limits across Vercel instances;
+ * this transactional Firestore counter is the trusted production check.
+ * Collection: auditIpLimits/{ipHash} — server-only (rules deny clients).
+ * ──────────────────────────────────────────────────────────────── */
+
+const IP_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+
+export async function checkIpFirestoreLimit(
+  ip: string,
+  maxPerWindow = 5
+): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+  const db = getAdminDb();
+  if (!db) return { allowed: true, retryAfterSeconds: 0 };
+
+  const hash = createHash("sha256").update(`rankly-ip:${ip}`).digest("hex").slice(0, 40);
+  const ref = db.collection("auditIpLimits").doc(hash);
+
+  try {
+    const result = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const now = Date.now();
+      const data = snap.data() as { windowStart?: { toMillis?: () => number }; count?: number } | undefined;
+      const windowStartMs = snap.exists && data?.windowStart?.toMillis ? data.windowStart.toMillis!() : 0;
+
+      if (!snap.exists || now - windowStartMs >= IP_WINDOW_MS) {
+        tx.set(ref, { windowStart: new Date(now), count: 1 }, { merge: true });
+        return { allowed: true, retryAfterSeconds: 0 };
+      }
+
+      const nextCount = (data?.count ?? 0) + 1;
+      if (nextCount > maxPerWindow) {
+        return {
+          allowed: false,
+          retryAfterSeconds: Math.max(60, Math.ceil((windowStartMs + IP_WINDOW_MS - now) / 1000)),
+        };
+      }
+      tx.set(ref, { count: nextCount }, { merge: true });
+      return { allowed: true, retryAfterSeconds: 0 };
+    });
+    return result;
+  } catch (err) {
+    // Rate limiting must never hard-break audits; the in-process limiter and
+    // other guards remain. Log for visibility.
+    console.warn("[firestore] IP window check failed (fail-open):", err instanceof Error ? err.message : err);
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
 }
 
 /* ------------------------------------------------------------------ */

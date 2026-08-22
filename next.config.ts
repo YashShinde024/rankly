@@ -5,6 +5,13 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(__dirname),
   },
+  async redirects() {
+    return [
+      // Legacy/direct legal URLs — keep them alive.
+      { source: "/privacy", destination: "/legal?tab=privacy", permanent: true },
+      { source: "/terms", destination: "/legal?tab=terms", permanent: true },
+    ];
+  },
   async headers() {
     return [
       {
