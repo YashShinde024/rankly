@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { X, Check } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 interface AuthGateModalProps {
   open: boolean;
@@ -33,7 +34,7 @@ export function AuthGateModal({ open, onClose, contextHostname }: AuthGateModalP
     try {
       await signInWithGoogle();
       onClose();
-      router.push("/my-reports");
+      router.push("/onboarding");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't sign in. Please try again.");
       setGoogleLoading(false);
@@ -77,10 +78,10 @@ export function AuthGateModal({ open, onClose, contextHostname }: AuthGateModalP
                   Your first report is complete
                 </span>
                 <h2 className="text-xl sm:text-2xl font-light tracking-tight text-[#121214] leading-snug">
-                  Unlock your Rankly <span className="spectral-text">workspace</span>
+                  Unlock your Rankly <SpectralEnding>workspace</SpectralEnding>
                 </h2>
                 <p className="text-xs sm:text-sm text-[#66666E] leading-relaxed">
-                  Create a free account to continue analyzing websites{" "}
+                  Create a free account to set up your workspace and start analyzing websites{" "}
                   {contextHostname ? (
                     <>
                       beyond <span className="font-mono text-[#121214]">{contextHostname}</span>{" "}
@@ -119,7 +120,7 @@ export function AuthGateModal({ open, onClose, contextHostname }: AuthGateModalP
 
                 <button
                   type="button"
-                  onClick={() => router.push("/signup")}
+                  onClick={() => router.push("/signup?next=/onboarding")}
                   className="w-full inline-flex items-center justify-center gap-2 bg-[#121214] px-4 py-3 text-xs font-medium text-white hover:bg-black transition-colors cursor-pointer outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
                 >
                   Create account with email
@@ -134,7 +135,7 @@ export function AuthGateModal({ open, onClose, contextHostname }: AuthGateModalP
 
               <p className="text-[11px] font-mono text-[#8C8C94] text-center">
                 Already have an account?{" "}
-                <Link href="/login" className="text-[#121214] underline underline-offset-2 hover:text-black">
+                <Link href="/login?next=/onboarding" className="text-[#121214] underline underline-offset-2 hover:text-black">
                   Sign in
                 </Link>
               </p>

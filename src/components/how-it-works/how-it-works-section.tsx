@@ -1,61 +1,55 @@
 import React from "react";
+import { AuthReportPreview } from "@/components/auth/auth-report-preview";
+
+const STEPS = [
+  {
+    num: "01",
+    title: "Enter your website",
+    desc: "Any public URL. Rankly normalizes it and validates it is safe to analyze.",
+  },
+  {
+    num: "02",
+    title: "Rankly analyzes your visibility signals",
+    desc: "Deterministic checks across technical structure, metadata, content, and AI-readiness.",
+  },
+  {
+    num: "03",
+    title: "Receive a prioritized intelligence report",
+    desc: "Overall and pillar scores, evidence for every finding, and ranked next actions.",
+  },
+];
 
 export function HowItWorksSection() {
-  const steps = [
-    {
-      num: "01",
-      title: "URL Probing",
-      desc: "Protocol normalization, TLS certificate verification, and server response timing.",
-    },
-    {
-      num: "02",
-      title: "Signal Extraction",
-      desc: "AST parsing of DOM, metadata, headings, images, robots.txt, and sitemaps.",
-    },
-    {
-      num: "03",
-      title: "Deterministic Scoring",
-      desc: "20+ mathematical rule checks weighted against Google Core Web & search guidelines.",
-    },
-    {
-      num: "04",
-      title: "Actionable Intelligence",
-      desc: "AI layer translates raw findings into prioritized root causes and code solutions.",
-    },
-  ];
-
   return (
-    <section className="py-24 border-t border-[#EFEFEA]">
+    <section className="border-t border-[#EFEFEA] py-24 sm:py-32">
       <div className="mx-auto max-w-6xl px-6">
-        <div className="max-w-2xl">
-          <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">
-            Process
-          </span>
-          <h2 className="mt-3 text-3xl sm:text-4xl font-light tracking-tight text-[#121214]">
-            How Rankly works.
-          </h2>
-          <p className="mt-3 text-sm text-[#66666E] leading-relaxed">
-            A linear progression from raw network probing to developer-ready code fixes.
-          </p>
-        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-14 lg:gap-20 items-center">
+          {/* Steps */}
+          <div className="min-w-0">
+            <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">
+              How the analysis works
+            </span>
+            <h2 className="mt-3 text-3xl sm:text-4xl font-light tracking-tight">
+              Three steps to clarity.
+            </h2>
 
-        {/* Clean Horizontal Architectural Progression */}
-        <div className="mt-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 relative border-t border-[#EFEFEA] pt-12">
-          {steps.map((step) => (
-            <div key={step.num} className="flex flex-col justify-between">
-              <div>
-                <span className="font-mono text-xs text-[#66666E]">
-                  {step.num}
-                </span>
-                <h3 className="mt-4 text-sm font-semibold text-[#121214]">
-                  {step.title}
-                </h3>
-                <p className="mt-2 text-xs text-[#66666E] leading-relaxed">
-                  {step.desc}
-                </p>
-              </div>
-            </div>
-          ))}
+            <ol className="mt-10 space-y-0 border-t border-[#EFEFEA]">
+              {STEPS.map((s) => (
+                <li key={s.num} className="flex items-baseline gap-5 border-b border-[#EFEFEA] py-6">
+                  <span className="font-mono text-xs text-[#B9B9B4] shrink-0">{s.num}</span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-[#121214]">{s.title}</span>
+                    <span className="block text-xs text-[#66666E] mt-1 leading-relaxed">{s.desc}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          {/* Realistic product preview (illustrative sample data) */}
+          <div className="min-w-0 lg:pl-6">
+            <AuthReportPreview />
+          </div>
         </div>
       </div>
     </section>

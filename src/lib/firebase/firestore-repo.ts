@@ -404,7 +404,14 @@ export async function ensureUserProfile(
     photoURL: string | null;
     provider: string;
   },
-  opts?: { nickname?: string; markLogin?: boolean }
+  opts?: {
+    nickname?: string;
+    markLogin?: boolean;
+    /** Partial onboarding draft — persisted so users can resume midway. */
+    onboarding?: { websiteType?: string; goals?: string };
+    onboardingStep?: number;
+    onboardingCompleted?: boolean;
+  }
 ): Promise<void> {
   const db = getAdminDb();
   if (!db) return;
@@ -412,6 +419,24 @@ export async function ensureUserProfile(
   const snap = await ref.get();
   const now = new Date();
   const nickname = opts?.nickname?.trim() || null;
+
+  const buildPatch = (): Record<string, unknown> => {
+    const patch: Record<string, unknown> = {};
+    if (nickname) patch.nickname = nickname;
+    if (opts?.onboarding) {
+      // Merge draft fields individually so partial updates never erase siblings.
+      if (opts.onboarding.websiteType) patch["onboarding.websiteType"] = opts.onboarding.websiteType;
+      if (opts.onboarding.goals) patch["onboarding.goals"] = opts.onboarding.goals;
+      patch["onboarding.updatedAt"] = now;
+    }
+    if (typeof opts?.onboardingStep === "number") {
+      patch.onboardingStep = Math.max(1, Math.min(5, Math.round(opts.onboardingStep)));
+    }
+    if (typeof opts?.onboardingCompleted === "boolean") {
+      patch.onboardingCompleted = opts.onboardingCompleted;
+    }
+    return patch;
+  };
 
   if (!snap.exists) {
     await ref.set({
@@ -422,16 +447,42 @@ export async function ensureUserProfile(
       provider: profile.provider,
       nickname,
       plan: "free",
+      onboardingCompleted: false,
       createdAt: now,
       updatedAt: now,
       lastLoginAt: now,
+      ...(opts?.onboarding ? { onboarding: opts.onboarding } : {}),
+      ...(typeof opts?.onboardingStep === "number" ? { onboardingStep: opts.onboardingStep } : {}),
     });
   } else {
-    const patch: Record<string, unknown> = { updatedAt: now };
-    if (profile.displayName) patch.displayName = profile.displayName;
-    if (profile.photoURL) patch.photoURL = profile.photoURL;
-    if (nickname) patch.nickname = nickname;
+    const patch = buildPatch();
+    patch.updatedAt = now;
     if (opts?.markLogin) patch.lastLoginAt = now;
-    await ref.set(patch, { merge: true });
+    if (Object.keys(patch).length > 0) {
+      await ref.set(patch, { merge: true });
+    }
   }
+}
+
+/** Readable profile subset for the signed-in user's own UI. */
+export async function getUserProfileSubset(uid: string): Promise<{
+  nickname: string | null;
+  displayName: string | null;
+  onboardingCompleted: boolean;
+  onboardingStep: number;
+  onboarding: { websiteType: string | null; goals: string | null };
+} | null> {
+  const db = getAdminDb();
+  if (!db) return null;
+  const snap = await db.collection("users").doc(uid).get();
+  if (!snap.exists) return null;
+  const d = snap.data() ?? {};
+  const ob = (d.onboarding ?? {}) as { websiteType?: string; goals?: string };
+  return {
+    nickname: d.nickname ?? null,
+    displayName: d.displayName ?? null,
+    onboardingCompleted: Boolean(d.onboardingCompleted),
+    onboardingStep: typeof d.onboardingStep === "number" ? d.onboardingStep : 1,
+    onboarding: { websiteType: ob.websiteType ?? null, goals: ob.goals ?? null },
+  };
 }

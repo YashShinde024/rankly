@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 export const metadata: Metadata = {
   title: "Page not found | Rankly",
@@ -14,7 +15,7 @@ export default function NotFound() {
           404 — Page not found
         </span>
         <h1 className="text-3xl sm:text-4xl font-light tracking-tight leading-tight">
-          This page isn&apos;t <span className="spectral-text">visible</span> to us.
+          This page isn&apos;t <SpectralEnding>visible</SpectralEnding> to us.
         </h1>
         <p className="text-sm text-[#66666E] leading-relaxed">
           The link may be outdated, or the report may have expired. Head back to analyze a website

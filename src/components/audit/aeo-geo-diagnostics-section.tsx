@@ -125,7 +125,7 @@ export function AeoGeoDiagnosticsSection({ aeo, geo, headingTree }: AeoGeoDiagno
           Generative models and web indexers navigate topics using your heading hierarchy:
         </p>
 
-        <div className="divide-y divide-[#EFEFEA]/60 font-mono text-xs max-h-72 overflow-y-auto">
+        <div className="divide-y divide-[#EFEFEA]/60 font-mono text-xs max-h-72 overflow-y-auto scroll-subtle">
           {headingTree.length === 0 ? (
             <div className="py-4 text-[#8C8C94]">No semantic headings (H1-H4) detected in body content.</div>
           ) : (

@@ -1,6 +1,13 @@
 import { Navbar } from "@/components/navbar/navbar";
 import { HeroSection } from "@/components/hero/hero-section";
 import type { Metadata } from "next";
+import { ProblemSection, ModelSection, OutcomesSection, TrustSection } from "@/components/landing/story-sections";
+import { HowItWorksSection } from "@/components/how-it-works/how-it-works-section";
+import { SampleReportPreview } from "@/components/report-preview/sample-report-preview";
+import { FaqAccordion } from "@/components/faq/faq-accordion";
+import { FinalCta } from "@/components/cta/final-cta";
+import { Footer } from "@/components/footer/footer";
+import { Reveal } from "@/components/ui/reveal";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
@@ -18,55 +25,46 @@ const faqJsonLd = {
   mainEntity: [
     {
       "@type": "Question",
-      name: "What does Rankly check?",
+      name: "What is SEO, AEO, and GEO?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "Rankly inspects 21 deterministic technical and on-page signals: HTTPS protocols, HTTP status latencies, canonical links, robots.txt, XML sitemaps, viewport tags, indexability rules, page title lengths, meta descriptions, single H1 requirements, heading hierarchy, image alt text, internal/external links, Open Graph tags, Twitter/X cards, and JSON-LD structured data.",
+        text: "SEO is search engine optimization — how discoverable your website is in traditional search results. AEO is answer engine optimization — how easily systems can extract clear, direct answers from your content. GEO is generative engine optimization — how well AI systems can understand your entities, context, and trustworthiness. Rankly scores all three.",
       },
     },
     {
       "@type": "Question",
-      name: "Is Rankly free?",
+      name: "How does Rankly calculate its score?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "Yes. Individual URL audits are completely free without signup, credit card details, or token paywalls.",
+        text: "Scores come from deterministic checks against publicly available signals: HTTPS, response timing, canonical tags, robots.txt, sitemaps, metadata, heading structure, schema markup, and more. Every point deduction traces to a specific finding you can inspect. An AI layer explains and prioritizes verified findings — it never invents scores.",
       },
     },
     {
       "@type": "Question",
-      name: "Does AI calculate the SEO score?",
+      name: "Does Rankly store my website data?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "No. All scores and diagnostic states (PASS, WARN, ERROR) are calculated by transparent, deterministic formulas. The AI layer is strictly used to translate raw findings into prioritized explanations and copy-paste code fixes.",
+        text: "Rankly stores the generated report (scores, findings, metadata) — never your raw HTML or credentials. Reports are retained for up to 30 days; guest reports expire after 7 days.",
       },
     },
     {
       "@type": "Question",
-      name: "How does Rankly handle my website URL?",
+      name: "How often can a website be analyzed?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "Rankly performs lightweight server-side HTTP requests using a dedicated User-Agent. We do not inject scripts into your site, store credentials, or track your end users.",
+        text: "Each domain can receive one new public audit every 7 days. This cooldown keeps the analysis fair and prevents abuse. Re-requesting within the window returns the existing report instantly.",
       },
     },
     {
       "@type": "Question",
-      name: "Is Rankly a replacement for Google Search Console?",
+      name: "Can I save reports?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "No. Google Search Console provides historical search queries and Google-indexed data. Rankly gives you immediate code-level diagnostic checks and AI-powered recommendations before and after deployment.",
+        text: "Yes. Every report has a shareable link. Guests get one free report kept for 7 days; creating a free account keeps your full audit history in My Reports indefinitely.",
       },
     },
   ],
 };
-import { FeatureCategories } from "@/components/features/feature-categories";
-import { HowItWorksSection } from "@/components/how-it-works/how-it-works-section";
-import { AiEditorialSection } from "@/components/ai-insight/ai-editorial-section";
-import { SampleReportPreview } from "@/components/report-preview/sample-report-preview";
-import { FaqAccordion } from "@/components/faq/faq-accordion";
-import { FinalCta } from "@/components/cta/final-cta";
-import { Footer } from "@/components/footer/footer";
-import { FirstVisitOnboardingModal } from "@/components/onboarding/first-visit-onboarding-modal";
-import { Reveal } from "@/components/ui/reveal";
 
 export default function HomePage() {
   return (
@@ -75,26 +73,37 @@ export default function HomePage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
       />
-      {/* Automatic First-Visit Onboarding Layer */}
-      <FirstVisitOnboardingModal />
-
       <Navbar />
       <HeroSection />
 
+      {/* The problem — discovery is no longer search-only */}
       <Reveal>
-        <FeatureCategories />
+        <ProblemSection />
       </Reveal>
 
+      {/* Signature: three layers of visibility */}
+      <Reveal>
+        <ModelSection />
+      </Reveal>
+
+      {/* How the analysis works + product preview */}
       <Reveal>
         <HowItWorksSection />
       </Reveal>
 
+      {/* Outcome-first value framing */}
       <Reveal>
-        <AiEditorialSection />
+        <OutcomesSection />
       </Reveal>
 
+      {/* Sample report proof */}
       <Reveal>
         <SampleReportPreview />
+      </Reveal>
+
+      {/* Strict scoring as differentiator */}
+      <Reveal>
+        <TrustSection />
       </Reveal>
 
       <Reveal>

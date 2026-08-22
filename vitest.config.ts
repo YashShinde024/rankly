@@ -9,6 +9,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    // Never pick up tests inside Kilo worktrees / build output.
+    exclude: ["**/node_modules/**", "**/.kilo/**", "**/.next/**", "**/dist/**"],
   },
   resolve: {
     alias: {

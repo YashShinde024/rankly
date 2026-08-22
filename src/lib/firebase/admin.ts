@@ -25,25 +25,52 @@ export interface AuthContext {
 function readPrivateKey(): string | undefined {
   const raw = process.env.FIREBASE_PRIVATE_KEY;
   if (!raw) return undefined;
-  // Handle multiline keys serialized with escaped newlines (Vercel env vars)
-  return raw.includes("\\n") ? raw.replace(/\\n/g, "\n") : raw;
+  let key = raw.trim();
+  // Some platforms wrap the value in literal quotes when pasted — strip them.
+  if (key.startsWith('"') && key.endsWith('"')) key = key.slice(1, -1);
+  if (key.startsWith("'") && key.endsWith("'")) key = key.slice(1, -1);
+  // Handle both literal "\n" sequences (Vercel env vars) and real newlines.
+  return key.includes("\\n") ? key.replace(/\\n/g, "\n") : key;
+}
+
+/** Which admin env vars are present (names only — never values). */
+function missingAdminVars(): string[] {
+  const missing: string[] = [];
+  if (!process.env.FIREBASE_PROJECT_ID) missing.push("FIREBASE_PROJECT_ID");
+  if (!process.env.FIREBASE_CLIENT_EMAIL) missing.push("FIREBASE_CLIENT_EMAIL");
+  if (!process.env.FIREBASE_PRIVATE_KEY) missing.push("FIREBASE_PRIVATE_KEY");
+  return missing;
 }
 
 export function isAdminConfigured(): boolean {
-  return Boolean(
-    process.env.FIREBASE_PROJECT_ID &&
-      process.env.FIREBASE_CLIENT_EMAIL &&
-      process.env.FIREBASE_PRIVATE_KEY
-  );
+  return missingAdminVars().length === 0;
+}
+
+let configLogged = false;
+function logConfigOnce() {
+  if (configLogged) return;
+  configLogged = true;
+  const missing = missingAdminVars();
+  if (missing.length > 0) {
+    console.warn(
+      `[firebase/admin] Admin SDK DISABLED — missing env vars: ${missing.join(", ")}. ` +
+        "Protected endpoints will return 401 and audits will use the legacy fallback store. " +
+        "Set these in Vercel → Settings → Environment Variables."
+    );
+  } else {
+    console.log("[firebase/admin] Admin SDK configured.");
+  }
 }
 
 function getAdminApp(): App | null {
+  logConfigOnce();
   if (!isAdminConfigured()) return null;
 
   try {
     if (getApps().length > 0) {
       return getApps()[0];
     }
+    // Singleton — initializeApp is guarded by getApps() above.
     return initializeApp({
       credential: cert({
         projectId: process.env.FIREBASE_PROJECT_ID,
@@ -53,7 +80,10 @@ function getAdminApp(): App | null {
       projectId: process.env.FIREBASE_PROJECT_ID,
     });
   } catch (err) {
-    console.error("[firebase/admin] Failed to initialize Admin SDK:", err);
+    console.error(
+      "[firebase/admin] Failed to initialize Admin SDK. Check FIREBASE_PRIVATE_KEY format:",
+      err instanceof Error ? err.message : err
+    );
     return null;
   }
 }
@@ -80,7 +110,12 @@ export async function verifyAuthToken(authHeader: string | null): Promise<AuthCo
   if (!token) return null;
 
   const app = getAdminApp();
-  if (!app) return null;
+  if (!app) {
+    // Admin SDK unavailable — cannot verify ANY token. This is the root cause
+    // of production 401s when FIREBASE_* env vars are missing on Vercel.
+    console.warn("[firebase/admin] Token verification skipped: Admin SDK not configured.");
+    return null;
+  }
 
   try {
     const { getAuth } = await import("firebase-admin/auth");
@@ -96,7 +131,12 @@ export async function verifyAuthToken(authHeader: string | null): Promise<AuthCo
           : (decoded.firebase?.sign_in_provider ?? "password"),
     };
   } catch (err) {
-    console.warn("[firebase/admin] ID token verification failed:", err instanceof Error ? err.message : err);
+    console.warn(
+      "[firebase/admin] ID token verification failed:",
+      err instanceof Error
+        ? `${(err as { code?: string }).code ?? "unknown"} ${err.message}`
+        : err
+    );
     return null;
   }
 }

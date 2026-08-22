@@ -10,24 +10,24 @@ interface FaqItem {
 
 const FAQS: FaqItem[] = [
   {
-    q: "What does Rankly check?",
-    a: "Rankly inspects 21 deterministic technical and on-page signals: HTTPS protocols, HTTP status latencies, canonical links, robots.txt, XML sitemaps, viewport tags, indexability rules, page title lengths, meta descriptions, single H1 requirements, heading hierarchy, image alt text, internal/external links, Open Graph tags, Twitter/X cards, and JSON-LD structured data.",
+    q: "What is SEO, AEO, and GEO?",
+    a: "SEO is search engine optimization — how discoverable your website is in traditional search results. AEO is answer engine optimization — how easily systems can extract clear, direct answers from your content. GEO is generative engine optimization — how well AI systems can understand your entities, context, and trustworthiness. Rankly scores all three.",
   },
   {
-    q: "Is Rankly free?",
-    a: "Yes. Individual URL audits are completely free without signup, credit card details, or token paywalls.",
+    q: "How does Rankly calculate its score?",
+    a: "Scores come from deterministic checks against publicly available signals: HTTPS, response timing, canonical tags, robots.txt, sitemaps, metadata, heading structure, schema markup, and more. Every point deduction traces to a specific finding you can inspect. An AI layer explains and prioritizes verified findings — it never invents scores.",
   },
   {
-    q: "Does AI calculate the SEO score?",
-    a: "No. All scores and diagnostic states (PASS, WARN, ERROR) are calculated by transparent, deterministic formulas. The AI layer is strictly used to translate raw findings into prioritized explanations and copy-paste code fixes.",
+    q: "Does Rankly store my website data?",
+    a: "Rankly stores the generated report (scores, findings, metadata) — never your raw HTML or credentials. Reports are retained for up to 30 days; guest reports expire after 7 days.",
   },
   {
-    q: "How does Rankly handle my website URL?",
-    a: "Rankly performs lightweight server-side HTTP requests using a dedicated User-Agent. We do not inject scripts into your site, store credentials, or track your end users.",
+    q: "How often can a website be analyzed?",
+    a: "Each domain can receive one new public audit every 7 days. This cooldown keeps the analysis fair and prevents abuse. Re-requesting within the window returns the existing report instantly.",
   },
   {
-    q: "Is Rankly a replacement for Google Search Console?",
-    a: "No. Google Search Console provides historical search queries and Google-indexed data. Rankly gives you immediate code-level diagnostic checks and AI-powered recommendations before and after deployment.",
+    q: "Can I save reports?",
+    a: "Yes. Every report has a shareable link. Guests get one free report kept for 7 days; creating a free account keeps your full audit history in My Reports indefinitely.",
   },
 ];
 

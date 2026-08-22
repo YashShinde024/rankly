@@ -1,0 +1,98 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Navbar } from "@/components/navbar/navbar";
+import { Footer } from "@/components/footer/footer";
+import { FileText, ArrowRight } from "lucide-react";
+import { BLOG_POSTS } from "@/content/blog";
+import { SpectralEnding } from "@/components/ui/spectral-ending";
+
+export const metadata: Metadata = {
+  title: "Blog | Rankly",
+  description:
+    "Practical writing on SEO, AEO, GEO, and website visibility in the AI search era — from the team behind Rankly.",
+  alternates: { canonical: "/blog" },
+};
+
+export default function BlogPage() {
+  return (
+    <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col justify-between">
+      <div>
+        <Navbar />
+        <main className="mx-auto w-full max-w-4xl px-6 py-16 sm:py-24">
+          <header>
+            <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">Blog</span>
+            <h1 className="mt-3 text-3xl sm:text-5xl font-light tracking-tight leading-[1.1]">
+              Notes on{" "}
+              <SpectralEnding>modern visibility.</SpectralEnding>
+            </h1>
+            <p className="mt-5 max-w-xl text-sm sm:text-base text-[#66666E] leading-relaxed">
+              Practical thinking on search engines, answer engines, generative AI, and
+              what it takes for a website to be understood by all three.
+            </p>
+          </header>
+
+          {BLOG_POSTS.length > 0 ? (
+            <ul className="mt-14 border-t border-[#EFEFEA] divide-y divide-[#EFEFEA]">
+              {BLOG_POSTS.map((post) => (
+                <li key={post.slug}>
+                  <Link
+                    href={`/blog/${post.slug}`}
+                    className="group flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-8 py-7"
+                  >
+                    <time
+                      dateTime={post.date}
+                      className="font-mono text-[11px] text-[#8C8C94] shrink-0 sm:w-28"
+                    >
+                      {new Date(post.date).toLocaleDateString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })}
+                    </time>
+                    <span className="min-w-0">
+                      <span className="block text-base font-medium text-[#121214] group-hover:underline underline-offset-4 decoration-[#D4D4D0]">
+                        {post.title}
+                      </span>
+                      <span className="mt-1 block text-xs text-[#66666E] leading-relaxed max-w-xl">
+                        {post.description}
+                      </span>
+                      <span className="mt-2 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-violet-700">
+                        Read
+                        <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="mt-14 border border-dashed border-[#D4D4D0] bg-white p-12 text-center space-y-4 max-w-lg mx-auto">
+              <FileText className="h-7 w-7 text-[#C9C9C4] mx-auto" aria-hidden="true" />
+              <div className="space-y-1.5">
+                <h2 className="text-base font-medium">
+                  <span className="spectral-text-static">First article coming soon.</span>
+                </h2>
+                <p className="text-xs text-[#66666E] leading-relaxed">
+                  We&apos;re writing about SEO, AEO, and GEO for the AI search era. In the
+                  meantime, the methodology lives in{" "}
+                  <Link href="/how-it-works" className="underline underline-offset-2 hover:text-[#121214]">
+                    How it works
+                  </Link>
+                  .
+                </p>
+              </div>
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 bg-[#121214] text-white px-5 py-2.5 text-xs font-medium hover:bg-black transition-colors"
+              >
+                <span>Analyze your website</span>
+                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+              </Link>
+            </div>
+          )}
+        </main>
+      </div>
+      <Footer />
+    </div>
+  );
+}

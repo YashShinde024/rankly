@@ -13,7 +13,8 @@ import {
   updateProfile,
   type User,
 } from "firebase/auth";
-import { getFirebaseAuth, googleProvider, isFirebaseClientConfigured } from "@/lib/firebase/client";
+import { getFirebaseAuth, googleProvider } from "@/lib/firebase/client";
+import { authenticatedFetch } from "@/lib/firebase/api";
 import { mapAuthError } from "@/lib/firebase/errors";
 
 export interface RanklyUser {
@@ -24,10 +25,21 @@ export interface RanklyUser {
   emailVerified: boolean;
 }
 
+export interface RanklyProfile {
+  nickname: string | null;
+  onboardingCompleted: boolean;
+  onboardingStep: number;
+  onboarding: { websiteType: string | null; goals: string | null };
+}
+
 interface AuthContextValue {
   user: RanklyUser | null;
   /** True until the first Firebase auth state resolution completes. */
   loading: boolean;
+  /** Firestore profile subset for the signed-in user (null when guest). */
+  profile: RanklyProfile | null;
+  profileLoading: boolean;
+  refreshProfile: () => Promise<void>;
   signInWithGoogle: () => Promise<RanklyUser>;
   signInEmail: (email: string, password: string) => Promise<RanklyUser>;
   signUpEmail: (name: string, email: string, password: string) => Promise<RanklyUser>;
@@ -51,47 +63,84 @@ function toRanklyUser(u: User): RanklyUser {
   };
 }
 
-/** Fire-and-forget profile sync to Firestore via the secure server API. */
-function syncProfile(token: string | null) {
-  if (!token) return;
-  fetch("/api/users/sync", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-  }).catch(() => {});
+/** Track the last profile-synced UID so StrictMode double-effects and
+ *  re-renders never fire duplicate /api/users/sync + link-guest requests. */
+let lastSyncedUid: string | null = null;
+
+/** Fire-and-forget post-auth sync. Never throws; failures are non-fatal. */
+async function syncProfile(fbUser: User) {
+  if (lastSyncedUid === fbUser.uid) return; // dedupe StrictMode/re-render
+  lastSyncedUid = fbUser.uid;
+  try {
+    const token = await fbUser.getIdToken();
+    if (!token) return;
+
+    // Profile sync — safe to skip silently on failure.
+    await authenticatedFetch("/api/users/sync", { method: "POST" }).catch(() => {});
+
+    // Link guest-created audits (cookie-verified server-side). Skipped when
+    // no token could be acquired — a header-less call would always 401.
+    await authenticatedFetch("/api/audits/link-guest", { method: "POST" }).catch(() => {});
+  } catch {
+    // Optional post-login sync must never crash or sign the user out.
+  }
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<RanklyUser | null>(null);
-  // Start "loading" only when Firebase auth can actually resolve on this client.
-  const [loading, setLoading] = useState(
-    () => typeof window !== "undefined" && isFirebaseClientConfigured()
-  );
+  // Deterministic on server AND client first render: always "loading".
+  // (Deriving from `typeof window` caused React #418 — SSR rendered
+  // loading=false while the client hydrated with loading=true.)
+  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<RanklyProfile | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+
+  const refreshProfile = useCallback(async () => {
+    const auth = getFirebaseAuth();
+    if (!auth?.currentUser) {
+      setProfile(null);
+      return;
+    }
+    setProfileLoading(true);
+    try {
+      const res = await authenticatedFetch("/api/me/profile");
+      const data = await res.json().catch(() => null);
+      setProfile(res.ok && data?.success && data.profile ? (data.profile as RanklyProfile) : null);
+    } catch {
+      setProfile(null);
+    } finally {
+      setProfileLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     const auth = getFirebaseAuth();
-    if (!auth) return;
+    if (!auth) {
+      // Firebase client not configured (e.g. missing NEXT_PUBLIC_ vars).
+      // setState must happen post-hydration; justified exemption below.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setLoading(false);
+      return;
+    }
     // Track whether this is a fresh page load (sync profile) vs later changes.
     let first = true;
     const unsub = onAuthStateChanged(auth, (fbUser) => {
       setUser(fbUser ? toRanklyUser(fbUser) : null);
       setLoading(false);
-      if (fbUser && first) {
-        fbUser.getIdToken().then(syncProfile).catch(() => {});
+      if (fbUser) {
+        void refreshProfile();
+        if (first) void syncProfile(fbUser);
+      } else {
+        setProfile(null);
       }
       first = false;
     });
     return unsub;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const afterAuth = useCallback(async (fbUser: User) => {
-    const token = await fbUser.getIdToken().catch(() => null);
-    syncProfile(token);
-
-    // Link any guest-created audit(s) from the signed cookie to this account.
-    fetch("/api/audits/link-guest", {
-      method: "POST",
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    }).catch(() => {});
+    await syncProfile(fbUser);
 
     try {
       localStorage.removeItem("rankly_guest_audit_used");
@@ -180,6 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!auth) return;
     await firebaseSignOut(auth);
     setUser(null);
+    setProfile(null);
   }, []);
 
   const getIdToken = useCallback(async () => {
@@ -196,6 +246,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () => ({
       user,
       loading,
+      profile,
+      profileLoading,
+      refreshProfile,
       signInWithGoogle,
       signInEmail,
       signUpEmail,
@@ -208,6 +261,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [
       user,
       loading,
+      profile,
+      profileLoading,
+      refreshProfile,
       signInWithGoogle,
       signInEmail,
       signUpEmail,

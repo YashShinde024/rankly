@@ -1,6 +1,11 @@
 import React from "react";
 import { SeoAuditReport } from "@/types/audit";
 import { SCORING_WEIGHTS } from "@/lib/seo/scorer";
+import {
+  OverallScoreDonut,
+  PillarComparisonBars,
+  CategoryMiniBar,
+} from "@/components/audit/report-charts";
 
 interface ScoreOverviewProps {
   report: SeoAuditReport;
@@ -18,20 +23,18 @@ export function ScoreOverview({ report }: ScoreOverviewProps) {
           <span className="font-mono text-xs uppercase tracking-wider text-[#66666E]">
             Rankly Score
           </span>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-7xl font-light spectral-text">
-              {report.overallScore}
-            </span>
-            <span className="font-mono text-sm text-[#66666E]">/ 100</span>
-          </div>
-
-          <div className="mt-2">
-            <span className="font-medium text-sm text-[#121214]">{report.scoreInterpretation}</span>
-            <p className="mt-1 text-xs text-[#66666E] leading-relaxed">
-              {issuesCount === 0
-                ? "All evaluated technical and on-page signals meet established search standards."
-                : `Your page has ${issuesCount} verified signal${issuesCount > 1 ? "s" : ""} affecting visibility.`}
-            </p>
+          <div className="mt-4 flex items-center gap-6 flex-wrap">
+            <OverallScoreDonut score={report.overallScore} />
+            <div>
+              <span className="font-medium text-sm text-[#121214] block">
+                {report.scoreInterpretation}
+              </span>
+              <p className="mt-1.5 text-xs text-[#66666E] leading-relaxed max-w-[190px]">
+                {issuesCount === 0
+                  ? "All evaluated signals meet established search standards."
+                  : `${issuesCount} verified signal${issuesCount > 1 ? "s" : ""} affecting visibility.`}
+              </p>
+            </div>
           </div>
 
           <div className="mt-6 flex items-center gap-6 text-xs font-mono">
@@ -54,9 +57,14 @@ export function ScoreOverview({ report }: ScoreOverviewProps) {
               </span>
             </div>
           </div>
-        </div>
 
-        {/* 4 Category Scores with Clean Lines */}
+          <div className="mt-8 pt-6 border-t border-[#EFEFEA]">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[#66666E] block mb-4">
+              Pillar comparison
+            </span>
+            <PillarComparisonBars pillars={report.pillars} />
+          </div>
+        </div>
         <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-8">
           <div>
             <span className="font-mono text-[10px] uppercase tracking-wider text-[#66666E]">
@@ -65,6 +73,7 @@ export function ScoreOverview({ report }: ScoreOverviewProps) {
             <div className="font-mono text-3xl font-light text-[#121214] mt-1">
               {report.categories.technical.score}
             </div>
+            <CategoryMiniBar value={report.categories.technical.score} />
             <p className="mt-2 text-xs text-[#66666E] line-clamp-2">
               {report.categories.technical.summary}
             </p>
@@ -77,6 +86,7 @@ export function ScoreOverview({ report }: ScoreOverviewProps) {
             <div className="font-mono text-3xl font-light text-[#121214] mt-1">
               {report.categories.onpage.score}
             </div>
+            <CategoryMiniBar value={report.categories.onpage.score} />
             <p className="mt-2 text-xs text-[#66666E] line-clamp-2">
               {report.categories.onpage.summary}
             </p>
@@ -89,6 +99,7 @@ export function ScoreOverview({ report }: ScoreOverviewProps) {
             <div className="font-mono text-3xl font-light text-[#121214] mt-1">
               {report.categories.content.score}
             </div>
+            <CategoryMiniBar value={report.categories.content.score} />
             <p className="mt-2 text-xs text-[#66666E] line-clamp-2">
               {report.categories.content.summary}
             </p>
@@ -101,6 +112,7 @@ export function ScoreOverview({ report }: ScoreOverviewProps) {
             <div className="font-mono text-3xl font-light text-[#121214] mt-1">
               {report.categories.social.score}
             </div>
+            <CategoryMiniBar value={report.categories.social.score} />
             <p className="mt-2 text-xs text-[#66666E] line-clamp-2">
               {report.categories.social.summary}
             </p>

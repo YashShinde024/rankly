@@ -13,14 +13,13 @@ function escapeHtml(str: string | undefined | null): string {
 export function generateAuditPdfHtml(report: SeoAuditReport): string {
   const criticalIssues = report.checks.filter((c) => c.status === "error");
   const warningIssues = report.checks.filter((c) => c.status === "warning");
-  const passedChecks = report.checks.filter((c) => c.status === "pass");
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Rankly Search & AI Visibility Intelligence — ${escapeHtml(report.domain)}</title>
+  <title>Rankly Search &amp; AI Visibility Intelligence — ${escapeHtml(report.domain)}</title>
   <style>
     @page {
       size: A4 portrait;
@@ -150,6 +149,33 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
       margin-top: 4px;
     }
 
+    /* Score overview strip */
+    .score-overview {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      border: 1px solid #EFEFEA;
+      background: #FCFCFA;
+      padding: 12px 16px;
+      margin-bottom: 20px;
+      page-break-inside: avoid;
+    }
+    .score-big {
+      font-family: monospace;
+      font-size: 34pt;
+      font-weight: 300;
+      line-height: 1;
+      color: #121214;
+    }
+    .score-meta {
+      font-size: 8.5pt;
+      color: #66666E;
+      line-height: 1.6;
+    }
+    .score-meta strong {
+      color: #121214;
+    }
+
     /* 3 Pillars Score Grid */
     .pillars-grid {
       display: grid;
@@ -161,6 +187,7 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
       border: 1px solid #EFEFEA;
       padding: 10px 12px;
       background: #FFFFFF;
+      page-break-inside: avoid;
     }
     .pillar-title {
       font-family: monospace;
@@ -180,6 +207,16 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
       font-size: 8pt;
       font-weight: 600;
       color: #121214;
+    }
+    /* Print-friendly score bar under each pillar */
+    .pillar-bar {
+      height: 5px;
+      background: #EFEFEA;
+      margin-top: 6px;
+    }
+    .pillar-bar-fill {
+      height: 100%;
+      background: #121214;
     }
 
     .section-banner {
@@ -287,7 +324,7 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
     <div class="doc-header">
       <div>
         <div class="brand-title">rankly</div>
-        <div class="brand-sub">Search, AEO & GEO Intelligence Report</div>
+        <div class="brand-sub">Search, AEO &amp; GEO Intelligence Report</div>
       </div>
       <div class="meta-box">
         <div>AUDIT ID: <strong>${escapeHtml(report.id)}</strong></div>
@@ -305,22 +342,38 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
       <div class="exec-sub">${escapeHtml(report.executiveSummary.subheadline)}</div>
     </div>
 
+    <!-- Score Overview -->
+    <div class="score-overview">
+      <div>
+        <div class="brand-sub">OVERALL VISIBILITY</div>
+        <div class="score-big">${report.overallScore}<span style="font-size:12pt;color:#8C8C94;">/100</span></div>
+      </div>
+      <div class="score-meta">
+        <div><strong>${escapeHtml(report.scoreInterpretation)}</strong> — ${escapeHtml(report.executiveSummary.headline)}</div>
+        <div>Critical: <strong>${report.summary.criticalCount}</strong> · Warnings: <strong>${report.summary.warningCount}</strong> · Passed checks: <strong>${report.summary.passedCount}</strong></div>
+        <div>Analyzed ${escapeHtml(report.formattedDate)} · Page type: ${escapeHtml(report.pageType)}</div>
+      </div>
+    </div>
+
     <!-- 3 Pillars Breakdown -->
     <div class="pillars-grid">
       <div class="pillar-card">
         <div class="pillar-title">Search (SEO)</div>
         <div class="pillar-score">${report.pillars.seo.score}<span style="font-size:10pt; color:#8C8C94;">/100</span></div>
         <div class="pillar-verdict">${escapeHtml(report.pillars.seo.verdict)}</div>
+        <div class="pillar-bar"><div class="pillar-bar-fill" style="width:${report.pillars.seo.score}%"></div></div>
       </div>
       <div class="pillar-card">
         <div class="pillar-title">Answers (AEO)</div>
         <div class="pillar-score">${report.pillars.aeo.score}<span style="font-size:10pt; color:#8C8C94;">/100</span></div>
         <div class="pillar-verdict">${escapeHtml(report.pillars.aeo.verdict)}</div>
+        <div class="pillar-bar"><div class="pillar-bar-fill" style="width:${report.pillars.aeo.score}%"></div></div>
       </div>
       <div class="pillar-card">
         <div class="pillar-title">Generative (GEO)</div>
         <div class="pillar-score">${report.pillars.geo.score}<span style="font-size:10pt; color:#8C8C94;">/100</span></div>
         <div class="pillar-verdict">${escapeHtml(report.pillars.geo.verdict)}</div>
+        <div class="pillar-bar"><div class="pillar-bar-fill" style="width:${report.pillars.geo.score}%"></div></div>
       </div>
     </div>
 
@@ -329,7 +382,7 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
     <table class="snapshot-table">
       <tbody>
         <tr>
-          <td class="snapshot-key">Protocol & Status:</td>
+          <td class="snapshot-key">Protocol &amp; Status:</td>
           <td class="snapshot-val">${escapeHtml(report.technicalDetails.protocol)} · ${report.technicalDetails.httpStatus} OK</td>
           <td class="snapshot-key">Server TTFB Latency:</td>
           <td class="snapshot-val">${report.technicalDetails.responseTimeMs} ms</td>
@@ -343,7 +396,7 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
         <tr>
           <td class="snapshot-key">H1 Headings:</td>
           <td class="snapshot-val">${report.snapshot.h1Count} detected</td>
-          <td class="snapshot-key">Images & Alt Text:</td>
+          <td class="snapshot-key">Images &amp; Alt Text:</td>
           <td class="snapshot-val">${report.snapshot.totalImages} images (${report.snapshot.imagesMissingAlt} missing alt)</td>
         </tr>
         <tr>
@@ -357,7 +410,9 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
 
     <!-- Issues Worth Fixing -->
     <div class="section-banner">Priority Findings (${criticalIssues.length + warningIssues.length} Flagged)</div>
-    ${[...criticalIssues, ...warningIssues].map((iss) => `
+    ${[...criticalIssues, ...warningIssues]
+      .map(
+        (iss) => `
       <div class="finding-block ${iss.status === "error" ? "critical" : "warning"}">
         <div style="display:flex; justify-content:space-between; align-items:baseline;">
           <div>
@@ -373,20 +428,26 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
           </div>
         ` : ""}
       </div>
-    `).join("")}
+    `
+      )
+      .join("")}
 
     <!-- Action Plan: Next 3 Moves -->
     <div class="section-banner">Your Next 3 Moves</div>
-    ${report.nextSteps.map((step) => `
+    ${report.nextSteps
+      .map(
+        (step) => `
       <div class="step-box">
         <strong>Move 0${step.stepNumber} (${escapeHtml(step.area)}):</strong> ${escapeHtml(step.title)}
         <div style="color:#66666E; font-size:7.5pt; margin-top:2px;">${escapeHtml(step.rationale)}</div>
       </div>
-    `).join("")}
+    `
+      )
+      .join("")}
 
     <!-- Document Footer -->
     <div class="doc-footer">
-      <div>Generated by Rankly (https://rankly.app) · An independent product by Nyxen</div>
+      <div>Generated by Rankly (https://rankly.nyxen.in) · An independent product by Nyxen</div>
       <div>CONFIDENTIAL AUDIT ${escapeHtml(report.id)}</div>
     </div>
   </div>

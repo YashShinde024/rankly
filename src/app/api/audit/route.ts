@@ -39,6 +39,11 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   let currentStage = "VALIDATING";
 
+  // Entry diagnostics — safe booleans only, pinpoints production 503s fast.
+  console.log(
+    `[audit] start · firestore=${Boolean(getAdminDb())} · legacyBlob=${Boolean(process.env.BLOB_READ_WRITE_TOKEN)} · legacyKv=${Boolean(process.env.KV_REST_API_URL)} · gemini=${Boolean(process.env.GEMINI_API_KEY)}`
+  );
+
   // 1. IP Rate Limiting (5 audits / IP / hour)
   const clientIp = antiAbuse.extractClientIp(req);
   const ipCheck = antiAbuse.checkIpLimit(clientIp);
@@ -93,6 +98,24 @@ export async function POST(req: NextRequest) {
 
   const canonicalHostname = validation.domain;
   const db = getAdminDb();
+
+  // Storage availability gate — placed AFTER validation so malformed/invalid
+  // requests still receive their specific 4xx. With neither Firestore nor a
+  // legacy durable store, the report could never be saved: fail fast with an
+  // actionable, distinct code instead of a generic 503.
+  if (!db && !process.env.BLOB_READ_WRITE_TOKEN && !process.env.KV_REST_API_URL) {
+    console.error("[audit] No durable storage configured (no Firestore, Blob, or KV env vars).");
+    return NextResponse.json(
+      {
+        success: false,
+        stage: "SAVING_REPORT",
+        error: "STORAGE_NOT_CONFIGURED",
+        message:
+          "Rankly can't save reports right now because persistent storage isn't configured on the server. This needs a deployment configuration fix — please try again later.",
+      },
+      { status: 503 }
+    );
+  }
 
   // 4. Authentication context (optional — guests are supported)
   const authCtx = await verifyAuthToken(req.headers.get("authorization"));
