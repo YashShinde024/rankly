@@ -26,7 +26,7 @@ export default function ContactPage() {
             <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">
               Contact
             </span>
-            <h1 className="mt-4 text-4xl sm:text-5xl font-light tracking-tight leading-[1.1]">
+            <h1 className="mt-4 text-4xl sm:text-5xl font-light tracking-tight text-balance leading-[1.1]">
               Let&apos;s talk about{" "}
               <SpectralEnding>
                 your visibility.

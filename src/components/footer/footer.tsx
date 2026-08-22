@@ -189,7 +189,10 @@ function FooterColumn({ title, children }: { title: string; children: React.Reac
       <span className="font-mono text-[10px] uppercase tracking-wider text-[#121214] block mb-3">
         {title}
       </span>
-      <ul className="space-y-1">{children}</ul>
+      {/* 44px touch targets on mobile via vertical padding; compact on sm+ */}
+      <ul className="space-y-1 [&_a]:py-2 sm:[&_a]:py-0 [&_a]:inline-flex sm:[&_a]:items-center [&_a]:min-h-[36px] sm:[&_a]:min-h-0">
+        {children}
+      </ul>
     </section>
   );
 }

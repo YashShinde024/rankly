@@ -220,7 +220,7 @@ export function HeroSection() {
             <span>Website Intelligence</span>
           </div>
 
-          <h1 className="mt-4 text-4xl sm:text-6xl font-light tracking-tight text-[#121214] leading-[1.08]">
+          <h1 className="mt-4 text-4xl sm:text-6xl font-light tracking-tight text-[#121214] text-balance leading-[1.08]">
             Understand how your website performs across{" "}
             <SpectralEnding>
               Search, Answers, and AI.

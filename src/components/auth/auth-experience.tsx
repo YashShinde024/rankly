@@ -164,7 +164,7 @@ export function AuthExperience({ mode, children }: AuthExperienceProps) {
 
           {/* Mobile: compact cropped preview (never the full desktop composition) */}
           {showPreview && (
-            <div className="lg:hidden mt-8 -mx-5 sm:-mx-10 px-5 sm:px-10">
+            <div className="lg:hidden mt-6 -mx-5 sm:-mx-10 px-5 sm:px-10">
               <AuthIntelligenceGraph compact />
             </div>
           )}
@@ -173,7 +173,7 @@ export function AuthExperience({ mode, children }: AuthExperienceProps) {
             initial={reduce ? false : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, ease: "easeOut", delay: 0.08 }}
-            className="flex-1 flex flex-col justify-center w-full max-w-md mx-auto lg:mx-0 lg:ml-auto xl:pr-4 py-8 lg:py-0"
+            className="flex-1 flex flex-col justify-center w-full max-w-md mx-auto lg:mx-0 lg:ml-auto xl:pr-4 pt-6 pb-8 lg:py-0"
           >
             {children}
           </motion.div>
