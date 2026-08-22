@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, Globe, FileSearch, AlertCircle } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { authenticatedFetch } from "@/lib/firebase/api";
+import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { AuthGateModal } from "@/components/auth/auth-gate-modal";
 
 interface ReportRow {
@@ -132,7 +133,9 @@ export function MyReportsView() {
             <span className="spectral-dot" aria-hidden="true" />
             Workspace
           </span>
-          <h1 className="text-2xl sm:text-3xl font-light tracking-tight mt-1.5">My Reports</h1>
+          <h1 className="text-2xl sm:text-3xl font-light tracking-tight mt-1.5">
+            Your website <SpectralEnding>history.</SpectralEnding>
+          </h1>
         </div>
         <Link
           href="/"

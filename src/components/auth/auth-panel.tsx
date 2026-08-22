@@ -298,7 +298,19 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
   /*  Sign in / Sign up / Forgot                                         */
   /* ------------------------------------------------------------------ */
 
-  const headline = isForgot ? "Reset your password" : isSignup ? "Create your account" : "Welcome back";
+  const headline = isForgot ? (
+    <>
+      Reset your <SpectralEnding>access.</SpectralEnding>
+    </>
+  ) : isSignup ? (
+    <>
+      Start with a clearer <SpectralEnding>view.</SpectralEnding>
+    </>
+  ) : (
+    <>
+      Welcome back to your <SpectralEnding>workspace.</SpectralEnding>
+    </>
+  );
   const subtext = isForgot
     ? "We'll email you a secure link to choose a new password."
     : isSignup

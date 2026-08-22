@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auditStore, normalizeAuditId } from "@/lib/store/audit-store";
-import { getAdminDb, verifyAuthToken } from "@/lib/firebase/admin";
+import { getAdminDb, FirebaseAdminUnavailableError, verifyAuthToken } from "@/lib/firebase/admin";
 import { getAuditFromFirestore } from "@/lib/firebase/firestore-repo";
 import { generateAuditPdfHtml } from "@/lib/pdf/generate-pdf";
 
@@ -27,7 +27,19 @@ export async function GET(
       if (record) {
         // Private audits are exportable only by their owner.
         if (record.visibility === "private" && record.userId) {
-          const viewer = await verifyAuthToken(req.headers.get("authorization"));
+          let viewer: Awaited<ReturnType<typeof verifyAuthToken>> = null;
+          try {
+            viewer = await verifyAuthToken(req.headers.get("authorization"));
+          } catch (err) {
+            if (err instanceof FirebaseAdminUnavailableError) {
+              // Cannot enforce access control right now — fail closed with 503.
+              return NextResponse.json(
+                { error: "Service unavailable", message: "Rankly's authentication service is temporarily unavailable." },
+                { status: 503 }
+              );
+            }
+            throw err;
+          }
           if (viewer?.uid !== record.userId) {
             return NextResponse.json(
               { error: "Not found", message: "This audit report is private or does not exist." },

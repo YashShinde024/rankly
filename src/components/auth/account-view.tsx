@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { LogOut, ShieldCheck, FileText } from "lucide-react";
+import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { useAuth } from "@/components/auth/auth-provider";
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -53,7 +54,9 @@ export function AccountView() {
           <span className="spectral-dot" aria-hidden="true" />
           Workspace
         </span>
-        <h1 className="text-2xl sm:text-3xl font-light tracking-tight mt-1.5">Account</h1>
+        <h1 className="text-2xl sm:text-3xl font-light tracking-tight mt-1.5">
+          Your Rankly <SpectralEnding>workspace.</SpectralEnding>
+        </h1>
       </header>
 
       <section className="border border-[#EFEFEA] bg-white p-6 space-y-5">

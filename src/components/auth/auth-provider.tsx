@@ -39,6 +39,8 @@ interface AuthContextValue {
   /** Firestore profile subset for the signed-in user (null when guest). */
   profile: RanklyProfile | null;
   profileLoading: boolean;
+  /** True when the last profile fetch failed (server/config issue). */
+  profileError: boolean;
   refreshProfile: () => Promise<void>;
   signInWithGoogle: () => Promise<RanklyUser>;
   signInEmail: (email: string, password: string) => Promise<RanklyUser>;
@@ -94,6 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<RanklyProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState(false);
 
   const refreshProfile = useCallback(async () => {
     const auth = getFirebaseAuth();
@@ -248,6 +251,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loading,
       profile,
       profileLoading,
+      profileError,
       refreshProfile,
       signInWithGoogle,
       signInEmail,
@@ -263,6 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loading,
       profile,
       profileLoading,
+      profileError,
       refreshProfile,
       signInWithGoogle,
       signInEmail,
