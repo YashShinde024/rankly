@@ -149,11 +149,24 @@ export async function saveAuditToFirestore(
   });
 }
 
-export async function getAuditFromFirestore(
-  idOrDomain: string
-): Promise<{ report: SeoAuditReport; userId: string | null; visibility: AuditVisibility } | null> {
+export interface FetchedAudit {
+  report: SeoAuditReport;
+  userId: string | null;
+  visibility: AuditVisibility;
+  /** Authoritative Firestore createdAt (ms epoch) — the canonical report date. */
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export async function getAuditFromFirestore(idOrDomain: string): Promise<FetchedAudit | null> {
   if (idOrDomain.toLowerCase() === "demo") {
-    return { report: DEMO_AUDIT, userId: null, visibility: "public" };
+    return {
+      report: DEMO_AUDIT,
+      userId: null,
+      visibility: "public",
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+    };
   }
 
   const db = requireDb();
@@ -195,10 +208,21 @@ export async function getAuditFromFirestore(
     return null;
   }
 
+  const createdAtMs =
+    data.createdAt instanceof Date
+      ? data.createdAt.getTime()
+      : (data.createdAt as unknown as { toMillis?: () => number })?.toMillis?.() ?? 0;
+  const updatedAtMs =
+    data.updatedAt instanceof Date
+      ? data.updatedAt.getTime()
+      : (data.updatedAt as unknown as { toMillis?: () => number })?.toMillis?.() ?? createdAtMs;
+
   return {
     report: data.reportData,
     userId: data.userId ?? null,
     visibility: data.visibility === "private" ? "private" : "public",
+    createdAtMs,
+    updatedAtMs,
   };
 }
 

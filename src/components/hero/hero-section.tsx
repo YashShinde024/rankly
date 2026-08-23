@@ -17,6 +17,8 @@ interface CooldownInfo {
   domain: string;
   existingAuditId: string;
   nextAllowedDate?: string;
+  /** Authoritative Firestore createdAt of the reused report, preformatted. */
+  lastAnalyzedDate?: string;
 }
 
 export function HeroSection() {
@@ -105,6 +107,7 @@ export function HeroSection() {
       // Minimal shape contract for the audit API response
       let data: {
         success?: boolean;
+        reused?: boolean;
         auditId?: string;
         report?: Parameters<typeof cacheAuditReport>[1];
         error?: string;
@@ -113,6 +116,7 @@ export function HeroSection() {
         domain?: string;
         existingAuditId?: string;
         nextAllowedDate?: string;
+        createdAt?: string | null;
       } | null = null;
       try {
         data = await response.json();
@@ -176,6 +180,31 @@ export function HeroSection() {
         setActiveStep(null);
         setCompletedSteps(new Set());
         setError("Unable to locate audit report ID. Please try again.");
+        return;
+      }
+
+      // SAME-DOMAIN REUSE: the server found a valid existing report inside the
+      // 7-day cooldown and returned it as a normal success. No crawl happened;
+      // show a brief confirmation, then open the existing report.
+      if (data.reused) {
+        setCompletedSteps((prev) => new Set(prev).add("validating"));
+        setActiveStep("done");
+        setCooldownInfo({
+          domain: data.domain || inputUrl,
+          existingAuditId: data.auditId,
+          nextAllowedDate: undefined,
+          lastAnalyzedDate: data.createdAt
+            ? new Date(data.createdAt).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+              })
+            : undefined,
+        });
+        const reusedAuditId = data.auditId;
+        setTimeout(() => {
+          router.push(`/audit/${encodeURIComponent(reusedAuditId)}`);
+        }, 1200);
         return;
       }
 
@@ -407,8 +436,18 @@ export function HeroSection() {
                   <span className="font-semibold">This website was recently analyzed.</span>
                 </div>
                 <p className="text-[#66666E] text-[11px] leading-relaxed">
-                  <strong className="text-[#121214]">{cooldownInfo.domain}</strong> can be analyzed again on:{" "}
-                  <strong className="text-[#121214]">{cooldownInfo.nextAllowedDate || "7 days from scan"}</strong>.
+                  {cooldownInfo.lastAnalyzedDate ? (
+                    <>
+                      <strong className="text-[#121214]">{cooldownInfo.domain}</strong> — last analyzed{" "}
+                      <strong className="text-[#121214]">{cooldownInfo.lastAnalyzedDate}</strong>. Opening the
+                      existing report…
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-[#121214]">{cooldownInfo.domain}</strong> can be analyzed again on:{" "}
+                      <strong className="text-[#121214]">{cooldownInfo.nextAllowedDate || "7 days from scan"}</strong>.
+                    </>
+                  )}
                 </p>
                 <div className="pt-2 border-t border-[#EFEFEA] flex items-center justify-between">
                   <span className="text-[11px] text-[#8C8C94]">7-day public audit cooldown</span>

@@ -72,7 +72,15 @@ export async function GET(
         );
       }
     }
-    return NextResponse.json({ report: record.report }, { status: 200 });
+    // createdAt is the authoritative Firestore report date, exposed for UI
+    // display ("Analyzed Aug 24, 2026") — never a client-supplied value.
+    return NextResponse.json(
+      {
+        report: record.report,
+        createdAt: record.createdAtMs ? new Date(record.createdAtMs).toISOString() : null,
+      },
+      { status: 200 }
+    );
   }
 
   // Local development without Firebase only.
@@ -84,5 +92,5 @@ export async function GET(
     );
   }
 
-  return NextResponse.json({ report }, { status: 200 });
+  return NextResponse.json({ report, createdAt: null }, { status: 200 });
 }
