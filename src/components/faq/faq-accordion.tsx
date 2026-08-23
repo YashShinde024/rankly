@@ -10,24 +10,32 @@ interface FaqItem {
 
 const FAQS: FaqItem[] = [
   {
+    q: "What is Rankly?",
+    a: "Rankly is a website intelligence platform. It analyzes publicly accessible signals from any website and produces a structured report on how clearly that site performs across three discovery systems: traditional search, answer engines, and generative AI.",
+  },
+  {
     q: "What is SEO, AEO, and GEO?",
     a: "SEO is search engine optimization — how discoverable your website is in traditional search results. AEO is answer engine optimization — how easily systems can extract clear, direct answers from your content. GEO is generative engine optimization — how well AI systems can understand your entities, context, and trustworthiness. Rankly scores all three.",
   },
   {
-    q: "How does Rankly calculate its score?",
+    q: "How does Rankly calculate a score?",
     a: "Scores come from deterministic checks against publicly available signals: HTTPS, response timing, canonical tags, robots.txt, sitemaps, metadata, heading structure, schema markup, and more. Every point deduction traces to a specific finding you can inspect. An AI layer explains and prioritizes verified findings — it never invents scores.",
   },
   {
-    q: "Does Rankly store my website data?",
-    a: "Rankly stores the generated report (scores, findings, metadata) — never your raw HTML or credentials. Reports are retained for up to 30 days; guest reports expire after 7 days.",
+    q: "Do I need an account?",
+    a: "No. Your first analysis is free without signing up — just enter a URL. Creating a free account unlocks continued analyses, keeps your full audit history in My Reports, and lets you manage your saved reports.",
   },
   {
     q: "How often can a website be analyzed?",
     a: "Each domain can receive one new public audit every 7 days. This cooldown keeps the analysis fair and prevents abuse. Re-requesting within the window returns the existing report instantly.",
   },
   {
-    q: "Can I save reports?",
-    a: "Yes. Every report has a shareable link. Guests get one free report kept for 7 days; creating a free account keeps your full audit history in My Reports indefinitely.",
+    q: "Does Rankly store my reports?",
+    a: "Yes. Every report has a shareable link. Guest reports are treated as expired after 7 days; authenticated accounts keep their full audit history in My Reports according to the current retention policy.",
+  },
+  {
+    q: "How does Rankly analyze a website?",
+    a: "Rankly performs read-only fetches of publicly available resources — the page HTML, robots.txt, sitemap.xml, and related public files — then runs deterministic checks against explicit rules. Nothing is injected into your site, no credentials are requested, and your end users are never tracked.",
   },
 ];
 

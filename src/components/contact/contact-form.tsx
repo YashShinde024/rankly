@@ -7,10 +7,11 @@ import { ArrowRight, CheckCircle2, Loader2 } from "lucide-react";
 import { AiAccent } from "@/components/ui/ai-accent";
 
 const CATEGORIES = [
-  { id: "feedback", label: "Product feedback" },
-  { id: "issue", label: "Report issue" },
-  { id: "idea", label: "Feature idea" },
   { id: "general", label: "General question" },
+  { id: "issue", label: "Bug report" },
+  { id: "feedback", label: "Product feedback" },
+  { id: "business", label: "Business / collaboration" },
+  { id: "other", label: "Other" },
 ] as const;
 
 const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "";
@@ -45,6 +46,21 @@ export function ContactForm() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (isSending) return;
+
+    // Client-side validation — human-readable, no technical jargon.
+    const errs: Record<string, string> = {};
+    if (!name.trim()) errs.name = "Please add your name.";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errs.email = "That email address doesn't look right.";
+    }
+    if (message.trim().length < 10) {
+      errs.message = "Tell us a little more so we can help.";
+    }
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      setStatus("error");
+      return;
+    }
 
     setStatus("sending");
     setServerError(null);
@@ -83,10 +99,10 @@ export function ContactForm() {
         <div className="inline-flex items-center justify-center h-11 w-11 border border-[#EFEFEA] bg-[#FBFBFA]">
           <CheckCircle2 className="h-5 w-5 text-emerald-600" />
         </div>
-        <h2 className="text-xl font-light tracking-tight text-[#121214]">Message received.</h2>
+        <h2 className="text-xl font-light tracking-tight text-[#121214]">Message sent.</h2>
         <p className="text-sm text-[#66666E] max-w-sm mx-auto leading-relaxed">
-          Thanks for reaching out about Rankly. We read everything personally and typically respond
-          within a few days.
+          Thanks for reaching out. We&apos;ll get back to you through the email you
+          provided.
         </p>
         <button
           type="button"

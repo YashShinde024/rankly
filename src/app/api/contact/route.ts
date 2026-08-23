@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-const CATEGORIES = ["feedback", "issue", "idea", "general"] as const;
+const CATEGORIES = ["feedback", "issue", "idea", "general", "business", "other"] as const;
 type Category = (typeof CATEGORIES)[number];
 
 interface ContactPayload {
