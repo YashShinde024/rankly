@@ -42,6 +42,8 @@ interface AuthContextValue {
   /** True when the last profile fetch failed (server/config issue). */
   profileError: boolean;
   refreshProfile: () => Promise<void>;
+  /** Re-attempts the post-auth profile sync (used after a recoverable failure). */
+  retryProfileSync: () => Promise<boolean>;
   signInWithGoogle: () => Promise<RanklyUser>;
   signInEmail: (email: string, password: string) => Promise<RanklyUser>;
   signUpEmail: (name: string, email: string, password: string) => Promise<RanklyUser>;
@@ -65,27 +67,70 @@ function toRanklyUser(u: User): RanklyUser {
   };
 }
 
-/** Track the last profile-synced UID so StrictMode double-effects and
- *  re-renders never fire duplicate /api/users/sync + link-guest requests. */
-let lastSyncedUid: string | null = null;
+/**
+ * Post-auth profile sync state.
+ *
+ * A uid is marked synced ONLY after /api/users/sync returns 200. A failed
+ * attempt never sets the marker, so the next auth event (or an explicit
+ * retry) re-attempts — no module-level "done once, never again" flag that
+ * could leave a user permanently unsynced after one transient failure.
+ */
+const syncedUids = new Set<string>();
+const inFlightSyncs = new Map<string, Promise<void>>();
 
-/** Fire-and-forget post-auth sync. Never throws; failures are non-fatal. */
-async function syncProfile(fbUser: User) {
-  if (lastSyncedUid === fbUser.uid) return; // dedupe StrictMode/re-render
-  lastSyncedUid = fbUser.uid;
-  try {
-    const token = await fbUser.getIdToken();
-    if (!token) return;
-
-    // Profile sync — safe to skip silently on failure.
-    await authenticatedFetch("/api/users/sync", { method: "POST" }).catch(() => {});
-
-    // Link guest-created audits (cookie-verified server-side). Skipped when
-    // no token could be acquired — a header-less call would always 401.
-    await authenticatedFetch("/api/audits/link-guest", { method: "POST" }).catch(() => {});
-  } catch {
-    // Optional post-login sync must never crash or sign the user out.
+async function postWithRetry(path: string, token: string, attempts = 3): Promise<boolean> {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      // 401 → token rejected server-side; retrying won't help this round.
+      if (res.ok) return true;
+      if (res.status === 401 || res.status === 400) return false;
+      // 5xx/429 → transient; back off and retry.
+    } catch {
+      // Network error → retry.
+    }
+    if (i < attempts - 1) await new Promise((r) => setTimeout(r, 600 * (i + 1)));
   }
+  return false;
+}
+
+/** Fire-and-forget post-auth sync. Failures are recorded, never fatal. */
+function syncProfile(fbUser: User): Promise<void> {
+  if (syncedUids.has(fbUser.uid)) return Promise.resolve();
+  const existing = inFlightSyncs.get(fbUser.uid);
+  if (existing) return existing;
+
+  const task = (async () => {
+    try {
+      const token = await fbUser.getIdToken();
+      if (!token) return;
+
+      const syncOk = await postWithRetry("/api/users/sync", token);
+      if (!syncOk) {
+        console.warn("[AuthProvider] Profile sync failed — will retry on next auth event.");
+        return; // marker NOT set → future events retry
+      }
+
+      // Guest linking is best-effort but retried independently of the sync
+      // result so a first-attempt failure doesn't orphan guest reports forever.
+      const linkedOk = await postWithRetry("/api/audits/link-guest", token, 2);
+      if (!linkedOk) {
+        console.warn("[AuthProvider] Guest audit linking failed — reports remain accessible by direct link.");
+      }
+
+      syncedUids.add(fbUser.uid);
+    } catch (err) {
+      console.error("[AuthProvider] Unexpected sync error:", err);
+    } finally {
+      inFlightSyncs.delete(fbUser.uid);
+    }
+  })();
+
+  inFlightSyncs.set(fbUser.uid, task);
+  return task;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -122,6 +167,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfileLoading(false);
     }
   }, []);
+
+  const retryProfileSync = useCallback(async (): Promise<boolean> => {
+    const auth = getFirebaseAuth();
+    const current = auth?.currentUser;
+    if (!current) return false;
+    await syncProfile(current);
+    const synced = syncedUids.has(current.uid);
+    if (synced) await refreshProfile();
+    return synced;
+  }, [refreshProfile]);
 
   useEffect(() => {
     const auth = getFirebaseAuth();
@@ -260,6 +315,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profileLoading,
       profileError,
       refreshProfile,
+      retryProfileSync,
       signInWithGoogle,
       signInEmail,
       signUpEmail,
@@ -276,6 +332,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profileLoading,
       profileError,
       refreshProfile,
+      retryProfileSync,
       signInWithGoogle,
       signInEmail,
       signUpEmail,

@@ -23,35 +23,51 @@ export async function GET(
 
     const db = getAdminDb();
     if (db) {
-      const record = await getAuditFromFirestore(normalizedId).catch(() => null);
-      if (record) {
-        // Private audits are exportable only by their owner.
-        if (record.visibility === "private" && record.userId) {
-          let viewer: Awaited<ReturnType<typeof verifyAuthToken>> = null;
-          try {
-            viewer = await verifyAuthToken(req.headers.get("authorization"));
-          } catch (err) {
-            if (err instanceof FirebaseAdminUnavailableError) {
-              // Cannot enforce access control right now — fail closed with 503.
-              return NextResponse.json(
-                { error: "Service unavailable", message: "Rankly's authentication service is temporarily unavailable." },
-                { status: 503 }
-              );
-            }
-            throw err;
-          }
-          if (viewer?.uid !== record.userId) {
+      // Firestore is AUTHORITATIVE when configured — no legacy fallthrough
+      // (private reports must never bypass ownership checks via legacy copies).
+      let record: Awaited<ReturnType<typeof getAuditFromFirestore>> = null;
+      try {
+        record = await getAuditFromFirestore(normalizedId);
+      } catch (err) {
+        console.error("[GET /api/audit/:id/pdf] Firestore read failed:", err);
+        return NextResponse.json(
+          { error: "Service unavailable", message: "Rankly's storage is temporarily unavailable." },
+          { status: 503 }
+        );
+      }
+      if (!record) {
+        return NextResponse.json(
+          { error: "Not found", message: "This audit report does not exist or has expired." },
+          { status: 404 }
+        );
+      }
+      // Private audits are exportable only by their owner.
+      if (record.visibility === "private" && record.userId) {
+        let viewer: Awaited<ReturnType<typeof verifyAuthToken>> = null;
+        try {
+          viewer = await verifyAuthToken(req.headers.get("authorization"));
+        } catch (err) {
+          if (err instanceof FirebaseAdminUnavailableError) {
+            // Cannot enforce access control right now — fail closed with 503.
             return NextResponse.json(
-              { error: "Not found", message: "This audit report is private or does not exist." },
-              { status: 404 }
+              { error: "Service unavailable", message: "Rankly's authentication service is temporarily unavailable." },
+              { status: 503 }
             );
           }
+          throw err;
         }
-        report = record.report;
+        if (viewer?.uid !== record.userId) {
+          return NextResponse.json(
+            { error: "Not found", message: "This audit report is private or does not exist." },
+            { status: 404 }
+          );
+        }
       }
+      report = record.report;
     }
 
     if (!report) {
+      // Local development only (no Firebase configured).
       report = await auditStore.get(normalizedId);
     }
     if (!report) {

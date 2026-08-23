@@ -1,4 +1,5 @@
 import net from "net";
+import dns from "dns";
 
 /**
  * Validates a user-supplied URL and verifies it does NOT point to internal IP ranges,
@@ -7,6 +8,9 @@ import net from "net";
 export interface UrlValidationResult {
   isValid: boolean;
   normalizedUrl?: string;
+  /** URL preserving the user-submitted raw hostname — the address to fetch. */
+  fetchUrl?: string;
+  /** Canonical (www-stripped) identity hostname — cooldown / indexing key. */
   domain?: string;
   error?: string;
 }
@@ -79,9 +83,52 @@ export function validateAndNormalizeUrl(input: string): UrlValidationResult {
 
   return {
     isValid: true,
+    // normalizedUrl preserves the user's reachable host (fetch address);
+    // domain stays the canonical www-stripped identity key.
     normalizedUrl: norm.target.normalizedUrl,
+    fetchUrl: norm.target.normalizedUrl,
     domain: cleanHost,
   };
+}
+
+/**
+ * Resolves a hostname and validates EVERY returned A/AAAA address against the
+ * SSRF blocklists before a connection is attempted. Closes the DNS-rebinding /
+ * hostname-resolves-to-internal-IP gap that literal-string checks miss.
+ * Throws Error("SSRF_BLOCKED") on any unsafe resolution; returns normally when
+ * all resolved addresses are public.
+ */
+export async function assertResolvableAndSafe(hostname: string): Promise<void> {
+  const cleanHost = hostname.toLowerCase().trim().replace(/^\[|\]$/g, "");
+
+  // Literal IPs: static checks suffice.
+  if (net.isIP(cleanHost)) {
+    if (!isIpSafe(cleanHost)) throw new Error("SSRF_BLOCKED");
+    return;
+  }
+  if (BLOCKED_HOSTNAMES.has(cleanHost) || cleanHost.endsWith(".local") || cleanHost.endsWith(".internal")) {
+    throw new Error("SSRF_BLOCKED");
+  }
+
+  let records: { address: string; family: number }[];
+  try {
+    records = await dns.promises.lookup(cleanHost, { all: true, verbatim: true });
+  } catch {
+    // Let DNS failures surface through the normal fetch path so they are
+    // classified as DNS_FAILURE with proper user messaging.
+    return;
+  }
+
+  for (const rec of records) {
+    if (!isIpSafe(rec.address)) {
+      throw new Error(`SSRF_BLOCKED:${rec.address}`);
+    }
+    // IPv4-mapped private IPv6 (::ffff:10.0.0.1 etc.)
+    const mapped = rec.address.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+    if (mapped && !isIpSafe(mapped[1])) {
+      throw new Error(`SSRF_BLOCKED:${rec.address}`);
+    }
+  }
 }
 
 /**

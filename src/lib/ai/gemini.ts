@@ -124,6 +124,9 @@ export function generateDeterministicAiFallback(
 /**
  * Server-side Gemini AI caller. Strictly returns structured recommendations with suggested copy.
  */
+/** Hard wall-clock budget for one Gemini request. Never configurable above this. */
+const GEMINI_TIMEOUT_MS = 12_000;
+
 export async function analyzeWithGemini(
   domain: string,
   overallScore: number,
@@ -139,6 +142,42 @@ export async function analyzeWithGemini(
     return generateDeterministicAiFallback(domain, overallScore, categories, checks);
   }
 
+  // Bounded AI budget: an explicit AbortController kills the HTTP request, and
+  // a race guarantees this function returns within GEMINI_TIMEOUT_MS even if
+  // the SDK ignores the signal. Timeout → deterministic fallback, never a
+  // failed audit.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+  try {
+    return await Promise.race([
+      runGemini(domain, overallScore, categories, checks, apiKey, controller.signal),
+      new Promise<{ aiInsight: SeoAuditReport["aiInsight"]; recommendations: AiRecommendation[] }>(
+        (_, reject) => {
+          setTimeout(
+            () => reject(new Error("GEMINI_BUDGET_EXCEEDED")),
+            GEMINI_TIMEOUT_MS + 500
+          );
+        }
+      ),
+    ]);
+  } catch {
+    return generateDeterministicAiFallback(domain, overallScore, categories, checks);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runGemini(
+  domain: string,
+  overallScore: number,
+  categories: Record<AuditCategory, CategoryScore>,
+  checks: AuditCheck[],
+  apiKey: string,
+  signal: AbortSignal
+): Promise<{
+  aiInsight: SeoAuditReport["aiInsight"];
+  recommendations: AiRecommendation[];
+}> {
   try {
     const ai = new GoogleGenAI({ apiKey });
     const userPayload = buildGeminiUserPrompt({
@@ -164,6 +203,7 @@ export async function analyzeWithGemini(
       ],
       config: {
         responseMimeType: "application/json",
+        abortSignal: signal,
       },
     });
 

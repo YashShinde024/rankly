@@ -1,9 +1,16 @@
 import { RawFetchResult, AuxiliaryFetchResult } from "@/types/audit";
-import { isIpSafe, validateAndNormalizeUrl } from "@/lib/security/ssrf";
+import {
+  assertResolvableAndSafe,
+  isIpSafe,
+  validateAndNormalizeUrl,
+} from "@/lib/security/ssrf";
 
 const MAX_RESPONSE_SIZE_BYTES = 2.5 * 1024 * 1024; // 2.5 MB HTML cap
 const FETCH_TIMEOUT_MS = 10_000; // connection + response headers
 const BODY_READ_EXTRA_MS = 4_000; // additional grace while streaming the body
+const AUX_TIMEOUT_MS = 4_000; // robots.txt / sitemap.xml header deadline
+const AUX_BODY_EXTRA_MS = 3_000; // abortable body grace for auxiliary files
+const AUX_MAX_BYTES = 100_000; // 100KB preview cap for auxiliary content
 const MAX_REDIRECTS = 5;
 const USER_AGENT =
   "RanklyBot/1.0 (+https://rankly.nyxen.in; Website Intelligence & Diagnostic Crawler)";
@@ -84,10 +91,14 @@ export function classifyNetworkError(err: unknown): {
   if (name === "AbortError" || msg.includes("abort") || rawCode === "ABORT_ERR") {
     return { code: "TIMEOUT", cause: info };
   }
-  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/.test(rawCode + " " + msg)) {
-    return { code: rawCode === "EAI_AGAIN" ? "DNS_FAILURE" : "DNS_FAILURE", cause: info };
+  // Undici connect/response timeouts surface as UND_ERR_* on the cause.
+  if (/UND_ERR_CONNECT_TIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT/.test(rawCode + " " + msg)) {
+    return { code: "TIMEOUT", cause: info };
   }
-  if (/CERT|TLS|SSL|ERR_TLS/.test(rawCode + " " + msg)) {
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/.test(rawCode + " " + msg)) {
+    return { code: "DNS_FAILURE", cause: info };
+  }
+  if (/CERT|TLS|SSL|EPROTO|ERR_TLS|wrong version number|certificate/.test(rawCode + " " + msg)) {
     return { code: "TLS_FAILURE", cause: info };
   }
   if (rawCode === "ECONNREFUSED") return { code: "CONNECTION_REFUSED", cause: info };
@@ -157,6 +168,19 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
       );
     }
 
+    // Resolve DNS up front and validate EVERY A/AAAA record before connecting.
+    // Closes hostname→private-IP (DNS rebinding / internal-name) SSRF paths.
+    try {
+      await assertResolvableAndSafe(parsed.hostname);
+    } catch {
+      throw new FetchError(
+        "Blocked resolved address (SSRF)",
+        422,
+        "This hostname resolves to a private or restricted network address, which Rankly blocks.",
+        "SSRF_BLOCKED"
+      );
+    }
+
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
@@ -198,7 +222,9 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
           );
         }
 
-        const nextIsHttps = currentUrl.startsWith("https:");
+        // Protocol of the DESTINATION — computed from the redirect target,
+        // not the current URL (previous bug masked real downgrades).
+        const nextIsHttps = nextUrl.startsWith("https:");
         const downgrade = previousWasHttps && !nextIsHttps;
         if (downgrade) {
           throw new FetchError(
@@ -233,13 +259,19 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
         );
       }
 
-      // Read buffer with max size limit and streaming grace period
+      // Read buffer with max size limit and a REAL abortable deadline.
+      // A timestamp check after reader.read() cannot fire if read() itself
+      // hangs — the deadline aborts the underlying request instead, so any
+      // in-flight read() rejects immediately.
       let html = "";
       let totalBytes = 0;
-      const bodyDeadline = Date.now() + FETCH_TIMEOUT_MS + BODY_READ_EXTRA_MS;
+      const bodyDeadlineId = setTimeout(
+        () => controller.abort(),
+        BODY_READ_EXTRA_MS
+      );
 
-      if (response.body && typeof response.body.getReader === "function") {
-        try {
+      try {
+        if (response.body && typeof response.body.getReader === "function") {
           const reader = response.body.getReader();
           const chunks: Uint8Array[] = [];
 
@@ -261,34 +293,29 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
                   "TOO_LARGE"
                 );
               }
-              if (Date.now() > bodyDeadline) {
-                try {
-                  reader.cancel();
-                } catch {
-                  /* ignore */
-                }
-                throw new FetchError(
-                  "Body read exceeded time budget",
-                  408,
-                  "The target website was too slow delivering its page content.",
-                  "TIMEOUT"
-                );
-              }
               chunks.push(value);
             }
           }
 
           const htmlBuffer = Buffer.concat(chunks);
           html = htmlBuffer.toString("utf-8");
-        } catch (streamErr: unknown) {
-          if (streamErr instanceof FetchError) throw streamErr;
-          // Fallback to response.text() if stream reader encounters runtime quirks
+        } else {
           html = await response.text();
           totalBytes = Buffer.byteLength(html, "utf-8");
         }
-      } else {
-        html = await response.text();
-        totalBytes = Buffer.byteLength(html, "utf-8");
+      } catch (readErr: unknown) {
+        // Deadline fired while the stream was stalled → classify as timeout.
+        if (controller.signal.aborted && !(readErr instanceof FetchError)) {
+          throw new FetchError(
+            "Body read exceeded time budget",
+            408,
+            "The target website was too slow delivering its page content.",
+            "TIMEOUT"
+          );
+        }
+        throw readErr;
+      } finally {
+        clearTimeout(bodyDeadlineId);
       }
 
       if (!html || html.trim().length === 0) {
@@ -393,48 +420,88 @@ export async function diagnoseConnectivity(hostname: string): Promise<NetworkFai
 }
 
 /**
- * Lightweight helper to fetch robots.txt and sitemap.xml
+ * Lightweight helper to fetch robots.txt and sitemap.xml.
+ * Safety: SSRF/DNS validation, manual redirects re-validated per hop,
+ * HTTPS→HTTP downgrade blocked, real abortable body-read deadline.
+ * Failures are NON-FATAL by design — callers degrade gracefully.
  */
 export async function fetchAuxiliaryFile(
   baseUrl: string,
   path: string
 ): Promise<AuxiliaryFetchResult> {
+  let currentUrl = new URL(path, baseUrl).toString();
   try {
-    const urlObj = new URL(path, baseUrl);
-    const check = validateAndNormalizeUrl(urlObj.toString());
-    if (!check.isValid || !check.normalizedUrl) {
-      return { url: urlObj.toString(), status: 400, content: "", exists: false };
+    const initial = validateAndNormalizeUrl(currentUrl);
+    if (!initial.isValid || !initial.normalizedUrl || !initial.domain) {
+      return { url: currentUrl, status: 400, content: "", exists: false };
     }
+    currentUrl = initial.normalizedUrl;
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4000);
+    for (let hops = 0; hops <= MAX_REDIRECTS; hops++) {
+      const parsed = new URL(currentUrl);
+      if (!isIpSafe(parsed.hostname)) {
+        return { url: currentUrl, status: 422, content: "", exists: false };
+      }
+      try {
+        await assertResolvableAndSafe(parsed.hostname);
+      } catch {
+        return { url: currentUrl, status: 422, content: "", exists: false };
+      }
 
-    const res = await fetch(check.normalizedUrl, {
-      method: "GET",
-      headers: { "User-Agent": USER_AGENT },
-      signal: controller.signal,
-      cache: "no-store",
-    });
+      const controller = new AbortController();
+      // Header deadline + body grace under ONE controller so a stalled body
+      // read is always abortable.
+      const deadline = setTimeout(
+        () => controller.abort(),
+        AUX_TIMEOUT_MS + AUX_BODY_EXTRA_MS
+      );
 
-    clearTimeout(timeout);
+      try {
+        const res = await fetch(currentUrl, {
+          method: "GET",
+          headers: { "User-Agent": USER_AGENT },
+          signal: controller.signal,
+          cache: "no-store",
+          redirect: "manual",
+        });
 
-    if (res.ok) {
-      const text = await res.text();
-      return {
-        url: check.normalizedUrl,
-        status: res.status,
-        content: text.slice(0, 100000), // Max 100KB preview
-        exists: true,
-      };
+        if ([301, 302, 303, 307, 308].includes(res.status)) {
+          const location = res.headers.get("location");
+          if (!location) {
+            return { url: currentUrl, status: res.status, content: "", exists: false };
+          }
+          const nextNorm = validateAndNormalizeUrl(new URL(location, currentUrl).toString());
+          if (
+            !nextNorm.isValid ||
+            !nextNorm.normalizedUrl ||
+            (currentUrl.startsWith("https:") && !nextNorm.normalizedUrl.startsWith("https:"))
+          ) {
+            return { url: currentUrl, status: 422, content: "", exists: false };
+          }
+          currentUrl = nextNorm.normalizedUrl;
+          continue;
+        }
+
+        if (!res.ok) {
+          return { url: currentUrl, status: res.status, content: "", exists: false };
+        }
+
+        const text = await res.text();
+        return {
+          url: currentUrl,
+          status: res.status,
+          content: text.slice(0, AUX_MAX_BYTES),
+          exists: true,
+        };
+      } catch {
+        return { url: currentUrl, status: 500, content: "", exists: false };
+      } finally {
+        clearTimeout(deadline);
+      }
     }
-
-    return {
-      url: check.normalizedUrl,
-      status: res.status,
-      content: "",
-      exists: false,
-    };
+    // Redirect loop exhausted.
+    return { url: currentUrl, status: 422, content: "", exists: false };
   } catch {
-    return { url: `${baseUrl}${path}`, status: 500, content: "", exists: false };
+    return { url: `${new URL(baseUrl).origin}${path}`, status: 500, content: "", exists: false };
   }
 }

@@ -18,8 +18,12 @@ describe("Website Identity & Canonical Hostname Utility", () => {
   it("normalizes URLs and strips tracking parameters while preserving structure", () => {
     const res = normalizeWebsiteIdentity("https://www.example.com/about?utm_source=test&clean=1#section");
     expect(res.isValid).toBe(true);
+    // Canonical identity strips www.
     expect(res.target?.hostname).toBe("example.com");
-    expect(res.target?.normalizedUrl).toBe("https://example.com/about?clean=1");
+    expect(res.target?.canonicalUrl).toBe("https://example.com/about?clean=1");
+    // The FETCH url preserves the user's intended reachable host.
+    expect(res.target?.normalizedUrl).toBe("https://www.example.com/about?clean=1");
+    expect(res.target?.fetchUrl ?? res.target?.normalizedUrl).toBe(res.target?.normalizedUrl);
   });
 
   it("never returns undefined, localhost, or an object", () => {

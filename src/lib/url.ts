@@ -4,7 +4,13 @@
  */
 
 export interface AuditTarget {
+  /** URL built from the RAW hostname the user submitted — what we actually fetch. */
   normalizedUrl: string;
+  /** URL with the canonical (www-stripped) hostname — legacy field, kept for compat. */
+  canonicalUrl: string;
+  /** Alias of normalizedUrl — makes the fetch-vs-identity split explicit. */
+  fetchUrl: string;
+  /** Canonical identity hostname (www-stripped) — cooldown / indexing key. */
   hostname: string;
 }
 
@@ -99,14 +105,20 @@ export function normalizeWebsiteIdentity(input: string): {
   const queryString = cleanParams.toString();
   const searchPart = queryString ? `?${queryString}` : "";
 
-  // Construct normalized URL
+  // Construct URLs.
+  // IMPORTANT: the FETCH url preserves the user's intended reachable host
+  // (www.example.com and example.com may resolve/serve differently). The
+  // CANONICAL hostname is only an identity/cooldown/indexing key.
   const normalizedPath = pathname || "/";
-  const normalizedUrl = `${parsed.protocol}//${canonicalHostname}${normalizedPath}${searchPart}`;
+  const fetchUrl = `${parsed.protocol}//${rawHostname}${normalizedPath}${searchPart}`;
+  const canonicalUrl = `${parsed.protocol}//${canonicalHostname}${normalizedPath}${searchPart}`;
 
   return {
     isValid: true,
     target: {
-      normalizedUrl,
+      normalizedUrl: fetchUrl,
+      canonicalUrl,
+      fetchUrl,
       hostname: canonicalHostname,
     },
   };

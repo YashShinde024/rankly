@@ -324,6 +324,9 @@ export function HeroSection() {
                   </span>
                   <span className="text-[10px] text-[#8C8C94]">SEO · AEO · GEO Diagnostics</span>
                 </div>
+                <p className="text-[10px] text-[#8C8C94] mb-2">
+                  Estimated progress — final results come directly from the analysis engine.
+                </p>
 
                 <div className="flex items-center gap-2">
                   {completedSteps.has("validating") ? (

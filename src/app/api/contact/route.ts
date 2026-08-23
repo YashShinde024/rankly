@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getAdminDb } from "@/lib/firebase/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,7 @@ interface ContactPayload {
   subject?: unknown;
   message?: unknown;
   category?: unknown;
+  product?: unknown;
   company?: unknown; // honeypot
 }
 
@@ -87,6 +89,7 @@ export async function POST(req: NextRequest) {
   }
 
   const record = {
+    product: typeof body.product === "string" && body.product.trim() ? body.product.trim() : "Rankly",
     name,
     email,
     subject: subject || `(No subject) — ${category}`,
@@ -123,8 +126,19 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 4. …otherwise archive durably to Vercel Blob (reviewable, never lost).
+  // 4. Durable archive — Firestore first (server-only collection, PII is not
+  // publicly readable). Blob is a last-resort local-dev fallback: submissions
+  // use unguessable random keys so they can never be publicly enumerated.
   try {
+    const db = getAdminDb();
+    if (db) {
+      await db.collection("contactMessages").add({
+        ...record,
+        receivedAt: new Date(record.receivedAt),
+      });
+      return NextResponse.json({ success: true }, { status: 200 });
+    }
+
     const { put } = await import("@vercel/blob");
     const token = process.env.BLOB_READ_WRITE_TOKEN;
     if (!token) {
@@ -138,11 +152,13 @@ export async function POST(req: NextRequest) {
         { status: 503 }
       );
     }
-    const filename = `contact_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.json`;
+    // Random 128-bit key — not guessable, not enumerable.
+    const { randomBytes } = await import("crypto");
+    const filename = `contact/${randomBytes(16).toString("hex")}.json`;
     await put(filename, JSON.stringify(record), { access: "public", token });
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (err) {
-    console.error("[POST /api/contact] Blob archive failed:", err);
+    console.error("[POST /api/contact] Archive failed:", err);
     return NextResponse.json(
       {
         success: false,

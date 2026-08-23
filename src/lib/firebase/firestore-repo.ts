@@ -68,8 +68,7 @@ export interface AuditDoc {
 /** Normalize an incoming id to the canonical RKL-XXXXXX document key. */
 export function normalizeFirestoreAuditId(idOrDomain: string): string {
   const clean = decodeURIComponent(idOrDomain).trim();
-  if (/^rkl-/i.test(clean)) return clean.toUpperCase();
-  if (/^[0-9a-fA-F]{6}$/.test(clean)) return `RKL-${clean.toUpperCase()}`;
+  if (/^rkl-[0-9a-f]+$/i.test(clean)) return clean.toUpperCase();
   return clean.toUpperCase();
 }
 
@@ -239,8 +238,10 @@ export async function getPublicRecentAudits(limit = 50): Promise<ExploreAuditRec
 
     return records.slice(0, limit);
   } catch (err) {
+    // A Firestore failure must surface — callers translate it into a 503.
+    // Never mask an outage as an empty (but "successful") index.
     console.error("[firebase/audits] getPublicRecentAudits failed:", err);
-    return [];
+    throw err;
   }
 }
 
@@ -356,9 +357,108 @@ export async function recordDomainAuditInFirestore(
         latestAuditId: auditId,
         lastAuditAt: when,
         nextAllowedAt: new Date(when.getTime() + DOMAIN_COOLDOWN_MS),
+        pendingClaim: false,
       },
       { merge: true }
     );
+}
+
+/**
+ * ATOMIC cooldown claim — closes the check-then-write race where two
+ * simultaneous requests could both pass a plain getDomainCooldown() read and
+ * generate two audits for the same hostname inside the 7-day window.
+ *
+ * Runs as a Firestore transaction on domains/{hostname}:
+ *   - if an unexpired cooldown exists → NOT claimed, existing audit returned;
+ *   - otherwise the claim is written immediately (lastAuditAt = now).
+ *
+ * The caller MUST call releaseDomainClaim() with the returned snapshot if the
+ * audit subsequently fails, restoring the previous state so a failed attempt
+ * never burns the domain's cooldown slot.
+ */
+export async function tryClaimDomainCooldown(
+  hostname: string
+): Promise<
+  | { claimed: true; previous: { latestAuditId: string | null; lastAuditAtMs: number } | null }
+  | { claimed: false; existingAuditId: string | null }
+> {
+  const db = getAdminDb();
+  if (!db) throw new Error("FIREBASE_NOT_CONFIGURED");
+  const canonical = extractCanonicalHostname(hostname);
+  if (!canonical) throw new Error("INVALID_HOSTNAME");
+
+  const ref = db.collection("domains").doc(canonical);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const d = snap.data();
+    const lastAuditAtMs = snap.exists && d?.lastAuditAt?.toMillis ? d.lastAuditAt.toMillis() : 0;
+
+    if (
+      lastAuditAtMs > 0 &&
+      Date.now() - lastAuditAtMs < DOMAIN_COOLDOWN_MS &&
+      snap.exists
+    ) {
+      // Completed audit inside the window → serve the existing report.
+      if (typeof d?.latestAuditId === "string" && d.latestAuditId) {
+        return { claimed: false, existingAuditId: d.latestAuditId };
+      }
+      // Another request holds a PENDING claim (audit currently running) —
+      // do not let a second concurrent request slip past the cooldown.
+      if ((d as { pendingClaim?: boolean })?.pendingClaim === true) {
+        return { claimed: false, existingAuditId: null };
+      }
+    }
+
+    const previous =
+      snap.exists && lastAuditAtMs > 0
+        ? { latestAuditId: (d?.latestAuditId as string) ?? null, lastAuditAtMs }
+        : null;
+
+    tx.set(
+      ref,
+      {
+        hostname: canonical,
+        latestAuditId: null, // filled by recordDomainAuditInFirestore on success
+        lastAuditAt: new Date(),
+        nextAllowedAt: new Date(Date.now() + DOMAIN_COOLDOWN_MS),
+        pendingClaim: true,
+      },
+      { merge: false }
+    );
+    return { claimed: true, previous };
+  });
+}
+
+/** Restore the pre-claim domain state after a failed/aborted audit. */
+export async function releaseDomainClaim(
+  hostname: string,
+  previous: { latestAuditId: string | null; lastAuditAtMs: number } | null
+): Promise<void> {
+  const db = getAdminDb();
+  if (!db) return;
+  const canonical = extractCanonicalHostname(hostname);
+  if (!canonical) return;
+  try {
+    if (!previous) {
+      await db.collection("domains").doc(canonical).delete();
+      return;
+    }
+    await db
+      .collection("domains")
+      .doc(canonical)
+      .set(
+        {
+          hostname: canonical,
+          latestAuditId: previous.latestAuditId,
+          lastAuditAt: new Date(previous.lastAuditAtMs),
+          nextAllowedAt: new Date(previous.lastAuditAtMs + DOMAIN_COOLDOWN_MS),
+          pendingClaim: false,
+        },
+        { merge: false }
+      );
+  } catch (err) {
+    console.error("[firestore] releaseDomainClaim failed:", err);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -465,7 +565,9 @@ export async function ensureUserProfile(
   }
 ): Promise<void> {
   const db = getAdminDb();
-  if (!db) return;
+  // NEVER silently no-op: callers must be able to distinguish a successful
+  // sync from an unconfigured/failed one (routes translate this to 503).
+  if (!db) throw new Error("FIREBASE_NOT_CONFIGURED");
   const ref = db.collection("users").doc(profile.uid);
   const snap = await ref.get();
   const now = new Date();
@@ -506,6 +608,20 @@ export async function ensureUserProfile(
       ...(typeof opts?.onboardingStep === "number" ? { onboardingStep: opts.onboardingStep } : {}),
     });
   } else {
+    // Out-of-order protection: once a user's onboarding is COMPLETED, late
+    // draft saves from older wizard requests can never regress the state.
+    const alreadyCompleted = snap.data()?.onboardingCompleted === true;
+    if (alreadyCompleted && !opts?.onboardingCompleted) {
+      // Only identity/login metadata still applies.
+      const patch: Record<string, unknown> = { updatedAt: now };
+      if (nickname) patch.nickname = nickname;
+      if (opts?.markLogin) patch.lastLoginAt = now;
+      if (Object.keys(patch).length > 0) {
+        await ref.set(patch, { merge: true });
+      }
+      return;
+    }
+
     const patch = buildPatch();
     patch.updatedAt = now;
     if (opts?.markLogin) patch.lastLoginAt = now;
