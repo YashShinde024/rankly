@@ -9,13 +9,13 @@ import {
   Check,
   Globe,
   User,
-  Sparkles,
   AppWindow,
   Building2,
   Newspaper,
   ShoppingBag,
   Layers,
   AlertCircle,
+  Clock,
 } from "lucide-react";
 import Link from "next/link";
 import { AiAccent } from "@/components/ui/ai-accent";
@@ -27,8 +27,24 @@ import { cacheAuditReport } from "@/lib/client/audit-cache";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 /* ------------------------------------------------------------------ */
-/*  Data                                                               */
+/*  Canonical step model                                               */
 /* ------------------------------------------------------------------ */
+
+/**
+ * ONE canonical persisted step model — identical in UI, drafts, and Firestore:
+ *   1 Identity · 2 Website type · 3 Website · 4 Analysis focus · 5 Review
+ * onboardingCompleted=true is written ONLY after the audit pipeline has fully
+ * succeeded (see /api/me/onboarding-complete).
+ */
+const TOTAL_STEPS = 5;
+
+const STEPS = [
+  { n: "01", label: "Identity" },
+  { n: "02", label: "Website type" },
+  { n: "03", label: "Website" },
+  { n: "04", label: "Focus" },
+  { n: "05", label: "Review" },
+] as const;
 
 const WEBSITE_TYPES = [
   { id: "saas", title: "SaaS / Web App", desc: "Software product, developer tool, or cloud platform.", Icon: AppWindow },
@@ -45,13 +61,6 @@ const FOCUS_MODES = [
   { id: "geo", title: "Generative Visibility", tagline: "GEO", desc: "AI discovery, entity clarity, citation readiness." },
 ] as const;
 
-const STEPS = [
-  { n: "01", label: "Identity" },
-  { n: "02", label: "Website type" },
-  { n: "03", label: "Website" },
-  { n: "04", label: "Focus" },
-] as const;
-
 const TYPE_LABELS: Record<string, string> = Object.fromEntries(
   WEBSITE_TYPES.map((t) => [t.id, t.title])
 );
@@ -61,40 +70,56 @@ const FOCUS_LABELS: Record<string, string> = {
 };
 
 function parseWebsiteInput(raw: string): { cleanUrl: string; hostname: string } | null {
+  // Basic client-side UX validation only — the server's normalization and
+  // SSRF rules remain authoritative. Deliberately mirrors its basic shape
+  // checks (scheme, dot, no whitespace) so "Ready to analyze" is honest.
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
     const parsed = new URL(withScheme);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
     if (!parsed.hostname.includes(".") || /\s/.test(parsed.hostname)) return null;
+    if (parsed.hostname === "localhost" || parsed.hostname.endsWith(".local") || parsed.hostname.endsWith(".internal")) return null;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(parsed.hostname)) return null; // raw IPs are never public sites
     return { cleanUrl: parsed.toString(), hostname: parsed.hostname };
   } catch {
     return null;
   }
 }
 
-/**
- * Draft persistence with ordering protection.
- * Each save carries a monotonically increasing sequence number locally, and a
- * save resolves false when the server rejected it. Stale in-flight drafts are
- * tracked so their failures never block the newest state from being written.
- */
-let draftSeq = 0;
-let lastCompletedDraftSeq = 0;
+/* ------------------------------------------------------------------ */
+/*  Serialized draft persistence (latest-write-wins by ordering)       */
+/* ------------------------------------------------------------------ */
 
-async function persistDraft(body: Record<string, unknown>): Promise<boolean> {
-  const seq = ++draftSeq;
+/**
+ * ALL onboarding writes flow through ONE serialized chain: request N+1 never
+ * starts before request N settles, so the server always receives drafts in
+ * the order the user produced them. Combined with the server's sticky
+ * onboardingCompleted guard, an older state can never overwrite a newer one.
+ */
+let writeChain: Promise<boolean> = Promise.resolve(true);
+
+async function writeDraftOnce(body: Record<string, unknown>): Promise<boolean> {
   try {
     const res = await authenticatedFetch("/api/users/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (seq > lastCompletedDraftSeq) lastCompletedDraftSeq = seq;
     return res.ok;
   } catch {
     return false;
   }
+}
+
+function queueDraft(body: Record<string, unknown>): Promise<boolean> {
+  const task = writeChain.then(() => writeDraftOnce(body));
+  writeChain = task.then(
+    () => true,
+    () => false
+  );
+  return task;
 }
 
 /** Favicon with graceful fallback; remounts (keyed) per hostname. */
@@ -130,26 +155,40 @@ interface OnboardingExperienceProps {
   initial?: OnboardingInitial;
 }
 
+type Phase = "idle" | "saving" | "analyzing" | "completing";
+
 export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const { getIdToken, refreshProfile } = useAuth();
 
-  const [step, setStep] = useState(() => Math.max(1, Math.min(4, initial?.step ?? 1)));
-  const [finished, setFinished] = useState(false);
+  // Explicit step state — Review is step 5, not a hidden boolean.
+  const [step, setStep] = useState(() => {
+    const s = initial?.step ?? 1;
+    return Math.max(1, Math.min(TOTAL_STEPS, s));
+  });
   const [userName, setUserName] = useState(initial?.nickname ?? "");
-  const [websiteType, setWebsiteType] = useState(
-    initial?.websiteType && TYPE_LABELS[initial.websiteType] ? initial.websiteType : "saas"
+  // STRICT initial values: nothing is pre-selected for an unconfigured user.
+  const [websiteType, setWebsiteType] = useState<string | null>(
+    initial?.websiteType && TYPE_LABELS[initial.websiteType] ? initial.websiteType : null
   );
   const [url, setUrl] = useState("");
   const [urlTouched, setUrlTouched] = useState(false);
-  const [goals, setGoals] = useState(
-    initial?.goals && FOCUS_LABELS[initial.goals] ? initial.goals : "all"
+  const [goals, setGoals] = useState<string | null>(
+    initial?.goals && FOCUS_LABELS[initial.goals] ? initial.goals : null
   );
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [savingSetup, setSavingSetup] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  /** Step a blocked navigation was trying to reach (for Try-again). */
+  const [pendingNavStep, setPendingNavStep] = useState<number | null>(null);
+  /** Audit failed after setup was saved — stay on Review with retry actions. */
+  const [auditFailed, setAuditFailed] = useState(false);
+  /** Audit succeeded but the completion write failed — report exists. */
+  const [pendingAuditId, setPendingAuditId] = useState<string | null>(null);
+  const [completionFailed, setCompletionFailed] = useState(false);
+
+  const isWorking = phase !== "idle";
   const parsed = useMemo(() => parseWebsiteInput(url), [url]);
   const urlState: "empty" | "invalid" | "valid" =
     url.trim() === "" ? "empty" : parsed ? "valid" : "invalid";
@@ -158,28 +197,49 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
   const configRows = useMemo(() => {
     const rows: { label: string; value: string; step: number }[] = [];
     if (userName.trim()) rows.push({ label: "Nickname", value: userName.trim(), step: 1 });
-    rows.push({ label: "Type", value: TYPE_LABELS[websiteType], step: 2 });
-    rows.push({ label: "Analysis", value: FOCUS_LABELS[goals], step: 4 });
+    if (websiteType) rows.push({ label: "Type", value: TYPE_LABELS[websiteType], step: 2 });
+    if (goals) rows.push({ label: "Analysis", value: FOCUS_LABELS[goals], step: 4 });
     return rows;
   }, [userName, websiteType, goals]);
+
+  const draftBody = (targetStep: number): Record<string, unknown> => ({
+    ...(userName.trim() ? { nickname: userName.trim() } : {}),
+    ...(websiteType || goals ? { onboarding: { ...(websiteType ? { websiteType } : {}), ...(goals ? { goals } : {}) } } : {}),
+    onboardingStep: targetStep,
+  });
 
   const dur = (ms: number) => (reduceMotion ? 0 : ms / 1000);
 
   /* ----------------------------- flow ------------------------------ */
 
-  const goTo = (next: number) => {
+  /**
+   * Navigate to a step ONLY after the draft for that state is verifiably
+   * persisted. Failures block advancement with an explicit retry — the user
+   * never advances while pretending the state was saved.
+   */
+  const goTo = async (next: number) => {
+    if (isWorking) return;
+    const target = Math.max(1, Math.min(TOTAL_STEPS, next));
     setErrorMsg(null);
-    setStep(next);
-    // Persist draft so leaving midway restores this point later.
-    void persistDraft({
-      ...(userName.trim() ? { nickname: userName.trim() } : {}),
-      onboarding: { websiteType, goals },
-      onboardingStep: next,
-    });
+    setAuditFailed(false);
+    setPhase("saving");
+    setPendingNavStep(target);
+    const ok = await queueDraft(draftBody(target));
+    setPhase("idle");
+    if (!ok) {
+      setErrorMsg("Couldn't save your setup.");
+      return;
+    }
+    setPendingNavStep(null);
+    setStep(target);
   };
 
   const handleNext = () => {
     setErrorMsg(null);
+    if (step === 2 && !websiteType) {
+      setErrorMsg("Choose your website type to continue.");
+      return;
+    }
     if (step === 3) {
       setUrlTouched(true);
       if (!parsed) {
@@ -190,91 +250,146 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
         );
         return;
       }
-      goTo(4);
+    }
+    if (step === 4 && !goals) {
+      setErrorMsg("Choose an analysis focus to continue.");
       return;
     }
-    if (step < 4) goTo(step + 1);
+    if (step < TOTAL_STEPS) void goTo(step + 1);
   };
 
   const handleBack = () => {
     setErrorMsg(null);
-    if (step > 1) {
-      setStep(step - 1);
-      void persistDraft({
-        ...(userName.trim() ? { nickname: userName.trim() } : {}),
-        onboarding: { websiteType, goals },
-        onboardingStep: step - 1,
-      });
-    }
+    if (step > 1) void goTo(step - 1);
   };
 
-  const handleCompleteAndAudit = async () => {
-    if (isSubmitting) return;
+  /* ------------------- audit + completion flow ---------------------- */
+
+  const startAnalysis = async () => {
+    if (isWorking) return; // double-submit guard
     if (!parsed) {
       setErrorMsg("Please go back and enter a valid website URL.");
       return;
     }
-    setIsSubmitting(true);
-    setErrorMsg(null);
-    setSavingSetup(true);
-
-    // 1. Finalize profile: mark onboarding complete — VERIFIED persistence.
-    // Onboarding completion must mean the preferences actually reached the
-    // server; a failed save blocks progress with an explicit retry.
-    const saved = await persistDraft({
-      ...(userName.trim() ? { nickname: userName.trim() } : {}),
-      onboarding: { websiteType, goals },
-      onboardingCompleted: true,
-      onboardingStep: 5,
-    });
-    setSavingSetup(false);
-
-    if (!saved) {
-      setIsSubmitting(false);
-      setErrorMsg("Couldn't save your workspace setup.");
+    if (!websiteType || !goals) {
+      setErrorMsg("Please complete your website type and analysis focus first.");
       return;
     }
-    void refreshProfile();
 
-    // 2. Start the audit with full authentication context.
+    setErrorMsg(null);
+    setAuditFailed(false);
+    setCompletionFailed(false);
+
+    // 1. Persist the final onboarding draft (Review state) — verified.
+    setPhase("saving");
+    const saved = await queueDraft(draftBody(TOTAL_STEPS));
+    if (!saved) {
+      setPhase("idle");
+      setErrorMsg("Couldn't save your setup.");
+      return;
+    }
+    setStep(TOTAL_STEPS);
+
+    // 2. Authenticated user must exist.
+    const token = await getIdToken();
+    if (!token) {
+      setPhase("idle");
+      setAuditFailed(true);
+      setErrorMsg("Your session expired. Please sign in again, then retry the analysis.");
+      return;
+    }
+
+    // 3. Start the audit. Only url / websiteType / goals are sent — identity
+    // comes from the Firebase ID token, never client state.
+    setPhase("analyzing");
+    let auditId: string | null = null;
     try {
-      const token = await getIdToken();
       const res = await fetch("/api/audit", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           url: parsed.cleanUrl,
           websiteType,
           goals,
-          userName: userName.trim(),
         }),
       });
-
-      const data = await res.json();
-      if (res.ok && data.auditId) {
+      const data = (await res.json().catch(() => null)) as
+        | { success?: boolean; auditId?: string; report?: Parameters<typeof cacheAuditReport>[1]; message?: string }
+        | null;
+      if (res.ok && data?.auditId) {
+        auditId = data.auditId;
         if (data.report) cacheAuditReport(data.auditId, data.report);
-        router.push(`/audit/${data.auditId}?onboarded=true`);
-        return;
+      } else {
+        setErrorMsg(
+          data?.message || "Your setup is saved, but the website analysis couldn't be completed."
+        );
       }
-      if (res.status === 409 && data.existingAuditId) {
-        router.push(`/audit/${data.existingAuditId}?cached=true`);
-        return;
-      }
-      setErrorMsg(data.message || "Unable to start the analysis. Please try again.");
-      setIsSubmitting(false);
     } catch {
-      setErrorMsg("Network issue while starting the analysis. Please try again.");
-      setIsSubmitting(false);
+      // network error — recoverable below
     }
+
+    if (!auditId) {
+      setPhase("idle");
+      setAuditFailed(true);
+      setErrorMsg("Your setup is saved, but the website analysis couldn't be completed.");
+      return;
+    }
+
+    // 4. Audit succeeded (server already verified Firestore save + read-back).
+    // Only NOW may onboarding become complete.
+    setPhase("completing");
+    let completed = false;
+    try {
+      const r = await authenticatedFetch("/api/me/onboarding-complete", { method: "POST" });
+      completed = r.ok;
+    } catch {
+      completed = false;
+    }
+
+    if (!completed) {
+      // The report EXISTS — never delete or hide it. Surface a recoverable
+      // state instead of pretending everything finished.
+      setPendingAuditId(auditId);
+      setPhase("idle");
+      setCompletionFailed(true);
+      setErrorMsg("Your report is ready, but we couldn't finish updating your workspace.");
+      return;
+    }
+
+    // 5. Refresh profile (now completed) and open the report.
+    await refreshProfile();
+    router.push(`/audit/${auditId}?onboarded=true`);
   };
 
-  /** Explicit retry for a failed setup save. */
-  const retrySaveSetup = async () => {
+  const retryCompletion = async () => {
+    if (isWorking || !pendingAuditId) return;
     setErrorMsg(null);
-    await handleCompleteAndAudit();
+    setPhase("completing");
+    let completed = false;
+    try {
+      const r = await authenticatedFetch("/api/me/onboarding-complete", { method: "POST" });
+      completed = r.ok;
+    } catch {
+      completed = false;
+    }
+    if (!completed) {
+      setPhase("idle");
+      setCompletionFailed(true);
+      setErrorMsg("Your report is ready, but we couldn't finish updating your workspace.");
+      return;
+    }
+    setCompletionFailed(false);
+    await refreshProfile();
+    router.push(`/audit/${pendingAuditId}?onboarded=true`);
+  };
+
+  const openReportAnyway = () => {
+    // The report exists and is reachable by direct link; onboarding simply
+    // stays incomplete and resumes at Review on the next visit.
+    if (pendingAuditId) router.push(`/audit/${pendingAuditId}`);
   };
 
   /* --------------------------- motion ------------------------------ */
@@ -291,17 +406,18 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
   const DesktopStepper = (
     <nav aria-label="Onboarding progress" className="hidden lg:flex items-center">
       {STEPS.map((s, i) => {
-        const isDone = finished || step > i + 1;
-        const isActive = !finished && step === i + 1;
+        const stepNum = i + 1;
+        const isDone = step > stepNum;
+        const isActive = step === stepNum;
         return (
           <React.Fragment key={s.label}>
             {i > 0 && (
-              <div className="mx-3 h-px w-10 xl:w-14 bg-[#E7E7E2] relative overflow-hidden" aria-hidden="true">
+              <div className="mx-3 h-px w-8 xl:w-12 bg-[#E7E7E2] relative overflow-hidden" aria-hidden="true">
                 <motion.div
                   className="absolute inset-y-0 left-0 right-0 spectrum-line"
                   style={{ transformOrigin: "left" }}
                   initial={false}
-                  animate={{ scaleX: isDone || isActive && i < step - 1 ? 1 : finished ? 1 : 0 }}
+                  animate={{ scaleX: isDone ? 1 : 0 }}
                   transition={{ duration: dur(0.3), ease: "easeOut" }}
                 />
               </div>
@@ -318,7 +434,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
                 }`}
               >
                 {isActive ? (
-                  <span className="flex h-full w-full min-w-[20px] items-center justify-center bg-[#121214] text-white px-0.5">
+                  <span className="flex h-full w-full min-w-[18px] items-center justify-center bg-[#121214] text-white px-0.5">
                     {s.n}
                   </span>
                 ) : isDone ? (
@@ -345,10 +461,10 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
     <div className="lg:hidden flex flex-col gap-1.5 flex-1 min-w-0" aria-hidden="true">
       <div className="flex items-baseline justify-between gap-3">
         <span className="font-mono text-[10px] text-[#66666E] shrink-0">
-          Step {finished ? 4 : Math.min(step, 4)} of 4
+          Step {step} of {TOTAL_STEPS}
         </span>
         <span className="font-mono text-[10px] uppercase tracking-wider text-[#121214] truncate">
-          {finished ? "Review" : STEPS[Math.min(step, 4) - 1].label}
+          {STEPS[step - 1].label}
         </span>
       </div>
       <div className="h-[3px] w-full bg-[#EFEFEA] overflow-hidden">
@@ -356,7 +472,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
           className="h-full spectrum-line"
           style={{ transformOrigin: "left" }}
           initial={false}
-          animate={{ scaleX: (finished ? 4 : Math.min(step, 4)) / 4 }}
+          animate={{ scaleX: step / TOTAL_STEPS }}
           transition={{ duration: dur(0.3), ease: "easeOut" }}
         />
       </div>
@@ -395,7 +511,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
             <button
               key={row.label}
               type="button"
-              onClick={() => row.step !== step && goTo(row.step)}
+              onClick={() => row.step !== step && void goTo(row.step)}
               className="w-full flex items-baseline justify-between gap-4 text-left group/row cursor-pointer"
             >
               <dt className="font-mono text-[10px] uppercase tracking-wider text-[#9E9EA4] shrink-0">
@@ -484,6 +600,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
             title={t.title}
             description={t.desc}
             icon={t.Icon}
+            compact
             selected={websiteType === t.id}
             onSelect={() => setWebsiteType(t.id)}
           />
@@ -557,7 +674,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
           }`}
         >
           {urlState === "invalid" && urlTouched
-            ? "Enter a valid domain like example.com or a full https:// URL."
+            ? "Enter a valid public domain like example.com or a full https:// URL."
             : urlState === "valid"
               ? `${hostname} — ready to analyze`
               : "."}
@@ -627,6 +744,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
               title={f.title}
               badge={f.tagline}
               description={f.desc}
+              compact
               selected={goals === f.id}
               onSelect={() => setGoals(f.id)}
             />
@@ -638,49 +756,50 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
         <span className="spectral-dot !h-1.5 !w-1.5" aria-hidden="true" />
         Scope:{" "}
         <span className="text-[#121214]">
-          {(goals === "all"
-            ? ["Search", "Answers", "Generative AI"]
-            : goals === "seo"
-              ? ["Search"]
-              : goals === "aeo"
-                ? ["Answers"]
-                : ["Generative AI"]
-          ).join(" · ")}
+          {goals
+            ? goals === "all"
+              ? ["Search", "Answers", "Generative AI"].join(" · ")
+              : goals === "seo"
+                ? "Search"
+                : goals === "aeo"
+                  ? "Answers"
+                  : "Generative AI"
+            : "—"}
         </span>
       </p>
     </motion.div>
   );
 
-  /* --------------------- completion / review ------------------------ */
+  /* --------------------- review (explicit step 5) -------------------- */
 
-  const completionView = (
-    <motion.div key="done" {...stepMotion} className="max-w-lg mx-auto w-full space-y-8">
+  const reviewView = (
+    <motion.div key="s5" {...stepMotion} className="max-w-lg mx-auto w-full space-y-8">
       <div className="text-center space-y-2.5">
         <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-[#121214]">
           <span className="spectral-dot !h-1.5 !w-1.5" aria-hidden="true" />
-          Workspace ready
+          Step 05 — Review
         </span>
         <h2 className="text-2xl sm:text-[2rem] font-light tracking-tight leading-tight">
-          You&apos;re ready to see where you <SpectralEnding>stand.</SpectralEnding>{userName.trim() ? <span className="block mt-1 text-sm text-[#66666E] font-normal">Signed in as {userName.trim()}</span> : null}
+          You&apos;re ready to see where you <SpectralEnding>stand.</SpectralEnding>
+          {userName.trim() ? <span className="block mt-1 text-sm text-[#66666E] font-normal">Signed in as {userName.trim()}</span> : null}
         </h2>
       </div>
 
       <dl className="border-y border-[#EFEFEA] divide-y divide-[#EFEFEA]">
         {[
-          { label: "Website", value: hostname || "—", editStep: 3 },
-          { label: "Type", value: TYPE_LABELS[websiteType], editStep: 2 },
-          { label: "Analysis", value: FOCUS_LABELS[goals], editStep: 4 },
+          { label: "Website", value: hostname || "—", editStep: 3, configured: Boolean(hostname) },
+          { label: "Type", value: websiteType ? TYPE_LABELS[websiteType] : "—", editStep: 2, configured: Boolean(websiteType) },
+          { label: "Analysis", value: goals ? FOCUS_LABELS[goals] : "—", editStep: 4, configured: Boolean(goals) },
         ].map((row) => (
           <div key={row.label} className="py-4 grid grid-cols-[88px_1fr_auto] items-baseline gap-3">
             <dt className="font-mono text-[10px] uppercase tracking-wider text-[#9E9EA4]">{row.label}</dt>
-            <dd className="text-sm text-[#121214] break-words min-w-0">{row.value}</dd>
+            <dd className={`text-sm break-words min-w-0 ${row.configured ? "text-[#121214]" : "text-[#B9B9B4]"}`}>
+              {row.value}
+            </dd>
             <button
               type="button"
-              onClick={() => {
-                setFinished(false);
-                goTo(row.editStep);
-              }}
-              disabled={isSubmitting}
+              onClick={() => void goTo(row.editStep)}
+              disabled={isWorking}
               className="font-mono text-[10px] uppercase tracking-wider text-violet-700 hover:text-black transition-colors cursor-pointer disabled:opacity-50"
             >
               Edit
@@ -706,17 +825,24 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
           </ul>
         </div>
 
-        {hostname && (
+        {hostname && websiteType && goals && (
           <button
             type="button"
-            onClick={handleCompleteAndAudit}
-            disabled={isSubmitting}
+            onClick={startAnalysis}
+            disabled={isWorking}
             className="group cursor-pointer disabled:opacity-70 outline-none"
           >
             <AiAccent variant="border" intensity="active">
               <span className="px-7 py-3 min-h-[46px] inline-flex items-center gap-2.5 text-xs font-medium text-white">
-                {isSubmitting ? (
-                  <span>{savingSetup ? "Saving your setup…" : "Preparing analysis…"}</span>
+                {phase === "analyzing" ? (
+                  <>
+                    <span className="h-2 w-2 rounded-full bg-violet-300 animate-pulse" aria-hidden="true" />
+                    <span>Analyzing {hostname}…</span>
+                  </>
+                ) : phase === "saving" ? (
+                  <span>Saving your setup…</span>
+                ) : phase === "completing" ? (
+                  <span>Finalizing your workspace…</span>
                 ) : (
                   <>
                     <span>
@@ -736,11 +862,11 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
     </motion.div>
   );
 
-  /* ------------------- honest analysis state ------------------------ */
+  /* ------------------- working / analysis state ---------------------- */
 
-  const analysisState = (
+  const workingState = (
     <motion.div
-      key="analysis"
+      key="working"
       initial={{ opacity: 0, y: reduceMotion ? 0 : 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: dur(0.3), ease: "easeOut" }}
@@ -751,12 +877,29 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
         <span>Rankly AI Engine</span>
       </AiAccent>
       <h3 className="mt-5 text-xl sm:text-2xl font-light tracking-tight text-[#121214]">
-        Preparing your <SpectralEnding>analysis</SpectralEnding>
+        {phase === "saving"
+          ? "Saving your setup"
+          : phase === "completing"
+            ? "Finalizing your workspace"
+            : (
+              <>
+                Analyzing{" "}
+                <SpectralEnding>{hostname}</SpectralEnding>
+              </>
+            )}
       </h3>
       <p className="mt-2 text-xs sm:text-sm text-[#66666E] max-w-sm leading-relaxed">
-        Evaluating public signals for{" "}
-        <span className="font-mono text-[#121214]">{hostname}</span>. This usually takes under
-        a minute.
+        {phase === "saving"
+          ? "Persisting your workspace preferences."
+          : phase === "completing"
+            ? "Your report is saved — finishing your workspace setup."
+            : (
+              <>
+                Evaluating public signals for{" "}
+                <span className="font-mono text-[#121214]">{hostname}</span>. This usually takes
+                under a minute.
+              </>
+            )}
       </p>
       <div className="mt-8 w-52 h-[3px] bg-[#EFEFEA] overflow-hidden" aria-hidden="true">
         {!reduceMotion ? (
@@ -775,50 +918,134 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
   /* ------------------------ footer controls -------------------------- */
 
   const footerControls =
-    !isSubmitting && !finished ? (
+    !isWorking && step > 1 ? (
       <div className="flex items-center justify-between gap-4 border-t border-[#EFEFEA] pt-5 pb-1 lg:pb-0 mt-auto">
         <div className="flex items-center gap-5">
           <button
             type="button"
             onClick={handleBack}
-            disabled={step === 1}
-            className={`inline-flex items-center gap-1.5 text-xs font-mono transition-colors cursor-pointer min-h-[44px] ${
-              step === 1 ? "text-transparent pointer-events-none" : "text-[#66666E] hover:text-[#121214]"
-            }`}
-            aria-hidden={step === 1}
-            tabIndex={step === 1 ? -1 : undefined}
+            className="inline-flex items-center gap-1.5 text-xs font-mono text-[#66666E] hover:text-[#121214] transition-colors cursor-pointer min-h-[44px]"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             Back
           </button>
         </div>
-        <button
-          type="button"
-          onClick={handleNext}
-          disabled={step === 3 && !parsed}
-          className="group inline-flex items-center justify-center gap-2 bg-[#121214] text-white min-w-[128px] px-6 py-3 min-h-[46px] text-xs font-medium hover:bg-black transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
-        >
-          <span>{step === 4 ? "Review" : "Continue"}</span>
-          <ArrowRight
-            className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
-            aria-hidden="true"
-          />
-        </button>
-      </div>
-    ) : !isSubmitting && finished ? (
-      <div className="border-t border-[#EFEFEA] pt-5 pb-1 lg:pb-0 mt-auto flex justify-center">
-        <button
-          type="button"
-          onClick={() => {
-            setFinished(false);
-          }}
-          className="inline-flex items-center gap-1.5 text-xs font-mono text-[#66666E] hover:text-[#121214] transition-colors cursor-pointer min-h-[44px]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          Back to steps
-        </button>
+        {step < TOTAL_STEPS && (
+          <button
+            type="button"
+            onClick={handleNext}
+            disabled={(step === 2 && !websiteType) || (step === 3 && !parsed) || (step === 4 && !goals)}
+            className="group inline-flex items-center justify-center gap-2 bg-[#121214] text-white min-w-[128px] px-6 py-3 min-h-[46px] text-xs font-medium hover:bg-black transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
+          >
+            <span>{step === 4 ? "Review" : "Continue"}</span>
+            <ArrowRight
+              className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
+              aria-hidden="true"
+            />
+          </button>
+        )}
       </div>
     ) : null;
+
+  /* ------------------------- error banners --------------------------- */
+
+  const errorBanner = (() => {
+    if (!errorMsg) return null;
+
+    // Audit failed after setup saved → Review stays, with retry / edit actions.
+    if (auditFailed) {
+      return (
+        <motion.div
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mt-5 p-4 bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-3"
+          role="alert"
+        >
+          <div className="flex items-start gap-2 font-mono">
+            <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" aria-hidden="true" />
+            <span>{errorMsg}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={startAnalysis}
+              className="inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 text-[11px] font-medium hover:bg-black transition-colors cursor-pointer"
+            >
+              Retry analysis
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuditFailed(false);
+                setErrorMsg(null);
+                void goTo(3);
+              }}
+              className="inline-flex items-center gap-1 border border-[#D4D4D0] bg-white text-[#121214] px-3 py-1.5 text-[11px] font-medium hover:border-[#B9B9B4] transition-colors cursor-pointer"
+            >
+              Edit website
+            </button>
+          </div>
+        </motion.div>
+      );
+    }
+
+    // Report exists but completion write failed → recoverable, never lose it.
+    if (completionFailed) {
+      return (
+        <motion.div
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mt-5 p-4 bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-3"
+          role="status"
+        >
+          <div className="flex items-start gap-2 font-mono">
+            <Clock className="h-3.5 w-3.5 mt-px shrink-0" aria-hidden="true" />
+            <span>{errorMsg}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={retryCompletion}
+              disabled={isWorking}
+              className="inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 text-[11px] font-medium hover:bg-black transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              onClick={openReportAnyway}
+              className="inline-flex items-center gap-1 border border-[#D4D4D0] bg-white text-[#121214] px-3 py-1.5 text-[11px] font-medium hover:border-[#B9B9B4] transition-colors cursor-pointer"
+            >
+              Open report
+            </button>
+          </div>
+        </motion.div>
+      );
+    }
+
+    // Save failure blocking navigation → explicit retry of the pending action.
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: -6 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="mt-5 p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-mono flex flex-wrap items-center gap-2"
+        role="alert"
+      >
+        <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className="flex-1">{errorMsg}</span>
+        {pendingNavStep !== null && (
+          <button
+            type="button"
+            onClick={() => void goTo(pendingNavStep)}
+            disabled={isWorking}
+            className="shrink-0 inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 text-[11px] font-medium hover:bg-black transition-colors cursor-pointer disabled:opacity-50"
+          >
+            Try again
+          </button>
+        )}
+      </motion.div>
+    );
+  })();
 
   /* ----------------------------- shell ------------------------------- */
 
@@ -836,53 +1063,36 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
               <Link href="/" aria-label="Rankly home" className="inline-flex shrink-0 hover:opacity-80 transition-opacity">
                 <RanklyLogo height={14} priority />
               </Link>
-              {DesktopStepper}
+              <div className="hidden lg:flex flex-1 min-w-0 justify-center overflow-hidden">
+                {DesktopStepper}
+              </div>
               {MobileStepper}
             </div>
           </header>
 
           {/* Body */}
           <div className="flex-1 flex flex-col px-5 sm:px-8 py-6 sm:py-8">
-            {isSubmitting ? (
-              analysisState
+            {isWorking ? (
+              workingState
             ) : (
               <>
-                {!finished && ConfigSummary}
+                {!errorMsg && ConfigSummary}
                 <div className="flex-1 flex flex-col">
                   <AnimatePresence mode="wait" initial={false}>
                     {step === 1 && stepIdentity}
                     {step === 2 && stepClassification}
                     {step === 3 && stepWebsite}
                     {step === 4 && stepFocus}
-                    {finished && completionView}
+                    {step === 5 && reviewView}
                   </AnimatePresence>
 
-                  {errorMsg && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="mt-5 p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-mono flex items-start gap-2"
-                      role="alert"
-                    >
-                      <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" aria-hidden="true" />
-                      <span className="flex-1">{errorMsg}</span>
-                      {errorMsg.includes("save your workspace setup") && (
-                        <button
-                          type="button"
-                          onClick={retrySaveSetup}
-                          className="shrink-0 inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 text-[11px] font-medium hover:bg-black transition-colors cursor-pointer"
-                        >
-                          Try again
-                        </button>
-                      )}
-                    </motion.div>
-                  )}
+                  {errorBanner}
                 </div>
               </>
             )}
           </div>
 
-          {!isSubmitting && footerControls}
+          {footerControls}
         </div>
       </div>
     </div>

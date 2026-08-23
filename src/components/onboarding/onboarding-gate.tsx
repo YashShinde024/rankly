@@ -236,11 +236,13 @@ export function OnboardingGate() {
   }
 
   /* ─── wizard with restored progress ─── */
+  // Resume at the EXACT persisted step — including Review (step 5) for users
+  // whose audit never completed. No onboardingStep → start at Step 1.
   const initial: OnboardingInitial = {
     nickname: profile.nickname ?? undefined,
     websiteType: profile.onboarding.websiteType ?? undefined,
     goals: profile.onboarding.goals ?? undefined,
-    step: Math.max(1, Math.min(4, profile.onboardingStep || 1)),
+    step: Math.max(1, Math.min(5, profile.onboardingStep || 1)),
   };
 
   return (
