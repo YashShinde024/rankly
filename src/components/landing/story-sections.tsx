@@ -353,24 +353,206 @@ const OUTCOMES = [
   },
 ];
 
+/* ─────────────────── MEET RANKLY (interactive workflow) ─────────────────── */
+
+const MEET = [
+  {
+    k: "WEBSITE",
+    label: "What Rankly receives",
+    text: "A single public URL. Nothing installed, nothing configured — Rankly starts from what your site already shows the world.",
+  },
+  {
+    k: "ANALYSIS",
+    label: "What Rankly checks",
+    text: "Deterministic checks across structure, metadata, content, and AI-readiness signals — every finding tied to evidence.",
+  },
+  {
+    k: "INTELLIGENCE REPORT",
+    label: "What you actually get",
+    text: "Scores with evidence, strengths and gaps, and prioritized actions — in one structured report.",
+  },
+];
+
+export function MeetRankly() {
+  const reduce = useReducedMotion();
+  const [active, setActive] = useState(0);
+  return (
+    <section className="border-t border-[#EFEFEA] py-16 sm:py-28 bg-white">
+      <div className="mx-auto max-w-6xl px-6">
+        <Reveal>
+          <div className="max-w-2xl mb-12">
+            <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">
+              Meet Rankly
+            </span>
+            <h2 className="mt-3 text-3xl sm:text-4xl font-light tracking-tight leading-tight">
+              From URL to <SpectralEnding>understanding.</SpectralEnding>
+            </h2>
+          </div>
+        </Reveal>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          {/* Stage buttons */}
+          <Reveal className="lg:col-span-5">
+            <div className="space-y-3" role="tablist" aria-label="How Rankly works">
+              {MEET.map((m, i) => {
+                const isActive = active === i;
+                return (
+                  <button
+                    key={m.k}
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActive(i)}
+                    onMouseEnter={() => !reduce && setActive(i)}
+                    className={`w-full flex items-center justify-between border px-5 py-4 min-h-[64px] text-left transition-colors cursor-pointer outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6] ${
+                      isActive ? "border-[#121214] bg-[#FCFCFB]" : "border-[#EFEFEA] bg-white hover:border-[#C9C9C4]"
+                    }`}
+                  >
+                    <span className="flex items-center gap-4 min-w-0">
+                      <span className={`font-mono text-xs ${isActive ? "text-violet-700 font-bold" : "text-[#C9C9C4]"}`}>
+                        0{i + 1}
+                      </span>
+                      <span className={`font-mono text-sm tracking-wider ${isActive ? "text-[#121214] font-semibold" : "text-[#66666E]"}`}>
+                        {m.k}
+                      </span>
+                    </span>
+                    <ArrowRight
+                      className={`h-4 w-4 shrink-0 transition-all ${
+                        isActive ? "text-[#121214] translate-x-0" : "text-[#C9C9C4] -translate-x-1 opacity-0 group-hover:opacity-100"
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </Reveal>
+
+          {/* Contextual panel */}
+          <Reveal delay={0.06} className="lg:col-span-7">
+            <div className="border border-[#EFEFEA] bg-[#FCFCFB] relative overflow-hidden min-h-[220px]">
+              <span aria-hidden="true" className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-70" />
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={active}
+                  initial={reduce ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduce ? undefined : { opacity: 0, y: -8 }}
+                  transition={{ duration: 0.24, ease: "easeOut" }}
+                  className="p-8 sm:p-10"
+                >
+                  <span className="font-mono text-[10px] uppercase tracking-widest text-[#9E9EA4] block">
+                    {MEET[active].label}
+                  </span>
+                  <p className="mt-3 text-base sm:text-lg font-light text-[#121214] leading-snug max-w-md">
+                    {MEET[active].text}
+                  </p>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </Reveal>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ─────────────────── WHY RANKLY (interactive principles) ─────────────────── */
+
+const PRINCIPLES = [
+  {
+    k: "SEE THE SIGNALS",
+    headline: "Nothing hides behind the number.",
+    text: "Every finding traces to something Rankly actually detected — a missing tag, a slow response, a structural gap.",
+    visual: ["HTTPS ✓", "Canonical ✓", "Schema —", "Meta length ✓"],
+  },
+  {
+    k: "UNDERSTAND THE IMPACT",
+    headline: "Context before effort.",
+    text: "Each finding explains why it matters, so attention goes where visibility actually moves.",
+    visual: ["Answer readiness ↓", "Crawl clarity ✓", "Entity confidence ↓"],
+  },
+  {
+    k: "KNOW WHAT TO FIX",
+    headline: "Priorities, not noise.",
+    text: "Recommendations arrive ranked by severity and effort — start with what changes the picture.",
+    visual: ["1. Critical fix", "2. High impact", "3. Quick win"],
+  },
+];
+
 export function OutcomesSection() {
+  const reduce = useReducedMotion();
+  const [active, setActive] = useState(0);
   return (
     <section className="border-t border-[#EFEFEA] py-16 sm:py-28">
       <div className="mx-auto max-w-6xl px-6">
         <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">Why Rankly</span>
-        <div className="mt-12 border-t border-[#EFEFEA]">
-          {OUTCOMES.map((o) => (
-            <Reveal key={o.k}>
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-8 py-10 border-b border-[#EFEFEA]">
-                <h3 className="sm:col-span-5 text-xl sm:text-2xl font-light tracking-tight text-[#121214]">
-                  {o.k}
-                </h3>
-                <p className="sm:col-span-7 text-sm text-[#66666E] leading-relaxed sm:pt-1.5 max-w-xl">
-                  {o.text}
-                </p>
-              </div>
-            </Reveal>
-          ))}
+        <div className="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+          {/* Selectable principles */}
+          <div className="lg:col-span-6 border-t border-[#EFEFEA]" role="tablist" aria-label="Why Rankly">
+            {PRINCIPLES.map((p, i) => {
+              const isActive = active === i;
+              return (
+                <button
+                  key={p.k}
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActive(i)}
+                  onMouseEnter={() => !reduce && setActive(i)}
+                  className={`w-full text-left py-7 border-b border-[#EFEFEA] transition-colors cursor-pointer outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6] ${
+                    isActive ? "" : "hover:bg-[#FCFCFB]"
+                  }`}
+                >
+                  <span className="flex items-baseline gap-4">
+                    <span className={`font-mono text-[10px] ${isActive ? "text-violet-700" : "text-[#C9C9C4]"}`}>
+                      0{i + 1}
+                    </span>
+                    <span
+                      className={`text-lg sm:text-2xl font-light tracking-tight transition-colors ${
+                        isActive ? "text-[#121214]" : "text-[#9E9EA4]"
+                      }`}
+                    >
+                      {p.k}
+                    </span>
+                  </span>
+                  {/* Mobile inline text */}
+                  <span className={`block lg:hidden mt-2 text-xs text-[#66666E] leading-relaxed ${isActive ? "" : "hidden"}`}>
+                    {p.text}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Supporting visual panel */}
+          <Reveal delay={0.06} className="lg:col-span-6 lg:sticky lg:top-24">
+            <div className="border border-[#EFEFEA] bg-white p-8 relative overflow-hidden min-h-[260px]">
+              <span aria-hidden="true" className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-70" />
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={active}
+                  initial={reduce ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduce ? undefined : { opacity: 0, y: -8 }}
+                  transition={{ duration: 0.24, ease: "easeOut" }}
+                >
+                  <h3 className="text-lg font-light text-[#121214]">{PRINCIPLES[active].headline}</h3>
+                  <p className="mt-2.5 text-xs text-[#66666E] leading-relaxed max-w-sm">
+                    {PRINCIPLES[active].text}
+                  </p>
+                  <div className="mt-6 flex flex-wrap gap-2" aria-hidden="true">
+                    {PRINCIPLES[active].visual.map((v) => (
+                      <span
+                        key={v}
+                        className="px-2.5 py-1 border border-[#EFEFEA] bg-[#FCFCFA] font-mono text-[10px] text-[#66666E]"
+                      >
+                        {v}
+                      </span>
+                    ))}
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </Reveal>
         </div>
       </div>
     </section>
