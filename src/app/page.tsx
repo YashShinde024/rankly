@@ -1,7 +1,7 @@
 import { Navbar } from "@/components/navbar/navbar";
 import { HeroSection } from "@/components/hero/hero-section";
 import type { Metadata } from "next";
-import { DiscoveryChanged, ReportExplorer, OutcomesSection, TrustSection } from "@/components/landing/story-sections";
+import { DiscoveryChanged, ReportExplorer, OutcomesSection, TrustSection, MeetRankly } from "@/components/landing/story-sections";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { ScoreExample } from "@/components/ui/score-example";
 import { HowItWorksSection } from "@/components/how-it-works/how-it-works-section";
@@ -102,6 +102,11 @@ export default function HomePage() {
       {/* Signature interactive explorer: pillars + preview */}
       <Reveal>
         <ReportExplorer />
+      </Reveal>
+
+      {/* Meet Rankly — interactive workflow */}
+      <Reveal>
+        <MeetRankly />
       </Reveal>
 
       {/* How the analysis works + product preview */}
