@@ -4,7 +4,7 @@ import {
   verifyAuthToken,
   type AuthContext,
 } from "@/lib/firebase/admin";
-import { getUserAudits } from "@/lib/firebase/firestore-repo";
+import { FirestoreUnavailableError, getUserAudits } from "@/lib/firebase/firestore-repo";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +44,19 @@ export async function GET(req: NextRequest) {
     const reports = await getUserAudits(authCtx.uid);
     return NextResponse.json({ success: true, reports }, { status: 200 });
   } catch (err) {
+    if (err instanceof FirestoreUnavailableError) {
+      // Firestore down/unconfigured must NEVER surface as 200 + [] — an empty
+      // array is only truthful after a query that actually ran.
+      console.error("[GET /api/me/reports] Firestore unavailable:", err.message);
+      return NextResponse.json(
+        {
+          success: false,
+          error: "FIRESTORE_UNAVAILABLE",
+          message: "Your reports are temporarily unavailable. Please try again shortly.",
+        },
+        { status: 503 }
+      );
+    }
     console.error("[GET /api/me/reports] Failed:", err);
     return NextResponse.json(
       { success: false, error: "FIRESTORE_ERROR", message: "Couldn't load your reports right now. Please try again." },

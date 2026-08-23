@@ -1,16 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auditStore, normalizeAuditId } from "@/lib/store/audit-store";
+import { auditStore } from "@/lib/store/audit-store";
 import { DEMO_AUDIT } from "@/lib/demo-data";
 import { getAdminDb, FirebaseAdminUnavailableError, verifyAuthToken } from "@/lib/firebase/admin";
 import { getAuditFromFirestore } from "@/lib/firebase/firestore-repo";
+import { normalizeAuditIdParam } from "@/lib/api/validate";
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const decodedId = decodeURIComponent(id);
-  const normalizedId = normalizeAuditId(decodedId);
+
+  // STRICT ID GATE (Phase 2 Step 5 §7): only "demo", RKL-<12hex>, or legacy
+  // 6-hex refs are accepted. Path traversal, encoded structures, oversized
+  // strings, and arbitrary paths are rejected before any storage query.
+  const normalizedId = normalizeAuditIdParam(id);
+  if (!normalizedId) {
+    return NextResponse.json(
+      { error: "Audit not found", message: "This audit report has expired or does not exist." },
+      { status: 404 }
+    );
+  }
 
   if (normalizedId === "demo") {
     return NextResponse.json({ report: DEMO_AUDIT }, { status: 200 });
@@ -39,8 +49,9 @@ export async function GET(
         { status: 404 }
       );
     }
-    // Private audits are visible only to their owner.
-    if (record.visibility === "private" && record.userId) {
+    // Private audits are visible ONLY to their owner. Fail closed: a private
+    // record with a missing/corrupt owner can never be served to anyone.
+    if (record.visibility === "private") {
       let viewer: Awaited<ReturnType<typeof verifyAuthToken>> = null;
       try {
         viewer = await verifyAuthToken(req.headers.get("authorization"));
@@ -54,7 +65,7 @@ export async function GET(
         }
         throw err;
       }
-      if (viewer?.uid !== record.userId) {
+      if (!viewer || viewer.uid !== record.userId) {
         return NextResponse.json(
           { error: "Audit not found", message: "This audit report is private or does not exist." },
           { status: 404 }

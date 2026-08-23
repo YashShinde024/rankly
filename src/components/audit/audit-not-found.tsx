@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
-import { ArrowRight, Search, ShieldAlert, Sparkles, Compass, Home, RefreshCw, RotateCcw } from "lucide-react";
-import { getCachedAuditReport } from "@/lib/client/audit-cache";
+import { ArrowRight, Search, ShieldAlert, Sparkles, Compass, Home, RefreshCw } from "lucide-react";
 
 interface AuditNotFoundProps {
   auditId: string;
@@ -17,45 +16,6 @@ export function AuditNotFound({ auditId }: AuditNotFoundProps) {
   const [url, setUrl] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isRecovering, setIsRecovering] = useState(false);
-  const [recoverFailed, setRecoverFailed] = useState(false);
-  const recoveryAttempted = useRef(false);
-
-  // Best-effort recovery: if this browser created the audit moments ago, the
-  // report lives in sessionStorage. Re-hydrate it into the server and reload.
-  useEffect(() => {
-    if (recoveryAttempted.current) return;
-    recoveryAttempted.current = true;
-
-    const report = getCachedAuditReport(auditId);
-    if (!report) return;
-
-    let cancelled = false;
-    const recover = async () => {
-      setIsRecovering(true);
-      try {
-        const res = await fetch("/api/audit/import", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ report }),
-        });
-        if (!cancelled && res.ok) {
-          router.refresh();
-          return;
-        }
-      } catch {
-        // fall through
-      }
-      if (!cancelled) {
-        setRecoverFailed(true);
-        setIsRecovering(false);
-      }
-    };
-    recover();
-    return () => {
-      cancelled = true;
-    };
-  }, [auditId, router]);
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,14 +79,6 @@ export function AuditNotFound({ auditId }: AuditNotFoundProps) {
               </p>
             </div>
 
-            {/* Recovery In Progress */}
-            {isRecovering && (
-              <div className="border border-[#EFEFEA] bg-[#FCFCFA] p-5 flex items-center gap-3 text-xs font-mono">
-                <RotateCcw className="h-4 w-4 animate-spin text-[#66666E] shrink-0" />
-                <span className="text-[#66666E]">Restoring your recent audit report…</span>
-              </div>
-            )}
-
             {/* Why This Happens Box */}
             <div className="border border-[#EFEFEA] bg-[#FCFCFA] p-5 space-y-3 text-xs">
               <span className="font-mono uppercase tracking-wider text-[#66666E] font-semibold block text-[11px]">
@@ -136,11 +88,6 @@ export function AuditNotFound({ auditId }: AuditNotFoundProps) {
                 <li>The audit report may have expired or was generated in a previous test cycle.</li>
                 <li>The audit reference was typed or copied incorrectly.</li>
                 <li>The URL has not yet been analyzed by Rankly.</li>
-                {!recoverFailed && (
-                  <li>
-                    Reports created without a connected KV store are only guaranteed on the device that ran the audit.
-                  </li>
-                )}
               </ul>
             </div>
 
@@ -191,14 +138,14 @@ export function AuditNotFound({ auditId }: AuditNotFoundProps) {
             {/* Quick Action Navigation Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-[#EFEFEA] pt-6">
               <Link
-                href="/explore"
+                href="/resources"
                 className="flex items-center justify-between p-4 border border-[#EFEFEA] hover:border-[#121214] bg-white transition-all group"
               >
                 <div className="flex items-center gap-3">
                   <Compass className="h-4 w-4 text-[#66666E] group-hover:text-[#121214]" />
                   <div>
-                    <span className="block font-medium text-xs text-[#121214]">Browse Rankly Index</span>
-                    <span className="block text-[11px] text-[#66666E]">View recently analyzed public websites</span>
+                    <span className="block font-medium text-xs text-[#121214]">Browse free resources</span>
+                    <span className="block text-[11px] text-[#66666E]">Guides and checklists for SEO, AEO and GEO</span>
                   </div>
                 </div>
                 <ArrowRight className="h-3.5 w-3.5 text-[#8C8C94] group-hover:translate-x-0.5 transition-transform" />

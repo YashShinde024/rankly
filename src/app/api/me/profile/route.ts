@@ -6,7 +6,7 @@ import {
   verifyAuthToken,
   type AuthContext,
 } from "@/lib/firebase/admin";
-import { getUserProfileSubset } from "@/lib/firebase/firestore-repo";
+import { FirestoreUnavailableError, getUserProfileSubset } from "@/lib/firebase/firestore-repo";
 
 export const dynamic = "force-dynamic";
 
@@ -60,12 +60,32 @@ export async function GET(req: NextRequest) {
   try {
     let profile = await getUserProfileSubset(authCtx.uid);
     if (!profile) {
-      // First sync may not have run yet — create then read.
+      // First sync may not have run yet — create then read back.
       await ensureProfileFor(authCtx);
       profile = await getUserProfileSubset(authCtx.uid);
     }
+    if (!profile) {
+      // Even the fallback create didn't yield a document — never return a
+      // silent empty profile masquerading as success.
+      console.error(`[GET /api/me/profile] users/${authCtx.uid} missing after fallback create.`);
+      return NextResponse.json(
+        { success: false, error: "PROFILE_NOT_FOUND", message: "Couldn't load your profile right now." },
+        { status: 500 }
+      );
+    }
     return NextResponse.json({ success: true, profile }, { status: 200 });
   } catch (err) {
+    if (err instanceof FirestoreUnavailableError) {
+      console.error("[GET /api/me/profile] Firestore unavailable:", err.message);
+      return NextResponse.json(
+        {
+          success: false,
+          error: "FIRESTORE_UNAVAILABLE",
+          message: "Your profile is temporarily unavailable. Please try again shortly.",
+        },
+        { status: 503 }
+      );
+    }
     console.error("[GET /api/me/profile] Failed:", err);
     return NextResponse.json(
       { success: false, error: "FIRESTORE_ERROR", message: "Couldn't load your profile right now." },

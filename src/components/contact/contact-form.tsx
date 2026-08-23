@@ -248,28 +248,35 @@ export function ContactForm() {
         className="absolute opacity-0 pointer-events-none h-0 w-0"
       />
 
-      <AnimatePresence>
-        {status === "error" && serverError && (
-          <motion.div
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className="border border-rose-200 bg-rose-50/70 p-3.5 text-xs text-rose-900"
-            role="alert"
-          >
-            {serverError}
-            {SUPPORT_EMAIL && (
-              <>
-                {" "}
-                Prefer email? Write to{" "}
-                <a href={`mailto:${SUPPORT_EMAIL}`} className="underline underline-offset-2 font-medium">
-                  {SUPPORT_EMAIL}
-                </a>
-              </>
+      {/* Error region — collapses to zero height while idle (no empty mobile
+          gap); expands smoothly when an error appears without shifting the
+          fields above it. */}
+      <div className="grid grid-rows-[0fr] has-[div]:grid-rows-[auto] transition-[grid-template-rows] duration-200 motion-reduce:transition-none">
+        <div className="overflow-hidden min-h-0">
+          <AnimatePresence initial={false}>
+            {status === "error" && serverError && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                role="alert"
+                className="border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-900"
+              >
+                {serverError}
+                {SUPPORT_EMAIL && (
+                  <>
+                    {" "}
+                    Prefer email? Write to{" "}
+                    <a href={`mailto:${SUPPORT_EMAIL}`} className="underline underline-offset-2 font-medium">
+                      {SUPPORT_EMAIL}
+                    </a>
+                  </>
+                )}
+              </motion.div>
             )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </AnimatePresence>
+        </div>
+      </div>
 
       <div className="pt-2 flex items-center justify-between gap-4">
         <p className="text-[11px] font-mono text-[#8C8C94] hidden sm:block">

@@ -8,7 +8,8 @@ const nextConfig: NextConfig = {
   // firebase-admin (and its jwks-rsa/jose chain) must be resolved by Node at
   // runtime, not bundled into serverless routes. Bundling it breaks the
   // CommonJS/ESM interop and produces ERR_REQUIRE_ESM on Vercel.
-  serverExternalPackages: ["firebase-admin", "firebase", "jwks-rsa", "jose"],
+  // undici powers the DNS-pinned SSRF dispatcher and is likewise externalized.
+  serverExternalPackages: ["firebase-admin", "firebase", "jwks-rsa", "jose", "undici"],
   async redirects() {
     return [
       // Legacy/direct legal URLs — keep them alive.

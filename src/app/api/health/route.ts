@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAdminDb, isAdminConfigured } from "@/lib/firebase/admin";
+import { getAdminDb, getMissingAdminVarNames, isAdminConfigured } from "@/lib/firebase/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +62,9 @@ export async function GET() {
       version: "1.0.0",
       checks: {
         firebaseAdmin: adminConfigured ? "configured" : "missing-configuration",
+        // Names only — never values. Makes Vercel misconfiguration diagnosable
+        // directly from the health endpoint.
+        missingEnvVars: adminConfigured ? [] : getMissingAdminVarNames(),
         firestore: !adminConfigured
           ? "unavailable"
           : firestoreReachable

@@ -1,0 +1,163 @@
+import { NextRequest, NextResponse } from "next/server";
+import { randomBytes } from "crypto";
+import {
+  FirebaseAdminUnavailableError,
+  getAdminDb,
+  isProductionDeployment,
+  verifyAuthToken,
+  type AuthContext,
+} from "@/lib/firebase/admin";
+import { getUserPhotoPath, setUserPhoto, FirestoreUnavailableError } from "@/lib/firebase/firestore-repo";
+import { MAX_PHOTO_BYTES, detectImage } from "@/lib/api/image-validate";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * POST /api/me/photo — upload an optional profile photo.
+ * DELETE /api/me/photo — remove it (photoURL cleared, blob deleted).
+ *
+ * SECURITY (Phase 3 Step 2):
+ *   - Identity comes exclusively from the verified Firebase ID token; a user
+ *     can only ever write to users/{their-own-uid}.
+ *   - The client's declared MIME type is NEVER trusted: bytes are sniffed via
+ *     magic numbers (JPEG/PNG/WebP only — SVG and everything else rejected),
+ *     dimensions are parsed from headers, hard size caps are enforced BEFORE
+ *     storage.
+ *   - Only the resulting URL is persisted in Firestore (never the binary).
+ *   - Removal deletes the stored object so no orphans accumulate.
+ *
+ * Storage: Vercel Blob under avatars/{uid}/… (public-read objects — the user
+ * chose to publish this image to their workspace identity). Without Blob
+ * configured the endpoint answers 503 rather than storing binaries in
+ * Firestore.
+ */
+
+function jsonError(status: number, error: string, message: string) {
+  return NextResponse.json({ success: false, error, message }, { status });
+}
+
+async function requireAuth(req: NextRequest): Promise<AuthContext | null | "unavailable"> {
+  try {
+    return await verifyAuthToken(req.headers.get("authorization"));
+  } catch (err) {
+    if (err instanceof FirebaseAdminUnavailableError) return "unavailable";
+    throw err;
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (auth === "unavailable") {
+    return jsonError(503, "FIREBASE_ADMIN_UNAVAILABLE", "Rankly's authentication service is temporarily unavailable.");
+  }
+  if (!auth) return jsonError(401, "UNAUTHENTICATED", "Sign in to update your profile photo.");
+
+  const db = getAdminDb();
+  if (isProductionDeployment() && !db) {
+    return jsonError(503, "FIRESTORE_NOT_CONFIGURED", "Rankly's profile storage isn't configured on this deployment.");
+  }
+  if (!db) return jsonError(503, "FIRESTORE_UNAVAILABLE", "Rankly's profile storage isn't available right now.");
+
+  const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
+  if (!blobToken) {
+    return jsonError(
+      503,
+      "PHOTO_STORAGE_UNAVAILABLE",
+      "Photo uploads aren't available right now. You can continue without a photo."
+    );
+  }
+
+  // Parse multipart body with a strict size ceiling.
+  let form: FormData;
+  try {
+    const declared = Number(req.headers.get("content-length") ?? "0");
+    if (declared > MAX_PHOTO_BYTES + 64 * 1024) {
+      return jsonError(413, "PHOTO_TOO_LARGE", "Photos must be 2MB or smaller.");
+    }
+    form = await req.formData();
+  } catch {
+    return jsonError(400, "INVALID_REQUEST", "Send the photo as multipart form data under a 'photo' field.");
+  }
+
+  const file = form.get("photo");
+  if (!(file instanceof File)) {
+    return jsonError(400, "MISSING_PHOTO", "Attach an image in the 'photo' field.");
+  }
+  if (file.size > MAX_PHOTO_BYTES) {
+    return jsonError(413, "PHOTO_TOO_LARGE", "Photos must be 2MB or smaller.");
+  }
+
+  // Magic-byte validation — client MIME is ignored entirely.
+  let buffer: Buffer;
+  try {
+    buffer = Buffer.from(await file.arrayBuffer());
+  } catch {
+    return jsonError(400, "INVALID_PHOTO", "Couldn't read that file. Try a different image.");
+  }
+  const detected = detectImage(buffer);
+  if (!detected) {
+    return jsonError(
+      400,
+      "UNSUPPORTED_IMAGE",
+      "Use a JPEG, PNG or WebP image up to 2MB. SVGs and other formats aren't supported."
+    );
+  }
+
+  try {
+    const { put, del } = await import("@vercel/blob");
+    // Remove the previous photo first (best-effort) so orphans don't pile up.
+    const previousPath = await getUserPhotoPath(auth.uid);
+    if (previousPath) await del(previousPath, { token: blobToken }).catch(() => {});
+
+    const path = `avatars/${auth.uid}/${Date.now()}-${randomBytes(8).toString("hex")}.${detected.ext}`;
+    const blob = await put(path, buffer, {
+      access: "public",
+      contentType: detected.mime,
+      token: blobToken,
+      addRandomSuffix: false,
+    });
+
+    await setUserPhoto(auth.uid, { url: blob.url, path });
+
+    // Read-back: confirm persistence before confirming success.
+    const saved = await getAdminDb()!.collection("users").doc(auth.uid).get();
+    if (saved.data()?.photoURL !== blob.url) {
+      throw new Error("PHOTO_READ_BACK_FAILED");
+    }
+
+    return NextResponse.json({ success: true, photoURL: blob.url }, { status: 200 });
+  } catch (err) {
+    if (err instanceof FirestoreUnavailableError) {
+      return jsonError(503, "FIRESTORE_UNAVAILABLE", "Rankly's profile storage isn't available right now.");
+    }
+    console.error("[POST /api/me/photo] Failed:", err instanceof Error ? err.message : err);
+    return jsonError(500, "PHOTO_UPLOAD_FAILED", "Couldn't save your photo right now. Please try again.");
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (auth === "unavailable") {
+    return jsonError(503, "FIREBASE_ADMIN_UNAVAILABLE", "Rankly's authentication service is temporarily unavailable.");
+  }
+  if (!auth) return jsonError(401, "UNAUTHENTICATED", "Sign in to update your profile photo.");
+
+  try {
+    const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
+    const previousPath = await getUserPhotoPath(auth.uid);
+    if (previousPath && blobToken) {
+      const { del } = await import("@vercel/blob");
+      await del(previousPath, { token: blobToken }).catch((e) =>
+        console.warn("[DELETE /api/me/photo] Blob deletion failed:", e)
+      );
+    }
+    await setUserPhoto(auth.uid, null);
+    return NextResponse.json({ success: true }, { status: 200 });
+  } catch (err) {
+    if (err instanceof FirestoreUnavailableError) {
+      return jsonError(503, "FIRESTORE_UNAVAILABLE", "Rankly's profile storage isn't available right now.");
+    }
+    console.error("[DELETE /api/me/photo] Failed:", err);
+    return jsonError(500, "PHOTO_REMOVE_FAILED", "Couldn't remove your photo right now. Please try again.");
+  }
+}

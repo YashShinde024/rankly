@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { rateLimiter } from "../src/lib/security/rate-limiter";
+import { rateLimiter, pickTrustedClientIp } from "../src/lib/security/rate-limiter";
 import { sanitizeFilename } from "../src/app/api/audit/[id]/pdf/route";
 import { auditStore } from "../src/lib/store/audit-store";
 import { generateAuditPdfHtml } from "../src/lib/pdf/generate-pdf";
 import { DEMO_AUDIT } from "../src/lib/demo-data";
 
-describe("Production Audit Engine, PDF & Explore Tests", () => {
+describe("Production Audit Engine & PDF Tests", () => {
   it("enforces 5 audits per IP rate limiting strictly", () => {
     const testIp = "203.0.113.195";
     rateLimiter.reset(testIp);
@@ -18,6 +18,20 @@ describe("Production Audit Engine, PDF & Explore Tests", () => {
     const blocked = rateLimiter.check(testIp);
     expect(blocked.allowed).toBe(false);
     expect(blocked.retryAfterSeconds).toBeGreaterThan(0);
+  });
+
+  it("prefers the platform-controlled client IP over spoofable headers", () => {
+    const headers = new Headers({
+      "x-forwarded-for": "6.6.6.6", // attacker-supplied
+      "x-real-ip": "1.2.3.4", // Vercel-controlled — wins
+    });
+    expect(pickTrustedClientIp(headers)).toBe("1.2.3.4");
+
+    const xffOnly = new Headers({ "x-forwarded-for": "5.5.5.5:1234, 10.0.0.1" });
+    expect(pickTrustedClientIp(xffOnly)).toBe("5.5.5.5"); // port stripped
+
+    const none = new Headers();
+    expect(pickTrustedClientIp(none)).toBe("127.0.0.1");
   });
 
   it("sanitizes filenames safely for PDF downloads", () => {
@@ -35,12 +49,12 @@ describe("Production Audit Engine, PDF & Explore Tests", () => {
     expect(pdfHtml).toContain("Your Next 3 Moves");
   });
 
-  it("records sanitized audits to the public explore index", async () => {
+  it("persists audits to the legacy store WITHOUT any public listing", async () => {
+    // Explore was removed deliberately: the legacy engine must persist reports
+    // but expose NO public index API.
     await auditStore.set(DEMO_AUDIT);
-    const recent = await auditStore.getRecent();
-    expect(recent.length).toBeGreaterThan(0);
-    expect(recent[0].domain).toBe("example.com");
-    expect(recent[0].overallScore).toBe(DEMO_AUDIT.overallScore);
-    expect(recent[0].pillars.seo).toBeDefined();
+    const stored = await auditStore.get(DEMO_AUDIT.id);
+    expect(stored?.overallScore).toBe(DEMO_AUDIT.overallScore);
+    expect((auditStore as unknown as { getRecent?: unknown }).getRecent).toBeUndefined();
   });
 });

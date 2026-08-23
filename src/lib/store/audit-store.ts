@@ -1,4 +1,4 @@
-import { ExploreAuditRecord, SeoAuditReport } from "@/types/audit";
+import type { SeoAuditReport } from "@/types/audit";
 import { DEMO_AUDIT } from "@/lib/demo-data";
 import { persistenceEngine, normalizeAuditId } from "./persistence";
 import { extractCanonicalHostname } from "@/lib/url";
@@ -17,13 +17,6 @@ class AuditStoreWrapper {
    */
   public async set(report: SeoAuditReport): Promise<void> {
     await persistenceEngine.saveAudit(report);
-  }
-
-  /**
-   * Async retrieval of recent audits for Rankly Index
-   */
-  public async getRecent(): Promise<ExploreAuditRecord[]> {
-    return await persistenceEngine.getRecentAudits();
   }
 
   /**

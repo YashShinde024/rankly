@@ -47,14 +47,14 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
         <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-white border border-[#EFEFEA] text-xs font-mono">
           <div className="flex items-center gap-2 text-emerald-800">
             <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-            <span>Audit saved to the Rankly Index</span>
+            <span>Audit saved securely</span>
           </div>
 
           <Link
-            href={`/explore/${report.id}`}
+            href={`/audit/${report.id}/details`}
             className="inline-flex items-center gap-1 text-[#121214] font-medium hover:text-[#2563EB] transition-colors"
           >
-            <span>View audit in Index</span>
+            <span>View audit details</span>
             <ArrowUpRight className="h-3 w-3" />
           </Link>
         </div>

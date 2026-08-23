@@ -1,54 +1,77 @@
 rules_version = '2';
 
-// Rankly Firestore Security Rules
-// Deploy with: firebase deploy --only firestore:rules
+// ============================================================================
+// Rankly Firestore Security Rules — PRIVATE BY DEFAULT
+// ============================================================================
+//
+// PRINCIPLE (Phase 2 Step 3 §6):
+//   SERVER  — the Firebase Admin SDK bypasses these rules entirely and is the
+//             ONLY writer of application data. All authorization is enforced
+//             in API routes against verified Firebase ID tokens.
+//   CLIENT  — minimum read access. The browser never reads application
+//             collections directly; every read goes through API routes that
+//             enforce ownership server-side.
+//
+// DEPLOYMENT (Phase 2 Step 3 §18) — a local file does nothing by itself:
+//   firebase deploy --only firestore:rules
+//   (requires `firebase login` + a .firebaserc pointing at the production
+//   project, or: firebase deploy --only firestore:rules --project <PROJECT_ID>)
+// Verify active rules in Firebase Console → Firestore → Rules, or via:
+//   firebase firestore:rules:get  /  gcloud firestore databases describe
+// ============================================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ---- users/{uid} -------------------------------------------------
-    // A user may read/update ONLY their own profile. Creation happens
-    // server-side (Admin SDK) after token verification; clients may update
-    // only safe profile fields (nickname + onboarding draft/completion).
+    // ---- users/{uid} ------------------------------------------------------
+    // A signed-in user may read ONLY their own profile. All writes are
+    // server-managed (Admin SDK) — profile sync and onboarding completion run
+    // exclusively through verified-token API routes.
     match /users/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
-      allow update: if request.auth != null
-                    && request.auth.uid == uid
-                    && request.resource.data.diff(resource.data).affectedKeys()
-                       .hasOnly(['nickname', 'displayName', 'photoURL', 'updatedAt',
-                                 'onboardingCompleted', 'onboardingStep',
-                                 'onboarding']);
-      allow create, delete: if false; // server-managed
+      allow get, list: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
     }
 
-    // ---- audits/{auditId} --------------------------------------------
-    // Created exclusively by the server (Admin SDK) after analysis.
-    // Clients can read public reports, or their own private reports.
-    // No client writes — scores, ownership, cooldowns are server-generated.
+    // ---- audits/{auditId} -------------------------------------------------
+    // NO direct client access of any kind. Report viewing/PDF/My-Reports are
+    // mediated by API routes that verify Bearer tokens, enforce ownership for
+    // private reports, and enforce guest expiry. Client list/get access would
+    // only enable enumeration (IDs are not authorization).
     match /audits/{auditId} {
-      allow get, list: if request.auth != null
-                       && resource.data.visibility == 'private'
-                       ? resource.data.userId == request.auth.uid
-                       : (resource.data.visibility == 'public'
-                          && !(resource.data.expiresAt != null
-                               && resource.data.expiresAt.toMillis() < request.time.toMillis()));
-      allow create, update, delete: if false; // server-only via Admin SDK
+      allow read, write: if false;
     }
 
-    // ---- domains/{hostname} -------------------------------------------
-    // 7-day cooldown source of truth. Server-managed; public read for UX.
+    // ---- domains/{hostname} -----------------------------------------------
+    // 7-day cooldown source of truth. Hostnames, audit IDs, and cooldown
+    // timestamps must never be client-enumerable. Server-only.
     match /domains/{hostname} {
-      allow read: if true;
-      allow write: if false; // server-only
+      allow read, write: if false;
     }
 
-    // ---- guests/{guestId} ---------------------------------------------
-    // Guest free-analysis consumption. Signed cookie identity; fully
-    // server-managed — clients cannot read or write.
+    // ---- guests/{guestId} -------------------------------------------------
+    // Guest free-audit consumption state. Fully server-managed.
     match /guests/{guestId} {
-      allow read, write: if false; // server-only via Admin SDK
+      allow read, write: if false;
     }
 
-    // Deny everything else by default.
+    // ---- contactMessages/{autoId} -----------------------------------------
+    // Contact submissions contain PII (name/email/message). Server-only.
+    match /contactMessages/{docId} {
+      allow read, write: if false;
+    }
+
+    // ---- rateLimits/{key}, auditIpLimits/{ipHash} --------------------------
+    // Distributed rate-limit counters. Server-only; readable values would
+    // leak traffic patterns and aid limiter evasion.
+    match /rateLimits/{key} {
+      allow read, write: if false;
+    }
+    match /auditIpLimits/{ipHash} {
+      allow read, write: if false;
+    }
+
+    // ---- DEFAULT: DENY EVERYTHING ------------------------------------------
+    // Any collection not explicitly listed above is inaccessible to clients.
     match /{document=**} {
       allow read, write: if false;
     }

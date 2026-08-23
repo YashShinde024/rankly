@@ -10,13 +10,13 @@ import {
 
 const PRODUCT_LINKS = [
   { href: "/how-it-works", label: "How it works" },
-  { href: "/explore", label: "Rankly Index" },
-  { href: "/blog", label: "Blog" },
+  { href: "/resources", label: "Resources" },
   { href: "/", label: "Analyze website" },
 ];
 
 const COMPANY_LINKS = [
   { href: "/about", label: "About" },
+  { href: "/blog", label: "Blog" },
   { href: "/contact", label: "Contact" },
   { href: "/legal?tab=privacy", label: "Privacy" },
   { href: "/legal?tab=terms", label: "Terms" },
