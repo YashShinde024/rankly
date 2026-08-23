@@ -4,9 +4,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { ArrowRight, Eye, Lock, ScrollText, ServerCog, Sparkles, ShieldCheck } from "lucide-react";
+import { ArrowRight, Check, Eye, Globe, Lock, Mail, ScrollText, ServerCog, Sparkles, ShieldCheck, XCircle } from "lucide-react";
 import { AiAccent } from "@/components/ui/ai-accent";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
+
+const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "";
 
 type Tab = "privacy" | "terms";
 
@@ -93,7 +95,7 @@ const PRIVACY_SECTIONS: LegalSection[] = [
     body: (
       <L>
         <>Audit reports are stored as lightweight JSON (scores, findings, metadata — never raw page HTML).</>
-        <><strong>Guest reports</strong> are temporary and expire 7 days after creation; they become unavailable at that point and are removed from our database afterward.</>
+        <><strong>Guest reports</strong> are temporary: they are treated as expired after seven days and may be physically deleted asynchronously afterward.</>
         <><strong>Authenticated reports</strong> are stored in Firestore under your account and remain available in your workspace unless a future retention policy changes this.</>
         <>The public index keeps a maximum of the 500 most recent audits; older records are removed first.</>
         <>A domain can only be re-audited every 7 days; cooldown records carry a matching 7-day window.</>
@@ -143,15 +145,80 @@ const PRIVACY_SECTIONS: LegalSection[] = [
 
 const TERMS_SECTIONS: LegalSection[] = [
   {
-    id: "acceptance",
-    title: "Acceptance of terms",
-    icon: <ScrollText className="h-3.5 w-3.5" />,
+    id: "about-rankly",
+    title: "About Rankly",
+    icon: <Sparkles className="h-3.5 w-3.5" />,
     body: (
-      <P>
-        By accessing or using Rankly (&quot;the Service&quot;), you agree to these Terms. If you do
-        not agree, please do not use the Service. We may update these terms; continued use after an
-        update constitutes acceptance of the revised terms.
-      </P>
+      <>
+        <P>
+          Rankly is a website intelligence platform that analyzes publicly accessible
+          website signals across three areas: search engine optimization (SEO), answer
+          engine optimization (AEO), and generative engine optimization (GEO).
+        </P>
+        <P>
+          Rankly provides analysis, findings, and recommendations to help you understand
+          how your website may be read by search engines, answer engines, and AI systems.
+          Rankly does not control third-party platforms and cannot guarantee search
+          rankings, AI visibility, traffic, indexing, citations, or placement on any
+          external service.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "eligibility-accounts",
+    title: "Eligibility & accounts",
+    icon: <ShieldCheck className="h-3.5 w-3.5" />,
+    body: (
+      <>
+        <P>
+          Some Rankly features require a free account. You can sign in with Google or with
+          an email address and password through Firebase Authentication. Email/password
+          accounts must verify their email address before gaining full product access,
+          and verification emails can be resent from the product.
+        </P>
+        <L>
+          <>Keep your account information accurate and up to date.</>
+          <>Safeguard your credentials — you are responsible for activity under your account.</>
+          <>Reports created while browsing as a guest may be linked to your account when you register from the same browser.</>
+        </L>
+      </>
+    ),
+  },
+  {
+    id: "website-analysis",
+    title: "Website analysis",
+    icon: <ServerCog className="h-3.5 w-3.5" />,
+    body: (
+      <>
+        <P>
+          When you submit a website, Rankly may retrieve publicly accessible resources
+          necessary to perform the analysis — for example HTML, metadata, headings,
+          structured data, robots.txt, sitemap.xml, and other publicly available related
+          resources.
+        </P>
+        <L>
+          <>Only submit websites you are authorized to analyze where such authorization is required.</>
+          <>Rankly applies technical safeguards (including SSRF protections) but does not guarantee that every website can be fetched or analyzed successfully.</>
+        </L>
+      </>
+    ),
+  },
+  {
+    id: "reports-scores",
+    title: "Reports & scores",
+    icon: <Eye className="h-3.5 w-3.5" />,
+    body: (
+      <>
+        <P>
+          Reports and scores are generated from detected signals and Rankly&apos;s analysis
+          rules. They are informational.
+        </P>
+        <P>A score does not guarantee improved rankings, higher traffic, search placement, AI citations, inclusion in answer engines, or visibility in any third-party system.</P>
+        <P>
+          Results can change as websites change and as search and AI systems evolve.
+        </P>
+      </>
     ),
   },
   {
@@ -160,71 +227,196 @@ const TERMS_SECTIONS: LegalSection[] = [
     icon: <ShieldCheck className="h-3.5 w-3.5" />,
     body: (
       <L>
-        <>Only submit URLs you own or have permission to analyze.</>
-        <>Do not attempt to bypass rate limits (currently 5 audits per hour per IP), the one-free-analysis limit for guests, or the 7-day domain cooldown.</>
-        <>Do not create multiple accounts to circumvent usage limits, and do not attempt to access another user&apos;s private reports.</>
-        <>Do not use Rankly to probe, scan, or attack infrastructure, or to harvest content at scale.</>
-        <>We enforce server-side SSRF protections and reserve the right to block any traffic that violates these rules.</>
+        <>Do not use Rankly to attack, disrupt, or overload websites or infrastructure.</>
+        <>Do not bypass access controls or probe private or internal networks.</>
+        <>Do not abuse Rankly&apos;s own infrastructure or attempt to circumvent rate limits or security controls.</>
+        <>Do not submit malicious requests or use the Service for unlawful activity.</>
       </L>
     ),
   },
   {
-    id: "accounts",
-    title: "Accounts & verification",
-    icon: <ShieldCheck className="h-3.5 w-3.5" />,
+    id: "rate-limits-fair-use",
+    title: "Rate limits & fair use",
+    icon: <ServerCog className="h-3.5 w-3.5" />,
     body: (
       <>
         <P>
-          Rankly offers optional free accounts (Google sign-in or email/password via Firebase
-          Authentication). Email/password accounts must verify their email address before gaining
-          full product access; verification emails can be resent from the product. You are
-          responsible for activity under your account. Reports created while browsing as a guest
-          may be linked to your account when you register from the same browser.
+          To keep the Service fast and available for everyone, Rankly enforces fair-use
+          limits. These currently include one free guest analysis per browser, a cooldown
+          before the same canonical domain can be re-analyzed, request limits, and
+          anti-abuse protections.
+        </P>
+        <P>
+          These limits may change over time to protect service availability. We describe
+          them at a level that helps you understand the rules without exposing details
+          that would make abuse easier.
         </P>
       </>
     ),
   },
   {
-    id: "service-description",
-    title: "Service description",
-    icon: <ServerCog className="h-3.5 w-3.5" />,
-    body: (
-      <P>
-        Rankly performs read-only fetches of publicly available pages and produces heuristic +
-        AI-assisted assessments of SEO, answer-engine (AEO), and generative-engine (GEO)
-        readiness. Scores are directional guidance, not guarantees of search performance or AI
-        citation outcomes.
-      </P>
-    ),
-  },
-  {
-    id: "ip-content",
-    title: "Content & intellectual property",
+    id: "user-content-website-data",
+    title: "User content & website data",
     icon: <Lock className="h-3.5 w-3.5" />,
     body: (
       <>
         <P>
-          You retain all rights to your website and its content. By submitting a URL you grant
-          Rankly a limited, revocable license to fetch, parse, and display derived analysis of that
-          public page within reports. Reports themselves — scores, summaries, and recommendations
-          generated by Rankly — may be shared freely with attribution.
+          Two kinds of information flow through Rankly: information you provide directly
+          (such as your account details and onboarding preferences) and publicly
+          accessible website information Rankly retrieves in order to perform an analysis.
+        </P>
+        <P>
+          Rankly does not claim ownership of your websites or their content. You remain
+          responsible for having the rights necessary to submit or analyze any website.
         </P>
       </>
     ),
   },
   {
-    id: "disclaimer",
-    title: "Disclaimer & liability",
-    icon: <ScrollText className="h-3.5 w-3.5" />,
+    id: "storage-retention",
+    title: "Storage & retention",
+    icon: <Lock className="h-3.5 w-3.5" />,
+    body: (
+      <L>
+        <>Account information may be stored in Firebase services on your behalf.</>
+        <>Reports may be stored in Firestore so they survive refreshes, new browsers, and deployments.</>
+        <>Guest reports are treated as expired after seven days and may be physically deleted asynchronously afterward.</>
+        <>Authenticated reports are retained according to the current product policy, described alongside our Privacy Policy.</>
+      </L>
+    ),
+  },
+  {
+    id: "third-party-services",
+    title: "Third-party services",
+    icon: <Globe className="h-3.5 w-3.5" />,
     body: (
       <>
         <P>
-          The Service is provided &quot;as is&quot; without warranties of any kind. Analysis depends
-          on third-party websites, crawlers, and AI providers whose behavior may change without
-          notice. To the maximum extent permitted by law, Rankly and Nyxen are not liable for
-          indirect, incidental, or consequential damages arising from use of the Service, including
-          decisions made based on report contents.
+          Rankly relies on third-party services to operate, including Firebase
+          (authentication and data storage), Google (sign-in), Vercel (hosting), Google
+          Gemini (explanation and prioritization of verified findings), and an email
+          delivery provider where contact email is configured.
         </P>
+        <P>These services are governed by their own terms and policies.</P>
+      </>
+    ),
+  },
+  {
+    id: "intellectual-property",
+    title: "Intellectual property",
+    icon: <Lock className="h-3.5 w-3.5" />,
+    body: (
+      <>
+        <P>
+          Rankly&apos;s branding, software, interface, and original materials remain the
+          property of Rankly and Nyxen or their respective owners. You retain all rights
+          to the content you own.
+        </P>
+        <P>
+          Submitting a URL grants Rankly a limited license to fetch, parse, and display a
+          derived analysis of the public page within reports. Analyzing a website does not
+          transfer ownership of that website or its content.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "accuracy-limitations",
+    title: "Accuracy & limitations",
+    icon: <Eye className="h-3.5 w-3.5" />,
+    body: (
+      <L>
+        <>Rankly can only analyze the signals available to it — some websites cannot be fully analyzed.</>
+        <>Websites change over time, so findings may become out of date.</>
+        <>Search engines and AI systems change how they interpret websites, and may interpret the same page differently from one another.</>
+        <>Recommendations are informational guidance, not directives.</>
+      </L>
+    ),
+  },
+  {
+    id: "availability-changes",
+    title: "Availability & changes",
+    icon: <ServerCog className="h-3.5 w-3.5" />,
+    body: (
+      <P>
+        Rankly may add, change, or remove features over time. Availability may vary, and
+        maintenance may temporarily affect access. These Terms may be updated; the
+        revision date at the top of this page reflects the current version, and continued
+        use after an update constitutes acceptance of the revised Terms.
+      </P>
+    ),
+  },
+  {
+    id: "termination",
+    title: "Termination",
+    icon: <ScrollText className="h-3.5 w-3.5" />,
+    body: (
+      <P>
+        We may suspend or terminate access to the Service for abuse, security violations,
+        prohibited use, unlawful activity, or material breach of these Terms.
+      </P>
+    ),
+  },
+  {
+    id: "disclaimer",
+    title: "Disclaimer",
+    icon: <ScrollText className="h-3.5 w-3.5" />,
+    body: (
+      <P>
+        The Service is provided on an informational basis, &quot;as is&quot;, without
+        warranties of any kind. Rankly does not guarantee rankings, traffic, indexing,
+        conversions, AI visibility, citations, search positions, or any business outcome.
+      </P>
+    ),
+  },
+  {
+    id: "limitation-liability",
+    title: "Limitation of liability",
+    icon: <ScrollText className="h-3.5 w-3.5" />,
+    body: (
+      <P>
+        Analysis depends on third-party websites, crawlers, and AI providers whose
+        behavior may change without notice. To the maximum extent permitted by law,
+        Rankly and Nyxen are not liable for indirect, incidental, or consequential
+        damages arising from use of the Service, including decisions made based on report
+        contents.
+      </P>
+    ),
+  },
+  {
+    id: "contact-terms",
+    title: "Contact",
+    icon: <Mail className="h-3.5 w-3.5" />,
+    body: (
+      <>
+        <P>Questions about these Terms? Contact Rankly.</P>
+        <p className="text-sm text-[#121214] pt-1">
+          Rankly — a product by{" "}
+          <a href="https://nyxen.in" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:decoration-violet-600">
+            Nyxen
+          </a>{" "}
+          (
+          <a href="https://nyxen.in" target="_blank" rel="noopener noreferrer" className="font-mono text-xs underline underline-offset-2">
+            nyxen.in
+          </a>
+          )
+        </p>
+        {SUPPORT_EMAIL ? (
+          <p className="text-sm text-[#66666E] pt-1">
+            Email:{" "}
+            <a href={`mailto:${SUPPORT_EMAIL}`} className="underline underline-offset-2 font-mono text-xs">
+              {SUPPORT_EMAIL}
+            </a>
+          </p>
+        ) : (
+          <p className="text-xs text-[#8C8C94] pt-1">
+            Prefer the form? Reach us via the{" "}
+            <Link href="/contact" className="underline underline-offset-2 hover:text-[#121214]">
+              Contact page
+            </Link>
+            .
+          </p>
+        )}
       </>
     ),
   },
@@ -279,7 +471,7 @@ export function LegalPage() {
       <header className="pt-16 pb-10 border-b border-[#EFEFEA]">
         <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-[#66666E]">
           <ShieldCheck className="h-3.5 w-3.5 text-violet-600" />
-          <span>Legal Center</span>
+          <span>Rankly / {tab === "privacy" ? "Privacy" : "Terms"}</span>
           <span className="text-[#D4D4D0]">·</span>
           <span>Last updated August 2026</span>
         </div>
@@ -295,8 +487,9 @@ export function LegalPage() {
           )}
         </h1>
         <p className="mt-4 max-w-xl text-sm sm:text-base text-[#66666E] leading-relaxed">
-          Clear rules about what happens when you run an
-          audit — written to be read, not skimmed past.
+          {tab === "terms"
+            ? "These terms explain how Rankly works, what you can expect from the service, and what we expect from you."
+            : "Clear rules about what happens when you run an audit — written to be read, not skimmed past."}
         </p>
 
         {/* Tab switcher */}
@@ -329,7 +522,29 @@ export function LegalPage() {
 
       {/* Content + sticky TOC */}
       <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-10 pt-10">
-        {/* Sticky table of contents */}
+        {/* Mobile collapsible contents */}
+        <div className="lg:hidden">
+          <details className="border border-[#EFEFEA] bg-white open:pb-3 group">
+            <summary className="px-4 py-3 cursor-pointer select-none list-none flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-[#121214] [&::-webkit-details-marker]:hidden min-h-[44px]">
+              <span>Contents</span>
+              <span className="text-[#8C8C94] normal-case tracking-normal group-open:hidden">View</span>
+              <span className="text-[#8C8C94] normal-case tracking-normal hidden group-open:inline">Hide</span>
+            </summary>
+            <nav className="px-4 pb-1 pt-1 flex flex-col">
+              {sections.map((section) => (
+                <a
+                  key={section.id}
+                  href={`#${section.id}`}
+                  className="py-2.5 min-h-[40px] flex items-center text-xs text-[#66666E] hover:text-[#121214] transition-colors"
+                >
+                  {section.title}
+                </a>
+              ))}
+            </nav>
+          </details>
+        </div>
+
+        {/* Sticky table of contents (desktop) */}
         <aside className="hidden lg:block">
           <div className="sticky top-24 space-y-1">
             <span className="font-mono text-[10px] uppercase tracking-wider text-[#8C8C94] block mb-3">
@@ -361,6 +576,59 @@ export function LegalPage() {
 
         {/* Sections */}
         <div>
+          {/* At a glance — Terms quick summary (the full Terms govern) */}
+          {tab === "terms" && (
+            <div className="mb-12 border border-[#EFEFEA] bg-white relative overflow-hidden">
+              <span aria-hidden="true" className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-60" />
+              <div className="p-6 sm:p-8">
+                <span className="font-mono text-[10px] uppercase tracking-widest text-[#121214] block">
+                  At a glance
+                </span>
+                <p className="mt-1.5 text-[11px] text-[#8C8C94]">
+                  A quick summary — the full Terms below govern.
+                </p>
+                <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-8">
+                  <div>
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-emerald-700 block mb-3">
+                      You can use Rankly to
+                    </span>
+                    <ul className="space-y-2.5">
+                      {[
+                        "Analyze websites you are authorized to analyze",
+                        "Review SEO, AEO, and GEO-related findings",
+                        "Create and manage your Rankly account",
+                        "Store reports associated with your account",
+                      ].map((t) => (
+                        <li key={t} className="flex items-start gap-2.5 text-xs text-[#66666E] leading-relaxed">
+                          <Check className="h-3.5 w-3.5 mt-px shrink-0 text-emerald-700" strokeWidth={2.5} aria-hidden="true" />
+                          {t}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-rose-700 block mb-3">
+                      You should not
+                    </span>
+                    <ul className="space-y-2.5">
+                      {[
+                        "Abuse or overload the service",
+                        "Submit websites you do not have permission to analyze where authorization is required",
+                        "Attempt to bypass security, rate limits, or access controls",
+                        "Use the service for unlawful activity",
+                      ].map((t) => (
+                        <li key={t} className="flex items-start gap-2.5 text-xs text-[#66666E] leading-relaxed">
+                          <XCircle className="h-3.5 w-3.5 mt-px shrink-0 text-rose-500" strokeWidth={2.5} aria-hidden="true" />
+                          {t}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           <AnimatePresence mode="wait">
             <motion.div
               key={tab}
