@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Kilo Agent Manager worktrees — stale copies of the repo, not source.
+    ".kilo/**",
   ]),
 ]);
 
