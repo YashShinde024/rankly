@@ -6,17 +6,24 @@ import { getPublicRecentAudits } from "@/lib/firebase/firestore-repo";
 export const dynamic = "force-dynamic";
 
 export async function GET(_req: NextRequest) {
-  // Firestore is authoritative for public Index records when configured.
+  // Firestore is AUTHORITATIVE for public Index records when configured.
+  // No legacy-store mixing: an empty Firestore index returns an empty index —
+  // never unrelated/stale pre-Firebase documents.
   const db = getAdminDb();
   if (db) {
-    const publicAudits = await getPublicRecentAudits(50);
-    if (publicAudits.length > 0) {
+    try {
+      const publicAudits = await getPublicRecentAudits(50);
       return NextResponse.json({ audits: publicAudits }, { status: 200 });
+    } catch (err) {
+      console.error("[GET /api/explore] Firestore read failed:", err);
+      return NextResponse.json(
+        { error: "Service unavailable", message: "The Rankly Index is temporarily unavailable." },
+        { status: 503 }
+      );
     }
-    // Empty Firestore → fall through to legacy store so pre-Firebase
-    // public audits still appear in the Index.
   }
 
+  // Local development without Firebase only.
   const recentAudits = await auditStore.getRecent();
   return NextResponse.json({ audits: recentAudits }, { status: 200 });
 }

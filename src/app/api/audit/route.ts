@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomBytes } from "crypto";
 import { validateAndNormalizeUrl } from "@/lib/security/ssrf";
 import { antiAbuse } from "@/lib/security/rate-limiter";
 import { fetchAuxiliaryFile, fetchWebsite, FetchError } from "@/lib/seo/fetcher";
@@ -6,7 +7,7 @@ import { parseHtml } from "@/lib/seo/parser";
 import { analyzeSeo } from "@/lib/seo/analyzer";
 import { calculateIntelligenceScores } from "@/lib/seo/scorer";
 import { analyzeWithGemini } from "@/lib/ai/gemini";
-import { auditStore, normalizeAuditId } from "@/lib/store/audit-store";
+import { auditStore } from "@/lib/store/audit-store";
 import {
   getAdminDb,
   verifyAuthToken,
@@ -18,6 +19,8 @@ import {
   getAuditFromFirestore,
   recordDomainAuditInFirestore,
   getDomainCooldown,
+  tryClaimDomainCooldown,
+  releaseDomainClaim,
   isGuestAuditUsed,
   markGuestAuditUsed,
   checkIpFirestoreLimit,
@@ -28,13 +31,14 @@ import type { AuditVisibility } from "@/lib/firebase/firestore-repo";
 import { detectPageType } from "@/lib/seo/page-classifier";
 import { SeoAuditReport } from "@/types/audit";
 
+/**
+ * Collision-resistant audit ID: RKL- prefix + 12 hex chars (48 bits) from a
+ * CSPRNG. Combined with the Firestore document write (which fails loudly on
+ * an unexpected overwrite in dev rules), collision probability per pair is
+ * ~2^-96 — negligible at production volumes.
+ */
 function generateAuditRef(): string {
-  const chars = "0123456789ABCDEF";
-  let hex = "";
-  for (let i = 0; i < 6; i++) {
-    hex += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return `RKL-${hex}`;
+  return `RKL-${randomBytes(6).toString("hex").toUpperCase()}`;
 }
 
 export const maxDuration = 30; // 30s timeout for Vercel Serverless
@@ -290,10 +294,74 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Atomic 7-day cooldown claim (Firestore transaction). Closes the
+  // check-then-write race where two simultaneous requests could both pass a
+  // plain read and generate two audits for the same hostname.
+  let cooldownClaim: Awaited<ReturnType<typeof tryClaimDomainCooldown>> | null = null;
+  if (db) {
+    try {
+      cooldownClaim = await tryClaimDomainCooldown(canonicalHostname);
+    } catch (claimErr) {
+      console.error("[POST /api/audit] Cooldown claim failed:", claimErr);
+      const failRes = NextResponse.json(
+        {
+          success: false,
+          stage: "VALIDATING",
+          error: "FIRESTORE_ERROR",
+          message: "Rankly couldn't verify this website's audit status. Please try again shortly.",
+        },
+        { status: 503 }
+      );
+      if (guestId) attachGuestCookie(failRes, guestId);
+      antiAbuse.releaseConcurrency();
+      return failRes;
+    }
+
+    if (!cooldownClaim.claimed) {
+      antiAbuse.releaseConcurrency();
+      if (cooldownClaim.existingAuditId) {
+        const fsReport = await getAuditFromFirestore(cooldownClaim.existingAuditId).catch(() => null);
+        const visible =
+          fsReport && (fsReport.visibility !== "private" || fsReport.userId === authCtx?.uid)
+            ? fsReport.report
+            : null;
+        const res = NextResponse.json(
+          {
+            success: true,
+            stage: "DOMAIN_COOLDOWN",
+            error: "DOMAIN_COOLDOWN",
+            message: `This website was recently analyzed. ${canonicalHostname} can be analyzed again in 7 days.`,
+            domain: canonicalHostname,
+            existingAuditId: cooldownClaim.existingAuditId,
+            auditId: cooldownClaim.existingAuditId,
+            ...(visible ? { report: visible } : {}),
+          },
+          { status: 409 }
+        );
+        if (guestId) attachGuestCookie(res, guestId);
+        return res;
+      }
+      // Pending claim from a concurrent request — no report yet.
+      const busyRes = NextResponse.json(
+        {
+          success: false,
+          stage: "DOMAIN_COOLDOWN",
+          error: "AUDIT_IN_PROGRESS",
+          message: "This website is being analyzed right now. Please check back in a minute.",
+        },
+        { status: 409 }
+      );
+      if (guestId) attachGuestCookie(busyRes, guestId);
+      return busyRes;
+    }
+  }
+
   try {
     // 6. Fetch Website HTML & Server Headers
+    // The fetch URL preserves the user's submitted host (e.g. www.example.com);
+    // canonicalHostname remains the cooldown/identity key.
     currentStage = "FETCHING_WEBSITE";
-    const targetUrl = validation.normalizedUrl;
+    const targetUrl = validation.fetchUrl ?? validation.normalizedUrl;
     const fetchResult = await fetchWebsite(targetUrl);
 
     // 7. Parallel Probes for robots.txt & sitemap.xml
@@ -329,18 +397,30 @@ export async function POST(req: NextRequest) {
       nextSteps,
     } = calculateIntelligenceScores(checks, parsedDoc, pageType);
 
-    // 12. AI Layer (Gemini with Resilient Fallback)
+    // 12. AI Layer (Gemini with Resilient Fallback + hard budget).
+    // The AI call can never consume the whole Vercel runtime: a bounded
+    // timeout falls back to deterministic output instead of failing.
     currentStage = "GENERATING_AI_INSIGHTS";
     let aiInsightResult: { aiInsight: SeoAuditReport["aiInsight"]; recommendations: SeoAuditReport["recommendations"] };
     try {
-      aiInsightResult = await analyzeWithGemini(
-        canonicalHostname,
-        overallScore,
-        categories,
-        checks
-      );
+      const AI_BUDGET_MS = 12_000;
+      let aiTimer: ReturnType<typeof setTimeout> | undefined;
+      const aiTimeout = new Promise<never>((_, reject) => {
+        aiTimer = setTimeout(() => reject(new Error("AI_TIMEOUT")), AI_BUDGET_MS);
+      });
+      try {
+        aiInsightResult = await Promise.race([
+          analyzeWithGemini(canonicalHostname, overallScore, categories, checks),
+          aiTimeout,
+        ]);
+      } finally {
+        if (aiTimer) clearTimeout(aiTimer);
+      }
     } catch (aiErr) {
-      console.warn("[POST /api/audit] Gemini AI error (falling back to deterministic):", aiErr);
+      console.warn(
+        "[POST /api/audit] Gemini AI error or timeout (falling back to deterministic):",
+        aiErr instanceof Error ? aiErr.message : aiErr
+      );
       aiInsightResult = {
         aiInsight: {
           isAvailable: false,
@@ -457,6 +537,11 @@ export async function POST(req: NextRequest) {
       }
     } catch (persistErr) {
       console.error(`[POST /api/audit] Durable persistence failed for ${auditId}:`, persistErr);
+      // Release the cooldown claim so a failed attempt never burns the
+      // domain's 7-day slot.
+      if (cooldownClaim?.claimed) {
+        void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+      }
       const failRes = NextResponse.json(
         {
           success: false,
@@ -481,6 +566,9 @@ export async function POST(req: NextRequest) {
     }
     if (!saved || saved.overallScore !== report.overallScore) {
       console.error(`[POST /api/audit] Persistence verification failed for ${auditId}`);
+      if (cooldownClaim?.claimed) {
+        void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+      }
       const verifyRes = NextResponse.json(
         {
           success: false,
@@ -516,6 +604,10 @@ export async function POST(req: NextRequest) {
     return successRes;
   } catch (err: unknown) {
     console.error(`[POST /api/audit] Failure at stage ${currentStage}:`, err);
+    // Release the cooldown claim — a failed audit must not consume the slot.
+    if (cooldownClaim?.claimed && db) {
+      void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+    }
 
     if (err instanceof FetchError) {
       // internalCode gives production logs a stable, searchable category

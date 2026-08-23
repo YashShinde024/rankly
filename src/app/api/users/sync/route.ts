@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   FirebaseAdminUnavailableError,
+  getAdminDb,
+  isProductionDeployment,
   verifyAuthToken,
   type AuthContext,
 } from "@/lib/firebase/admin";
@@ -51,6 +53,20 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { success: false, error: "UNAUTHENTICATED", message: "Sign in to sync your profile." },
       { status: 401 }
+    );
+  }
+
+  // Production: Firestore is the ONLY profile store. A missing configuration
+  // must surface as 503 — never as 200 with nothing persisted.
+  if (isProductionDeployment() && !getAdminDb()) {
+    console.error("[POST /api/users/sync] Production deployment without Firestore configuration.");
+    return NextResponse.json(
+      {
+        success: false,
+        error: "FIRESTORE_NOT_CONFIGURED",
+        message: "Rankly's profile storage isn't configured on this deployment. Please try again shortly.",
+      },
+      { status: 503 }
     );
   }
 

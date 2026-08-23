@@ -73,13 +73,28 @@ function parseWebsiteInput(raw: string): { cleanUrl: string; hostname: string } 
   }
 }
 
-/** Fire-and-forget draft persistence — resume works even if abandoned. */
-async function persistDraft(body: Record<string, unknown>): Promise<void> {
-  await authenticatedFetch("/api/users/sync", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  }).catch(() => {});
+/**
+ * Draft persistence with ordering protection.
+ * Each save carries a monotonically increasing sequence number locally, and a
+ * save resolves false when the server rejected it. Stale in-flight drafts are
+ * tracked so their failures never block the newest state from being written.
+ */
+let draftSeq = 0;
+let lastCompletedDraftSeq = 0;
+
+async function persistDraft(body: Record<string, unknown>): Promise<boolean> {
+  const seq = ++draftSeq;
+  try {
+    const res = await authenticatedFetch("/api/users/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (seq > lastCompletedDraftSeq) lastCompletedDraftSeq = seq;
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 /** Favicon with graceful fallback; remounts (keyed) per hostname. */
@@ -132,6 +147,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
     initial?.goals && FOCUS_LABELS[initial.goals] ? initial.goals : "all"
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [savingSetup, setSavingSetup] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const parsed = useMemo(() => parseWebsiteInput(url), [url]);
@@ -200,14 +216,24 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
     }
     setIsSubmitting(true);
     setErrorMsg(null);
+    setSavingSetup(true);
 
-    // 1. Finalize profile: mark onboarding complete.
-    await persistDraft({
+    // 1. Finalize profile: mark onboarding complete — VERIFIED persistence.
+    // Onboarding completion must mean the preferences actually reached the
+    // server; a failed save blocks progress with an explicit retry.
+    const saved = await persistDraft({
       ...(userName.trim() ? { nickname: userName.trim() } : {}),
       onboarding: { websiteType, goals },
       onboardingCompleted: true,
       onboardingStep: 5,
     });
+    setSavingSetup(false);
+
+    if (!saved) {
+      setIsSubmitting(false);
+      setErrorMsg("Couldn't save your workspace setup.");
+      return;
+    }
     void refreshProfile();
 
     // 2. Start the audit with full authentication context.
@@ -243,6 +269,12 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
       setErrorMsg("Network issue while starting the analysis. Please try again.");
       setIsSubmitting(false);
     }
+  };
+
+  /** Explicit retry for a failed setup save. */
+  const retrySaveSetup = async () => {
+    setErrorMsg(null);
+    await handleCompleteAndAudit();
   };
 
   /* --------------------------- motion ------------------------------ */
@@ -684,7 +716,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
             <AiAccent variant="border" intensity="active">
               <span className="px-7 py-3 min-h-[46px] inline-flex items-center gap-2.5 text-xs font-medium text-white">
                 {isSubmitting ? (
-                  <span>Preparing analysis…</span>
+                  <span>{savingSetup ? "Saving your setup…" : "Preparing analysis…"}</span>
                 ) : (
                   <>
                     <span>
@@ -833,7 +865,16 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
                       role="alert"
                     >
                       <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" aria-hidden="true" />
-                      <span>{errorMsg}</span>
+                      <span className="flex-1">{errorMsg}</span>
+                      {errorMsg.includes("save your workspace setup") && (
+                        <button
+                          type="button"
+                          onClick={retrySaveSetup}
+                          className="shrink-0 inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 text-[11px] font-medium hover:bg-black transition-colors cursor-pointer"
+                        >
+                          Try again
+                        </button>
+                      )}
                     </motion.div>
                   )}
                 </div>

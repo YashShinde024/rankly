@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   FirebaseAdminUnavailableError,
+  getAdminDb,
+  isProductionDeployment,
   verifyAuthToken,
   type AuthContext,
 } from "@/lib/firebase/admin";
@@ -38,6 +40,20 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       { success: false, error: "UNAUTHENTICATED", message: "Sign in to view your profile." },
       { status: 401 }
+    );
+  }
+
+  // Production: Firestore must be available — a null profile here would be a
+  // silent failure masquerading as an empty workspace.
+  if (isProductionDeployment() && !getAdminDb()) {
+    console.error("[GET /api/me/profile] Production deployment without Firestore configuration.");
+    return NextResponse.json(
+      {
+        success: false,
+        error: "FIRESTORE_NOT_CONFIGURED",
+        message: "Rankly's profile storage isn't configured on this deployment. Please try again shortly.",
+      },
+      { status: 503 }
     );
   }
 
