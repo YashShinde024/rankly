@@ -60,6 +60,9 @@ export async function POST(req: NextRequest) {
 
   const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
   if (!blobToken) {
+    // Explicit, diagnosable configuration failure — never fall back to
+    // storing image binaries in Firestore.
+    console.error("[photo] stage=CONFIG missing BLOB_READ_WRITE_TOKEN");
     return jsonError(
       503,
       "PHOTO_STORAGE_UNAVAILABLE",
@@ -107,30 +110,57 @@ export async function POST(req: NextRequest) {
     const { put, del } = await import("@vercel/blob");
     // Remove the previous photo first (best-effort) so orphans don't pile up.
     const previousPath = await getUserPhotoPath(auth.uid);
-    if (previousPath) await del(previousPath, { token: blobToken }).catch(() => {});
+    if (previousPath) {
+      try {
+        await del(previousPath, { token: blobToken });
+      } catch (delErr) {
+        // Non-fatal: the new upload still proceeds; old object is orphaned
+        // only until TTL/retention handles it. Logged with stage context.
+        console.error("[photo] stage=BLOB_DELETE_OLD failed:", delErr instanceof Error ? delErr.message : delErr);
+      }
+    }
 
     const path = `avatars/${auth.uid}/${Date.now()}-${randomBytes(8).toString("hex")}.${detected.ext}`;
-    const blob = await put(path, buffer, {
-      access: "public",
-      contentType: detected.mime,
-      token: blobToken,
-      addRandomSuffix: false,
-    });
+    let blobUrl: string;
+    let blobPathname: string;
+    try {
+      const blob = await put(path, buffer, {
+        access: "public",
+        contentType: detected.mime,
+        token: blobToken,
+        addRandomSuffix: false,
+      });
+      blobUrl = blob.url;
+      blobPathname = path;
+    } catch (putErr) {
+      console.error("[photo] stage=BLOB_PUT failed:", putErr instanceof Error ? putErr.message : putErr);
+      return NextResponse.json(
+        { success: false, error: "PHOTO_UPLOAD_FAILED", message: "Couldn't save your photo right now. Please try again." },
+        { status: 502 }
+      );
+    }
 
-    await setUserPhoto(auth.uid, { url: blob.url, path });
+    try {
+      await setUserPhoto(auth.uid, { url: blobUrl, path: blobPathname });
+    } catch (dbErr) {
+      if (dbErr instanceof FirestoreUnavailableError) throw dbErr;
+      console.error("[photo] stage=FIRESTORE_WRITE failed:", dbErr instanceof Error ? dbErr.message : dbErr);
+      throw dbErr;
+    }
 
     // Read-back: confirm persistence before confirming success.
     const saved = await getAdminDb()!.collection("users").doc(auth.uid).get();
-    if (saved.data()?.photoURL !== blob.url) {
+    if (saved.data()?.photoURL !== blobUrl) {
+      console.error("[photo] stage=READ_BACK failed for user doc");
       throw new Error("PHOTO_READ_BACK_FAILED");
     }
 
-    return NextResponse.json({ success: true, photoURL: blob.url }, { status: 200 });
+    return NextResponse.json({ success: true, photoURL: blobUrl }, { status: 200 });
   } catch (err) {
     if (err instanceof FirestoreUnavailableError) {
       return jsonError(503, "FIRESTORE_UNAVAILABLE", "Rankly's profile storage isn't available right now.");
     }
-    console.error("[POST /api/me/photo] Failed:", err instanceof Error ? err.message : err);
+    console.error("[photo] upload failed:", err instanceof Error ? err.message : err);
     return jsonError(500, "PHOTO_UPLOAD_FAILED", "Couldn't save your photo right now. Please try again.");
   }
 }

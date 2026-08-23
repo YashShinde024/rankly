@@ -10,10 +10,10 @@ import { DetailedChecksTable } from "@/components/audit/detailed-checks-table";
 import { AiRecommendations } from "@/components/audit/ai-recommendations";
 import { NextStepsSection } from "@/components/audit/next-steps-section";
 import { TechnicalDetailsSection } from "@/components/audit/technical-details-section";
-import { AuditNotFound } from "@/components/audit/audit-not-found";
 import { DEMO_AUDIT } from "@/lib/demo-data";
-import { auditStore, normalizeAuditId } from "@/lib/store/audit-store";
+import { normalizeAuditIdParam } from "@/lib/api/validate";
 import type { Metadata } from "next";
+import { AuditReportClient } from "./audit-report-client";
 
 export const dynamic = "force-dynamic";
 
@@ -21,80 +21,71 @@ interface AuditPageProps {
   params: Promise<{ id: string }>;
 }
 
+/**
+ * Report overview page — FIRESTORE-AUTHORITATIVE in production.
+ *
+ * Architecture (Phase 3 fix): non-demo reports are retrieved by the client
+ * through `/api/audit/[id]`, the SAME authoritative, security-enforcing path
+ * as every other consumer. The API route reads Firestore via the repository,
+ * enforces private-report ownership with the verified Firebase token,
+ * enforces guest expiry, and returns 503 when storage is unavailable.
+ * The legacy Blob/KV/filesystem store is NEVER consulted here.
+ *
+ * The demo report is public and renders server-side without any fetch.
+ */
 export async function generateMetadata({ params }: AuditPageProps): Promise<Metadata> {
   const { id } = await params;
-  const decodedId = decodeURIComponent(id);
-  const normalizedId = normalizeAuditId(decodedId);
-  const report = normalizedId === "demo" ? DEMO_AUDIT : await auditStore.get(normalizedId);
-
-  if (!report) {
+  const normalizedId = normalizeAuditIdParam(id);
+  if (normalizedId === "demo") {
     return {
-      title: "Audit Not Found — Rankly",
-      description: "The requested website audit report was not found or has expired.",
+      title: `${DEMO_AUDIT.domain} — Rankly Audit`,
+      description: `Example website search and AI visibility diagnostic for ${DEMO_AUDIT.domain}.`,
     };
   }
-
   return {
-    title: `${report.domain} — Rankly Audit`,
-    description: `Website search and AI visibility diagnostic for ${report.domain}. Overall Health: ${report.overallScore}/100.`,
-    // Reports are PRIVATE BY DEFAULT (Phase 2): never indexed, never listed in
-    // sitemaps. The demo report is the only intentionally public exception.
-    robots: normalizedId === "demo" ? undefined : { index: false, follow: false },
+    title: "Website Audit Report — Rankly",
+    // Reports are private by default: never indexed, never listed.
+    robots: { index: false, follow: false },
   };
 }
 
 export default async function AuditPage({ params }: AuditPageProps) {
   const { id } = await params;
-  const decodedId = decodeURIComponent(id);
-  const normalizedId = normalizeAuditId(decodedId);
+  const normalizedId = normalizeAuditIdParam(id);
 
-  const report = normalizedId === "demo" ? DEMO_AUDIT : await auditStore.get(normalizedId);
-  if (!report) {
-    return <AuditNotFound auditId={decodedId} />;
+  if (!normalizedId) {
+    // Invalid ID shape → the client view would 404 anyway; render nothing here
+    // so the shared not-found experience handles it after hydration-free SSR.
+    return (
+      <div className="min-h-screen bg-[#FBFBFA] flex items-center justify-center">
+        <p className="font-mono text-xs text-[#66666E]">Audit not found.</p>
+      </div>
+    );
   }
 
-  return (
-    <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col justify-between">
-      <div>
-        <Navbar />
-        <AuditHeader report={report} activeTab="overview" />
-        <AuditLocalNav />
-
-        <main className="mx-auto max-w-6xl px-6 py-12 space-y-16">
-          {/* 1. Executive Summary & 3 Pillars (SEO, AEO, GEO) */}
-          <ExecutiveSummarySection report={report} />
-
-          {/* 2. Visual Diagnostic Charts (Radar, Distribution, Categories, Structure) */}
-          <VisualChartsSection report={report} />
-
-          {/* 3. AEO & GEO Readiness Diagnostics + Heading Hierarchy */}
-          <AeoGeoDiagnosticsSection
-            aeo={report.aeoSignals}
-            geo={report.geoSignals}
-            headingTree={report.headingTree}
-          />
-
-          {/* 4. Page Health Snapshot (Extracted Values) */}
-          <PageSnapshotSection snapshot={report.snapshot} />
-
-          {/* 5. Comprehensive Signal Findings Table (with Pillar & Status Filters) */}
-          <DetailedChecksTable checks={report.checks} />
-
-          {/* 6. Rankly AI Interpretation (What I'd Fix First) */}
-          <AiRecommendations
-            recommendations={report.recommendations}
-            isAvailable={report.aiInsight.isAvailable}
-          />
-
-          {/* 7. Action Plan (Next 3 Moves) */}
-          <NextStepsSection steps={report.nextSteps} />
-
-          {/* 8. Server & Crawler Directives Matrix */}
-          <TechnicalDetailsSection technical={report.technicalDetails} />
-        </main>
+  if (normalizedId === "demo") {
+    const report = DEMO_AUDIT;
+    return (
+      <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col justify-between">
+        <div>
+          <Navbar />
+          <AuditHeader report={report} activeTab="overview" />
+          <AuditLocalNav />
+          <main className="mx-auto max-w-6xl px-6 py-12 space-y-16">
+            <ExecutiveSummarySection report={report} />
+            <VisualChartsSection report={report} />
+            <AeoGeoDiagnosticsSection aeo={report.aeoSignals} geo={report.geoSignals} headingTree={report.headingTree} />
+            <PageSnapshotSection snapshot={report.snapshot} />
+            <DetailedChecksTable checks={report.checks} />
+            <AiRecommendations recommendations={report.recommendations} isAvailable={report.aiInsight.isAvailable} />
+            <NextStepsSection steps={report.nextSteps} />
+            <TechnicalDetailsSection technical={report.technicalDetails} />
+          </main>
+        </div>
+        <Footer />
       </div>
+    );
+  }
 
-      <Footer />
-    </div>
-  );
+  return <AuditReportClient auditId={normalizedId} variant="overview" />;
 }

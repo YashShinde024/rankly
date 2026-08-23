@@ -291,33 +291,65 @@ export async function POST(req: NextRequest) {
   }
 
   if (!domainCheck.allowed && domainCheck.existingAuditId) {
-    // Visibility check for the cached report before returning it
-    let existingReport: SeoAuditReport | null | undefined = await auditStore.get(domainCheck.existingAuditId);
+    // SAME-DOMAIN REUSE (cheap path): resolve the existing report from the
+    // AUTHORITATIVE store only — never re-fetch the website, re-parse, re-run
+    // Gemini, or create a second audit. The guest free-audit slot is untouched
+    // because this branch returns before any claim is made.
     if (db) {
       const fsReport = await getAuditFromFirestore(domainCheck.existingAuditId).catch(() => null);
-      if (fsReport) {
-        if (fsReport.visibility === "private" && fsReport.userId !== authCtx?.uid) {
-          existingReport = null;
-        } else {
-          existingReport = fsReport.report;
-        }
+      const viewable =
+        fsReport !== null &&
+        (fsReport.visibility !== "private" || fsReport.userId === authCtx?.uid);
+
+      if (fsReport && viewable) {
+        // Option A semantics: a legitimately accessible existing report is a
+        // NORMAL successful response — the frontend navigates directly.
+        const res = NextResponse.json(
+          {
+            success: true,
+            reused: true,
+            auditId: domainCheck.existingAuditId,
+            domain: canonicalHostname,
+            createdAt: fsReport.createdAtMs ? new Date(fsReport.createdAtMs).toISOString() : null,
+            message: `This website was analyzed recently. Opening the existing report.`,
+          },
+          { status: 200 }
+        );
+        if (guestId) attachGuestCookie(res, guestId);
+        return res;
       }
+
+      // Not viewable by THIS requester (another user's private report, or an
+      // expired guest report): generic cooldown response — no ID leaked.
+      const res = NextResponse.json(
+        {
+          success: false,
+          stage: "DOMAIN_COOLDOWN",
+          error: "DOMAIN_COOLDOWN",
+          message: `This website was analyzed recently and can be analyzed again on ${domainCheck.nextAllowedDate || "its next allowed date"}.`,
+          domain: canonicalHostname,
+          nextAllowedDate: domainCheck.nextAllowedDate,
+          cooldownRemainingSeconds: domainCheck.cooldownRemainingSeconds,
+        },
+        { status: 409 }
+      );
+      if (guestId) attachGuestCookie(res, guestId);
+      return res;
     }
-    if (existingReport) {
+
+    // Legacy local-dev store (no Firebase configured).
+    const legacyReport = await auditStore.get(domainCheck.existingAuditId).catch(() => null);
+    if (legacyReport) {
       const res = NextResponse.json(
         {
           success: true,
-          stage: "DOMAIN_COOLDOWN",
-          error: "DOMAIN_COOLDOWN",
-          message: `This website was recently analyzed. ${canonicalHostname} can be analyzed again on: ${domainCheck.nextAllowedDate || "7 days from scan"}.`,
-          domain: canonicalHostname,
-          existingAuditId: domainCheck.existingAuditId,
+          reused: true,
           auditId: domainCheck.existingAuditId,
-          nextAllowedDate: domainCheck.nextAllowedDate,
-          cooldownRemainingSeconds: domainCheck.cooldownRemainingSeconds,
-          report: existingReport,
+          domain: canonicalHostname,
+          createdAt: null,
+          message: "This website was analyzed recently. Opening the existing report.",
         },
-        { status: 409 }
+        { status: 200 }
       );
       if (guestId) attachGuestCookie(res, guestId);
       return res;
