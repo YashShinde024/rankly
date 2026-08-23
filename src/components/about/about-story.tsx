@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
+import { RanklyByNyxenLogo } from "@/components/ui/rankly-logo";
 import { Reveal } from "@/components/ui/reveal";
 import { SpectralFlowLine } from "@/components/ui/motion-primitives";
 import { ScoreExample } from "@/components/ui/score-example";
@@ -354,7 +355,12 @@ export function AboutStory() {
       {/* ─── HERO — the question has changed ─── */}
       <header className="border-b border-[#EFEFEA] py-16 sm:py-24">
         <div className="mx-auto max-w-6xl px-6">
-          <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">About Rankly</span>
+          <Reveal>
+            <RanklyByNyxenLogo height={52} priority />
+          </Reveal>
+          <Reveal delay={0.06}>
+            <span className="mt-9 block font-mono text-xs uppercase tracking-widest text-[#66666E]">About Rankly</span>
+          </Reveal>
           <h1 className="mt-5 text-4xl sm:text-6xl font-light tracking-tight leading-[1.1] max-w-3xl text-balance">
             The question isn&apos;t just &ldquo;Where do I rank?&rdquo;
           </h1>
