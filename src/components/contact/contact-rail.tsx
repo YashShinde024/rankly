@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowUpRight, Bug, Briefcase, LifeBuoy, MessageSquare } from "lucide-react";
+import { ArrowUpRight, Bug, Briefcase, LifeBuoy, MessageSquare, Mail } from "lucide-react";
 import { NYXEN_SOCIALS, NYXEN_SUPPORT_URL, HeartSupportIcon } from "@/components/ui/social-icons";
 
 /**
@@ -7,6 +7,20 @@ import { NYXEN_SOCIALS, NYXEN_SUPPORT_URL, HeartSupportIcon } from "@/components
  * connection and quick-support path. The interactive form lives in the
  * right column (ContactForm).
  */
+
+/** Official Nyxen/Rankly contact addresses (nyxen.in). */
+const EMAILS = [
+  {
+    k: "Support",
+    addr: "support@nyxen.in",
+    desc: "Help with Rankly or a report",
+  },
+  {
+    k: "General",
+    addr: "hello@nyxen.in",
+    desc: "Questions, feedback, everything else",
+  },
+] as const;
 
 const PURPOSES = [
   {
@@ -72,16 +86,44 @@ export function ContactRail() {
         </span>
       </a>
 
+      {/* Direct email — official Nyxen/Rankly addresses */}
+      <div className="border border-[#EFEFEA] bg-white p-5 space-y-4">
+        <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-[#9E9EA4]">
+          <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+          Prefer email?
+        </span>
+        {EMAILS.map((e) => (
+          <div key={e.addr} className="space-y-0.5">
+            <span className="block font-mono text-[10px] uppercase tracking-wider text-[#9E9EA4]">
+              {e.k}
+            </span>
+            <a
+              href={`mailto:${e.addr}?subject=${encodeURIComponent(`Rankly — ${e.k}`)}`}
+              className="inline-flex items-center min-h-[44px] text-sm text-[#121214] underline underline-offset-4 decoration-[#D4D4D0] hover:decoration-violet-600 break-all"
+            >
+              {e.addr}
+            </a>
+            <span className="block text-[11px] text-[#8C8C94]">{e.desc}</span>
+          </div>
+        ))}
+      </div>
+
       {/* Nyxen connection */}
       <div className="border border-[#EFEFEA] bg-white p-5 space-y-3 relative overflow-hidden">
         <span aria-hidden="true" className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-50" />
         <div className="flex items-center gap-2.5">
           <span className="font-mono text-xs font-semibold text-[#121214]">RANKLY</span>
           <span className="text-[#D4D4D0]" aria-hidden="true">×</span>
-          <span className="font-mono text-xs font-semibold uppercase tracking-widest">Nyxen</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/branding/nyxen-logo.png"
+            alt="Nyxen"
+            className="h-5 w-auto max-w-[80px] object-contain"
+            draggable={false}
+          />
         </div>
         <p className="text-[11px] text-[#66666E] leading-relaxed">
-          A product by Nyxen —{" "}
+          Rankly is a Nyxen product —{" "}
           <a
             href="https://nyxen.in"
             target="_blank"

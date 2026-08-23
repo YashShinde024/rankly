@@ -279,58 +279,62 @@ export function HeroSection() {
             clear, prioritized actions.
           </p>
 
-          {/* Command bar — the product entry point */}
+          {/* Analyze command surface — premium, mostly monochrome.
+              The spectral signature is the 1px sweep hairline on focus. */}
           <div className="mt-8 max-w-xl">
-            <form
-              onSubmit={handleAnalyze}
-              id="analyze"
-              className="command-bar flex items-stretch bg-white"
-            >
+            <form onSubmit={handleAnalyze} id="analyze" className="command-bar">
               <label htmlFor="url-input" className="sr-only">
                 Website URL to audit
               </label>
-              <Globe className="self-center pl-4 h-4 w-4 text-[#66666E] select-none shrink-0" aria-hidden="true" />
-              <input
-                id="url-input"
-                type="text"
-                value={url}
-                onChange={(e) => {
-                  setUrl(e.target.value);
-                  if (error) setError(null);
-                  if (cooldownInfo) setCooldownInfo(null);
-                }}
-                placeholder="yourwebsite.com"
-                className="w-full bg-transparent px-3 py-3 font-mono text-xs sm:text-sm text-[#121214] placeholder:text-[#9E9EA4] focus:outline-hidden"
-                disabled={isScanning}
-                autoComplete="url"
-                spellCheck={false}
-              />
-              {/* Primary Analyze Button with subtle animated spectrum border */}
-              <div className="command-submit relative p-[1px] rounded-none group shrink-0 origin-right">
-                <div className="absolute inset-0 spectrum-border opacity-75 group-hover:opacity-100 transition-opacity" />
-                <button
-                  type="submit"
+              <div className="flex items-center gap-2.5 px-4 py-3 sm:py-2.5 flex-1 min-w-0 min-h-[52px]">
+                <Globe
+                  className="h-4 w-4 text-[#9E9EA4] select-none shrink-0"
+                  aria-hidden="true"
+                />
+                <input
+                  id="url-input"
+                  type="text"
+                  inputMode="url"
+                  value={url}
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    if (error) setError(null);
+                    if (cooldownInfo) setCooldownInfo(null);
+                  }}
+                  placeholder="yourwebsite.com"
+                  className="w-full min-w-0 bg-transparent text-sm font-mono text-[#121214] placeholder:text-[#B9B9B4] focus:outline-hidden focus-visible:outline-hidden"
                   disabled={isScanning}
-                  className="relative inline-flex items-center gap-1.5 bg-[#121214] px-5 py-3 text-xs font-medium text-white transition-all hover:bg-black disabled:opacity-80 shrink-0"
-                >
-                  {activeStep === "done" ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>Audit ready</span>
-                    </>
-                  ) : isScanning ? (
-                    <>
-                      <span className="h-2 w-2 rounded-full bg-violet-400 animate-ping" />
-                      <span>Analyzing…</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Analyze website</span>
-                      <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                    </>
-                  )}
-                </button>
+                  autoComplete="url"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
               </div>
+              <button
+                type="submit"
+                disabled={isScanning}
+                aria-label={isScanning ? "Analyzing website" : "Analyze website"}
+                className="command-submit group inline-flex items-center justify-center gap-1.5 bg-[#121214] px-6 py-3.5 sm:py-3 min-h-[52px] text-xs font-medium text-white hover:bg-black active:bg-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-violet-600 disabled:opacity-70 shrink-0 cursor-pointer disabled:cursor-not-allowed"
+              >
+                {activeStep === "done" ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                    <span>Audit ready</span>
+                  </>
+                ) : isScanning ? (
+                  <>
+                    <span className="h-1.5 w-1.5 rounded-full bg-violet-400 animate-pulse" aria-hidden="true" />
+                    <span>Analyzing…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Analyze website</span>
+                    <ArrowRight
+                      className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
+                  </>
+                )}
+              </button>
             </form>
 
             {/* Secondary CTA */}
@@ -350,11 +354,11 @@ export function HeroSection() {
                 className="mt-4 border border-[#EFEFEA] bg-white p-4 space-y-2 text-xs font-mono"
                 aria-live="polite"
               >
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-2">
                   <span className="text-[10px] uppercase tracking-wider text-[#66666E] font-semibold">
                     Auditing Signals
                   </span>
-                  <span className="text-[10px] text-[#8C8C94]">SEO · AEO · GEO Diagnostics</span>
+                  <span className="text-[10px] text-[#8C8C94]">SEO · AEO · GEO</span>
                 </div>
                 <p className="text-[10px] text-[#8C8C94] mb-2">
                   Estimated progress — final results come directly from the analysis engine.
@@ -449,11 +453,11 @@ export function HeroSection() {
                     </>
                   )}
                 </p>
-                <div className="pt-2 border-t border-[#EFEFEA] flex items-center justify-between">
-                  <span className="text-[11px] text-[#8C8C94]">7-day public audit cooldown</span>
+                <div className="pt-2 border-t border-[#EFEFEA] flex flex-wrap items-center justify-between gap-y-2">
+                  <span className="text-[11px] text-[#8C8C94]">7-day audit cooldown</span>
                   <Link
                     href={`/audit/${encodeURIComponent(cooldownInfo.existingAuditId)}`}
-                    className="inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 text-xs font-medium hover:bg-black transition-colors"
+                    className="inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 min-h-[36px] text-xs font-medium hover:bg-black transition-colors"
                   >
                     <span>View existing report</span>
                     <ArrowRight className="h-3 w-3" />

@@ -1,20 +1,22 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, CheckCircle2, Loader2 } from "lucide-react";
 import { AiAccent } from "@/components/ui/ai-accent";
 
 const CATEGORIES = [
-  { id: "general", label: "General question" },
-  { id: "issue", label: "Bug report" },
-  { id: "feedback", label: "Product feedback" },
-  { id: "business", label: "Business / collaboration" },
-  { id: "other", label: "Other" },
+  { id: "general", label: "General question", hint: "Ask anything about how Rankly works." },
+  { id: "issue", label: "Bug report", hint: "Tell us what happened and where — we'll reproduce it." },
+  { id: "feedback", label: "Product feedback", hint: "What worked, what didn't, what you wish existed." },
+  { id: "business", label: "Business / collaboration", hint: "Partnerships, integrations, or opportunities." },
+  { id: "other", label: "Other", hint: "Anything that doesn't fit the categories above." },
 ] as const;
 
-const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "";
+/** General enquiries address (official Nyxen/Rankly contact). */
+const SUPPORT_EMAIL = "hello@nyxen.in";
 
 type Status = "idle" | "sending" | "success" | "error";
 
@@ -99,11 +101,26 @@ export function ContactForm() {
         <div className="inline-flex items-center justify-center h-11 w-11 border border-[#EFEFEA] bg-[#FBFBFA]">
           <CheckCircle2 className="h-5 w-5 text-emerald-600" />
         </div>
-        <h2 className="text-xl font-light tracking-tight text-[#121214]">Message sent.</h2>
+        <h2 className="text-xl font-light tracking-tight text-[#121214]">Message received.</h2>
         <p className="text-sm text-[#66666E] max-w-sm mx-auto leading-relaxed">
           Thanks for reaching out. We&apos;ll get back to you through the email you
           provided.
         </p>
+        <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+          <Link
+            href="/my-reports"
+            className="inline-flex items-center justify-center min-h-[44px] bg-[#121214] text-white px-5 text-xs font-medium hover:bg-black transition-colors w-full sm:w-auto"
+          >
+            Back to Rankly
+          </Link>
+          <Link
+            href="/"
+            className="group inline-flex items-center justify-center gap-1.5 min-h-[44px] border border-[#D4D4D0] bg-white px-5 text-xs font-medium text-[#121214] hover:border-[#B9B9B4] transition-colors w-full sm:w-auto"
+          >
+            <span>Analyze website</span>
+            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+          </Link>
+        </div>
         <button
           type="button"
           onClick={() => {
@@ -113,7 +130,7 @@ export function ContactForm() {
             setMessage("");
             setStatus("idle");
           }}
-          className="text-xs font-mono text-[#66666E] underline underline-offset-4 hover:text-[#121214] transition-colors cursor-pointer"
+          className="block mx-auto text-xs font-mono text-[#66666E] underline underline-offset-4 hover:text-[#121214] transition-colors cursor-pointer min-h-[44px]"
         >
           Send another message
         </button>
@@ -148,6 +165,14 @@ export function ContactForm() {
             </button>
           ))}
         </div>
+        {/* Contextual line — changes with the selected category */}
+        <p
+          key={category}
+          className="text-[11px] text-[#8C8C94] font-mono pt-1"
+          aria-live="polite"
+        >
+          {CATEGORIES.find((c) => c.id === category)?.hint}
+        </p>
       </fieldset>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

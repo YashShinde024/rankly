@@ -78,29 +78,28 @@
   animation: spectrum-shift 8s ease-in-out infinite;
 }
 
-.spectrum-badge {
-
 /* Static spectrum line — zero animation cost, for hairlines, edges, connectors */
 .spectrum-line {
   background: linear-gradient(90deg, #3B82F6, #8B5CF6, #EC4899);
 }
 
-/* Animated spectral text — slow, premium shimmer for highlighted words.
-   GPU-friendly (background-position only); static gradient under reduced motion. */
+/* Animated spectral text — Rankly's signature headline ending.
+   Bright, clearly visible stops; GPU-friendly (background-position only).
+   Reduced motion: gradient preserved, animation disabled (accessible). */
 .spectral-text {
   background: linear-gradient(
     100deg,
-    #1D4ED8,
-    #6D28D9,
-    #BE185D,
-    #1D4ED8
+    #2563EB,
+    #7C3AED,
+    #DB2777,
+    #2563EB
   );
-  background-size: 220% 100%;
+  background-size: 250% 100%;
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: spectral-flow 9s ease-in-out infinite;
+  animation: spectral-flow 7s ease-in-out infinite;
 }
 
 @keyframes spectral-flow {
@@ -115,8 +114,6 @@
 @media (prefers-reduced-motion: reduce) {
   .spectral-text {
     animation: none;
-    background: #6D28D9;
-    -webkit-text-fill-color: #6D28D9;
   }
 }
 
@@ -171,27 +168,68 @@
   box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.06);
 }
 
-/* ─── Hero command bar — refined thin border, spectral edge on focus ─── */
+/* ─── Analyze command surface — premium, mostly monochrome ───
+   White card, thin border, subtle depth. The Rankly spectral signature is a
+   1px hairline that sweeps in along the bottom edge on focus — never a fill. */
 .command-bar {
-  padding: 1.5px;
-  background: #c9c9c4;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  background: #ffffff;
+  border: 1px solid #d9d9d4;
+  box-shadow: 0 1px 2px rgba(18, 18, 20, 0.04);
   transition:
-    background 0.3s ease,
-    box-shadow 0.3s ease;
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+@media (min-width: 640px) {
+  .command-bar {
+    flex-direction: row;
+    align-items: stretch;
+  }
 }
 .command-bar:focus-within {
-  background: linear-gradient(120deg, #3b82f6, #8b5cf6, #ec4899);
+  border-color: #121214;
   box-shadow:
-    0 0 0 4px rgba(139, 92, 246, 0.07),
-    0 12px 32px -12px rgba(139, 92, 246, 0.28);
+    0 0 0 3px rgba(124, 58, 237, 0.07),
+    0 10px 28px -14px rgba(18, 18, 20, 0.18);
 }
-.command-bar:focus-within .command-submit {
-  transform: scale(1.03);
+/* Spectral signature hairline — sweeps left→right on focus, invisible idle. */
+.command-bar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 100%;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, #2563eb, #7c3aed, #db2777);
+  transition: right 0.45s ease;
+  pointer-events: none;
 }
+.command-bar:focus-within::after {
+  right: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .command-bar::after {
+    transition: none;
+    right: auto;
+    width: 100%;
+    opacity: 0.55;
+  }
+}
+/* Submit button — black CTA; full-width row under the input on mobile. */
 .command-submit {
   transition:
-    transform 0.25s ease,
-    background-color 0.2s ease;
+    background-color 0.2s ease,
+    opacity 0.2s ease;
+}
+@media (max-width: 639px) {
+  .command-submit {
+    width: 100%;
+    justify-content: center;
+    border-top: 1px solid #efefea;
+  }
 }
 
 /* ─── Spectral flow line — information moving through connectors ───
@@ -247,10 +285,6 @@
   .flow-line::after {
     display: none;
   }
-}
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.08) 0%, rgba(59, 130, 246, 0.08) 100%);
-  border-color: rgba(139, 92, 246, 0.25);
-  color: #6D28D9;
 }
 
 /* Reduced motion accessibility fallback */

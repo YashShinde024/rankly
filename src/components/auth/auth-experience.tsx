@@ -2,103 +2,90 @@
 
 import React from "react";
 import Link from "next/link";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion, AnimatePresence } from "framer-motion";
 import { RanklyLogo } from "@/components/ui/rankly-logo";
-import { AuthIntelligenceGraph } from "@/components/auth/auth-intelligence-graph";
-import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 export type AuthExperienceMode = "signin" | "signup" | "forgot" | "verify";
 
-const STEPS = [
-  { n: "01", title: "Add website", desc: "Point Rankly at any public URL." },
-  { n: "02", title: "Understand visibility", desc: "Evidence-based SEO, AEO & GEO scoring." },
-  { n: "03", title: "Discover improvements", desc: "Prioritized fixes, not generic advice." },
-];
+/**
+ * SIGNAL GATE — refined responsive shell.
+ *
+ * TWO intentional compositions:
+ *   Desktop (lg+): asymmetric editorial workspace — left narrative column
+ *   with the signal rail, right authentication panel (440px) with real
+ *   presence (border + light depth).
+ *   Mobile: focused single-column surface; the signal system reduces to a
+ *   compact horizontal element above the form.
+ *
+ * One metadata system only:  RANKLY / WORKSPACE · ● SECURE SESSION
+ */
+
+/** Vertical signal rail — three domains, subtle staggered presence. */
+function SignalRail() {
+  const nodes = [
+    { label: "SEARCH", line: "bg-blue-400" },
+    { label: "ANSWERS", line: "bg-violet-400" },
+    { label: "AI", line: "bg-pink-400" },
+  ];
+  return (
+    <div className="relative mt-14 max-w-xs" aria-hidden="true">
+      <span className="absolute left-[5px] top-2 bottom-2 w-px bg-[#EFEFEA]" />
+      <ol className="space-y-6">
+        {nodes.map((n, i) => (
+          <li key={n.label} className="relative flex items-center gap-4">
+            <span
+              className={`h-[11px] w-[11px] rounded-full border-2 bg-white shrink-0 ${
+                i === 1 ? "border-violet-500" : "border-[#C9C9C4]"
+              }`}
+            />
+            <span className="flex items-center gap-3 min-w-0">
+              <span className={`font-mono text-[10px] tracking-[0.25em] ${i === 1 ? "text-[#121214]" : "text-[#8C8C94]"}`}>
+                {n.label}
+              </span>
+              <span className={`h-px w-10 ${n.line} opacity-40`} />
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** Compact mobile variant of the same signal system. */
+export function SignalStrip() {
+  return (
+    <div aria-hidden="true" className="flex items-center gap-2.5 mb-7">
+      {["SEARCH", "ANSWERS", "AI"].map((s, i) => (
+        <span key={s} className="flex items-center gap-2.5">
+          <span className="font-mono text-[9px] tracking-[0.25em] text-[#B9B9B4]">{s}</span>
+          {i < 2 && <span className={`h-px w-4 ${["bg-blue-300", "bg-violet-300"][i]} opacity-50`} />}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 interface AuthExperienceProps {
   mode: AuthExperienceMode;
+  /** Changes when the panel's internal view changes — drives the crossfade. */
+  viewKey?: string;
   children: React.ReactNode;
 }
 
-/**
- * "The report is waiting" — asymmetric editorial auth canvas.
- * Desktop: left editorial column (55–60%) + embedded form column (40–45%),
- * separated by a hairline with a small spectral signature segment.
- * Mobile: brand → cropped report preview → form (never a stacked desktop).
- */
-export function AuthExperience({ mode, children }: AuthExperienceProps) {
+export function AuthExperience({ mode, viewKey, children }: AuthExperienceProps) {
   const reduce = useReducedMotion();
 
-  const showPreview = mode !== "signup";
-
-  const editorial = (() => {
-    if (mode === "signup") {
-      return (
-        <>
-          <h1 className="text-3xl xl:text-[2.75rem] font-light tracking-tight leading-[1.12]">
-            Start with a clearer view of{" "}
-            <SpectralEnding>your website.</SpectralEnding>
-          </h1>
-          <p className="mt-4 text-sm text-[#66666E] leading-relaxed max-w-md">
-            Three steps between you and a clearer picture of how search engines,
-            answer engines, and AI systems read your website.
-          </p>
-          <ol className="mt-10 space-y-0 border-t border-[#EFEFEA]">
-            {STEPS.map((s) => (
-              <li
-                key={s.n}
-                className="flex items-baseline gap-5 border-b border-[#EFEFEA] py-5"
-              >
-                <span className="font-mono text-xs text-[#B9B9B4] shrink-0">{s.n}</span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium text-[#121214]">{s.title}</span>
-                  <span className="block text-xs text-[#66666E] mt-0.5">{s.desc}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
-        </>
-      );
-    }
-
-    if (mode === "forgot") {
-      return (
-        <>
-          <span className="font-mono text-[10px] uppercase tracking-widest text-[#66666E]">
-            Account recovery
-          </span>
-          <h1 className="mt-4 text-3xl xl:text-4xl font-light tracking-tight leading-[1.15]">
-            We&apos;ll get you <SpectralEnding>back in.</SpectralEnding>
-          </h1>
-          <p className="mt-4 text-sm text-[#66666E] leading-relaxed max-w-md">
-            Enter your email and we&apos;ll send a secure link to choose a new
-            password. Your reports stay exactly where you left them.
-          </p>
-        </>
-      );
-    }
-
-    // signin + verify share the anticipation story
-    return (
-      <>
-        <span className="font-mono text-[10px] uppercase tracking-widest text-[#66666E]">
-          Rankly Intelligence
-        </span>
-        <h1 className="mt-4 text-3xl xl:text-[2.75rem] font-light tracking-tight leading-[1.12]">
-          Your next insight is{" "}
-          <SpectralEnding>one sign-in away.</SpectralEnding>
-        </h1>
-        <p className="mt-4 text-sm text-[#66666E] leading-relaxed max-w-md">
-          {mode === "verify"
-            ? "Your report configuration is saved and waiting. Confirm your email to step inside."
-            : "Your website intelligence is already prepared — scores, evidence, and priorities are waiting on the other side."}
-        </p>
-      </>
-    );
-  })();
+  const status =
+    mode === "signup"
+      ? "SIGNAL REGISTRATION"
+      : mode === "forgot"
+        ? "ACCESS RECOVERY"
+        : mode === "verify"
+          ? "SIGNAL SENT"
+          : "IDENTITY CHECK";
 
   return (
-    <div className="relative min-h-screen bg-[#FBFBFA] text-[#121214] overflow-x-clip">
+    <div className="relative min-h-screen bg-[#FBFBFA] text-[#121214] overflow-x-clip flex flex-col">
       {/* Ambient depth — extremely subtle */}
       <div
         aria-hidden="true"
@@ -109,89 +96,89 @@ export function AuthExperience({ mode, children }: AuthExperienceProps) {
         }}
       />
 
-      <div className="relative mx-auto min-h-screen w-full max-w-[1440px] grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-        {/* ─── Left: editorial experience (desktop) ─── */}
-        <aside className="hidden lg:flex flex-col px-12 xl:px-20 py-10 min-w-0">
-          <Link
-            href="/"
-            aria-label="Rankly home"
-            className="inline-flex w-fit hover:opacity-80 transition-opacity"
+      {/* Single metadata system: brand + session status */}
+      <header className="relative mx-auto w-full max-w-[1200px] px-5 sm:px-10 pt-6 flex items-center justify-between gap-4">
+        <Link href="/" aria-label="Rankly home" className="inline-flex hover:opacity-80 transition-opacity shrink-0">
+          <RanklyLogo height={16} priority />
+        </Link>
+        <span className="font-mono text-[9px] uppercase tracking-[0.25em] text-[#9E9EA4] truncate">
+          Rankly / Workspace
+          <span aria-hidden="true" className="mx-2 text-[#D4D4D0]">·</span>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            Secure session
+          </span>
+        </span>
+      </header>
+
+      {/* Workspace composition */}
+      <main className="relative flex-1 mx-auto w-full max-w-[1200px] px-5 sm:px-10 py-10 sm:py-14 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(380px,460px)] lg:gap-20 xl:gap-28 items-center">
+        {/* ─── Left: editorial narrative (desktop) ─── */}
+        <motion.aside
+          initial={reduce ? false : { opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, ease: "easeOut" }}
+          className="hidden lg:block min-w-0 pr-4"
+        >
+          <motion.p
+            key={status}
+            initial={reduce ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.35 }}
+            className="font-mono text-[10px] uppercase tracking-[0.3em] text-[#9E9EA4]"
           >
-            <RanklyLogo height={16} priority />
-          </Link>
+            {status}
+          </motion.p>
+          <SignalRail />
+        </motion.aside>
 
-          <motion.div
-            initial={reduce ? false : { opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: "easeOut" }}
-            className="my-auto py-12 max-w-xl"
-          >
-            {editorial}
-
-            {showPreview && (
-              <div className="mt-12">
-                <AuthIntelligenceGraph />
-              </div>
-            )}
-          </motion.div>
-
-          <p className="text-[11px] text-[#B9B9B4]">
-            A product by{" "}
-            <a
-              href="https://nyxen.in"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline underline-offset-2 hover:text-[#66666E] transition-colors"
+        {/* ─── Right: the auth panel — real presence, not a floating card ─── */}
+        <section
+          aria-label={status.toLowerCase()}
+          className="w-full min-w-0 bg-white border border-[#E7E7E2] shadow-[0_1px_2px_rgba(18,18,20,0.04),0_10px_32px_-18px_rgba(18,18,20,0.10)] p-6 sm:p-8 lg:p-10 relative"
+        >
+          {/* Spectral signature hairline along the panel's top edge */}
+          <span aria-hidden="true" className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-70" />
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={viewKey ?? mode}
+              initial={reduce ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduce ? undefined : { opacity: 0, y: -8 }}
+              transition={{ duration: 0.26, ease: "easeOut" }}
+              className="w-full"
             >
-              Nyxen
-            </a>
-          </p>
-        </aside>
+              {children}
+            </motion.div>
+          </AnimatePresence>
+        </section>
+      </main>
 
-        {/* Hairline divider with spectral signature segment */}
-        <div aria-hidden="true" className="hidden lg:block absolute inset-y-0 left-[calc(54.545%-1px)] w-px bg-[#EFEFEA]">
-          <span className="absolute top-0 h-40 w-[2px] -translate-x-[0.5px] spectrum-line opacity-80" />
-        </div>
-
-        {/* ─── Right: the form, embedded in the page ─── */}
-        <main className="flex min-w-0 flex-col border-[#EFEFEA] lg:border-l px-5 sm:px-10 xl:px-14 py-8 lg:py-10">
-          {/* Mobile brand row */}
-          <div className="lg:hidden">
-            <Link href="/" aria-label="Rankly home" className="inline-flex hover:opacity-80 transition-opacity">
-              <RanklyLogo height={16} priority />
-            </Link>
-          </div>
-
-          {/* Mobile: compact cropped preview (never the full desktop composition) */}
-          {showPreview && (
-            <div className="lg:hidden mt-6 -mx-5 sm:-mx-10 px-5 sm:px-10">
-              <AuthIntelligenceGraph compact />
-            </div>
-          )}
-
-          <motion.div
-            initial={reduce ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, ease: "easeOut", delay: 0.08 }}
-            className="flex-1 flex flex-col justify-center w-full max-w-md mx-auto lg:mx-0 lg:ml-auto xl:pr-4 pt-6 pb-8 lg:py-0"
+      {/* Footer metadata */}
+      <footer className="relative mx-auto w-full max-w-[1200px] px-5 sm:px-10 pb-6 flex items-center justify-between gap-4 font-mono text-[9px] uppercase tracking-[0.25em] text-[#B9B9B4]">
+        <span>01 / Identity</span>
+        <span>
+          A product by{" "}
+          <a
+            href="https://nyxen.in"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 hover:text-[#66666E] transition-colors normal-case tracking-normal"
           >
-            {children}
-          </motion.div>
+            Nyxen
+          </a>
+        </span>
+      </footer>
+    </div>
+  );
+}
 
-          {/* Mobile footer line */}
-          <p className="lg:hidden text-[11px] text-[#B9B9B4] text-center pt-6">
-            A product by{" "}
-            <a
-              href="https://nyxen.in"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline underline-offset-2 hover:text-[#66666E] transition-colors"
-            >
-              Nyxen
-            </a>
-          </p>
-        </main>
-      </div>
+/** Compact mobile signal strip — exported for the panel header on small screens. */
+export function MobileSignalContext({ children }: { children?: React.ReactNode }) {
+  return (
+    <div className="lg:hidden">
+      <SignalStrip />
+      {children}
     </div>
   );
 }
