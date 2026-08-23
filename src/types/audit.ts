@@ -213,25 +213,6 @@ export interface SeoAuditReport {
   };
 }
 
-export interface ExploreAuditRecord {
-  id: string;
-  domain: string;
-  overallScore: number;
-  scoreInterpretation: string;
-  pillars: {
-    seo: number;
-    aeo: number;
-    geo: number;
-  };
-  categories: {
-    technical: number;
-    onpage: number;
-    content: number;
-    social: number;
-  };
-  timestamp: number;
-  timeAgo: string;
-}
 
 export interface RawFetchResult {
   url: string;

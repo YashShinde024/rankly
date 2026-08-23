@@ -65,7 +65,15 @@ export function normalizeWebsiteIdentity(input: string): {
 
   // Clean raw hostname
   const rawHostname = parsed.hostname.toLowerCase().trim().replace(/^\[|\]$/g, "");
-  if (!rawHostname || !rawHostname.includes(".") || rawHostname.startsWith(".") || rawHostname.endsWith(".")) {
+  // IPv6 literals contain no dot — they are valid hosts and must reach the
+  // SSRF classifier instead of being rejected as "invalid domain".
+  const isIpv6Literal = rawHostname.includes(":");
+  if (
+    !rawHostname ||
+    (!rawHostname.includes(".") && !isIpv6Literal) ||
+    rawHostname.startsWith(".") ||
+    rawHostname.endsWith(".")
+  ) {
     return { isValid: false, error: "Please provide a valid domain name." };
   }
 

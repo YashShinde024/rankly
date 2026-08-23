@@ -15,15 +15,33 @@ import "server-only";
  */
 
 import { getAdminDb } from "./admin";
+import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { extractCanonicalHostname } from "@/lib/url";
-import { ExploreAuditRecord, SeoAuditReport } from "@/types/audit";
+import type { SeoAuditReport } from "@/types/audit";
 import { DEMO_AUDIT } from "@/lib/demo-data";
 
 export const DOMAIN_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
-const AUDIT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const MAX_PUBLIC_AUDITS = 500;
 
 export type AuditVisibility = "public" | "private";
+
+/**
+ * Thrown when Firestore itself is unavailable (Admin SDK not configured or the
+ * app failed to initialize). Routes translate this into an explicit 503 — it
+ * must NEVER be collapsed into an empty result (200 + [] / null profile).
+ */
+export class FirestoreUnavailableError extends Error {
+  readonly code = "FIRESTORE_UNAVAILABLE";
+  constructor(message = "Firestore is not available on this deployment") {
+    super(message);
+    this.name = "FirestoreUnavailableError";
+  }
+}
+
+function requireDb(): Firestore {
+  const db = getAdminDb();
+  if (!db) throw new FirestoreUnavailableError();
+  return db;
+}
 
 /** Guest reports expire 7 days after creation (see TTL note in FIREBASE-SETUP.md). */
 export const GUEST_REPORT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -134,12 +152,11 @@ export async function saveAuditToFirestore(
 export async function getAuditFromFirestore(
   idOrDomain: string
 ): Promise<{ report: SeoAuditReport; userId: string | null; visibility: AuditVisibility } | null> {
-  const db = getAdminDb();
-  if (!db) return null;
-
   if (idOrDomain.toLowerCase() === "demo") {
     return { report: DEMO_AUDIT, userId: null, visibility: "public" };
   }
+
+  const db = requireDb();
 
   const auditId = normalizeFirestoreAuditId(idOrDomain);
   let snap = await db.collection("audits").doc(auditId).get();
@@ -185,66 +202,6 @@ export async function getAuditFromFirestore(
   };
 }
 
-/** Recent public audits for the Rankly Index. */
-export async function getPublicRecentAudits(limit = 50): Promise<ExploreAuditRecord[]> {
-  const db = getAdminDb();
-  if (!db) return [];
-
-  try {
-    // Fetch newest-first then filter in-process — avoids a composite index.
-    const snapshot = await db
-      .collection("audits")
-      .orderBy("createdAt", "desc")
-      .limit(MAX_PUBLIC_AUDITS)
-      .get();
-
-    const cutoff = Date.now() - AUDIT_TTL_MS;
-    const records: ExploreAuditRecord[] = [];
-
-    snapshot.forEach((doc) => {
-      const data = doc.data();
-      if (data.visibility !== "public") return;
-      const createdAtMs = data.createdAt?.toMillis?.() ?? 0;
-      if (createdAtMs < cutoff) return;
-      // Skip expired guest reports
-      const expiresMs = data.expiresAt?.toMillis?.() ?? null;
-      if (!data.userId && expiresMs && expiresMs < Date.now()) return;
-      records.push({
-        id: data.auditId ?? doc.id,
-        domain: data.hostname ?? "",
-        overallScore: data.scores?.overall ?? 0,
-        scoreInterpretation:
-          data.reportData?.scoreInterpretation ??
-          (data.scores?.overall >= 80
-            ? "Strong"
-            : data.scores?.overall >= 60
-              ? "Moderate"
-              : "Needs work"),
-        pillars: {
-          seo: data.scores?.seo ?? 0,
-          aeo: data.scores?.aeo ?? 0,
-          geo: data.scores?.geo ?? 0,
-        },
-        categories: {
-          technical: data.reportData?.categories?.technical?.score ?? 0,
-          onpage: data.reportData?.categories?.onpage?.score ?? 0,
-          content: data.reportData?.categories?.content?.score ?? 0,
-          social: data.reportData?.categories?.social?.score ?? 0,
-        },
-        timestamp: createdAtMs,
-        timeAgo: "just now",
-      });
-    });
-
-    return records.slice(0, limit);
-  } catch (err) {
-    // A Firestore failure must surface — callers translate it into a 503.
-    // Never mask an outage as an empty (but "successful") index.
-    console.error("[firebase/audits] getPublicRecentAudits failed:", err);
-    throw err;
-  }
-}
-
 /** All audits owned by a user (for My Audits). */
 export async function getUserAudits(uid: string): Promise<
   Array<{
@@ -255,8 +212,7 @@ export async function getUserAudits(uid: string): Promise<
     createdAtMs: number;
   }>
 > {
-  const db = getAdminDb();
-  if (!db) return [];
+  const db = requireDb();
 
   try {
     // Single-field filter (no composite index required); sorted in-process.
@@ -294,22 +250,157 @@ export async function getUserAudits(uid: string): Promise<
   }
 }
 
-/** Link guest-created audits to a newly authenticated user (cookie-verified). */
+/**
+ * Link guest-created audits to a newly authenticated user (cookie-verified).
+ * Safety rules (Step 3 §9/§10):
+ *   - EXPIRED guest reports are never linked — they stay on the 7-day guest
+ *     retention path and are left for the TTL policy / read-time expiry.
+ *   - Linked reports lose their guest expiry entirely (authenticated
+ *     retention policy): expiresAt and retention markers are removed.
+ *   - guestId is cleared so the report can never be re-linked or re-claimed.
+ */
 export async function linkGuestAudits(guestId: string, uid: string): Promise<number> {
-  const db = getAdminDb();
-  if (!db) return 0;
+  const db = requireDb();
 
   const snapshot = await db.collection("audits").where("guestId", "==", guestId).get();
   if (snapshot.empty) return 0;
 
   let linked = 0;
   const batch = db.batch();
+  const now = new Date();
   snapshot.forEach((doc) => {
-    batch.update(doc.ref, { userId: uid, guestId: null, updatedAt: new Date() });
+    const d = doc.data();
+    const expiresMs = d?.expiresAt?.toMillis?.() ?? null;
+    if (!d?.userId && expiresMs !== null && expiresMs < Date.now()) {
+      return; // expired guest report — never link
+    }
+    batch.update(doc.ref, {
+      userId: uid,
+      guestId: null,
+      updatedAt: now,
+      expiresAt: FieldValue.delete(),
+      retention: FieldValue.delete(),
+    });
     linked++;
   });
-  await batch.commit();
+  if (linked > 0) await batch.commit();
   return linked;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Guest free-audit claim (atomic)                                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Safety window for PENDING claims. A serverless request that crashes or
+ * times out after claiming (before finalize/release) must not block the
+ * guest — or the domain — forever. Audits are capped at maxDuration=30s, so
+ * anything pending longer than this is provably dead and may be recovered.
+ */
+export const CLAIM_SAFETY_WINDOW_MS = 3 * 60 * 1000; // 3 minutes
+
+/**
+ * Atomic one-free-audit claim on guests/{guestId}.
+ *
+ * State model: available → pending → consumed.
+ *
+ * Runs as a Firestore transaction so two simultaneous first requests can
+ * NEVER both succeed:
+ *   - doc exists with auditUsed=true              → { claimed:false, used:true }
+ *   - doc exists with a FRESH in-flight claim     → { claimed:false, used:false }
+ *     (a concurrent audit is running — do not double-run)
+ *   - doc exists with a STALE claim (> safety ms,
+ *     crashed/timed-out serverless invocation)    → claim is RECOVERED and
+ *     re-claimed by this request                  → { claimed:true }
+ *   - otherwise                                   → claim created {claimed:true}
+ *
+ * The claim is PENDING only: the caller MUST call finalizeGuestAudit() after
+ * fetch + analysis + Firestore save + read-back ALL succeed, or
+ * releaseGuestClaim() on any failure so the free attempt is restored.
+ * Failures therefore never consume the guest's single audit (§2).
+ */
+export async function tryClaimGuestAudit(
+  guestId: string
+): Promise<{ claimed: true } | { claimed: false; used: boolean }> {
+  const db = requireDb();
+  const ref = db.collection("guests").doc(guestId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const d = snap.data() as {
+      auditUsed?: boolean;
+      pendingClaim?: boolean;
+      pendingSince?: { toMillis?: () => number };
+    } | undefined;
+
+    if (snap.exists && d?.auditUsed === true) {
+      return { claimed: false, used: true };
+    }
+
+    const now = new Date();
+    if (snap.exists && d?.pendingClaim === true) {
+      const pendingSinceMs = d?.pendingSince?.toMillis?.() ?? 0;
+      const stale = now.getTime() - pendingSinceMs > CLAIM_SAFETY_WINDOW_MS;
+      if (!stale) {
+        // A concurrent audit genuinely in flight — do not double-run.
+        return { claimed: false, used: false };
+      }
+      console.warn(
+        `[guests] Recovering stale pending claim for ${guestId} (age ${Math.round((now.getTime() - pendingSinceMs) / 1000)}s)`
+      );
+      // Fall through: stale claim is overwritten below (safe recovery).
+    }
+
+    tx.set(
+      ref,
+      {
+        pendingClaim: true,
+        auditUsed: false,
+        pendingSince: now,
+        updatedAt: now,
+      },
+      { merge: true }
+    );
+    return { claimed: true };
+  });
+}
+
+/** Finalize a pending guest claim — ONLY after verified persistence. */
+export async function finalizeGuestAudit(guestId: string, auditId: string): Promise<void> {
+  const db = requireDb();
+  await db
+    .collection("guests")
+    .doc(guestId)
+    .set(
+      {
+        auditUsed: true,
+        pendingClaim: false,
+        auditId,
+        userId: null,
+        updatedAt: new Date(),
+      },
+      { merge: true }
+    );
+}
+
+/**
+ * Restore the guest's free attempt after a failed/aborted audit. If no prior
+ * usage exists the document is removed entirely so guests/{id} never lingers
+ * as a phantom "used" record.
+ */
+export async function releaseGuestClaim(guestId: string): Promise<void> {
+  const db = getAdminDb();
+  if (!db) return;
+  try {
+    const ref = db.collection("guests").doc(guestId);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return;
+      if (snap.data()?.auditUsed === true) return; // real usage — keep
+      tx.delete(ref);
+    });
+  } catch (err) {
+    console.error("[firestore] releaseGuestClaim failed:", err);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -402,10 +493,20 @@ export async function tryClaimDomainCooldown(
       if (typeof d?.latestAuditId === "string" && d.latestAuditId) {
         return { claimed: false, existingAuditId: d.latestAuditId };
       }
-      // Another request holds a PENDING claim (audit currently running) —
-      // do not let a second concurrent request slip past the cooldown.
+      // Another request holds a PENDING claim — do not let a second concurrent
+      // request slip past the cooldown. BUT a crashed/timed-out invocation
+      // must not block the hostname forever: claims older than the safety
+      // window are provably dead and are recovered below.
       if ((d as { pendingClaim?: boolean })?.pendingClaim === true) {
-        return { claimed: false, existingAuditId: null };
+        const pendingSinceMs =
+          (d as { pendingSince?: { toMillis?: () => number } })?.pendingSince?.toMillis?.() ?? 0;
+        const stale = Date.now() - pendingSinceMs > CLAIM_SAFETY_WINDOW_MS;
+        if (!stale) {
+          return { claimed: false, existingAuditId: null };
+        }
+        console.warn(
+          `[domains] Recovering stale pending claim for ${canonical} (age ${Math.round((Date.now() - pendingSinceMs) / 1000)}s)`
+        );
       }
     }
 
@@ -422,6 +523,7 @@ export async function tryClaimDomainCooldown(
         lastAuditAt: new Date(),
         nextAllowedAt: new Date(Date.now() + DOMAIN_COOLDOWN_MS),
         pendingClaim: true,
+        pendingSince: new Date(),
       },
       { merge: false }
     );
@@ -465,33 +567,12 @@ export async function releaseDomainClaim(
 /*  Guests                                                             */
 /* ------------------------------------------------------------------ */
 
-export async function isGuestAuditUsed(guestId: string): Promise<boolean> {
-  const db = getAdminDb();
-  if (!db) return false;
-  const snap = await db.collection("guests").doc(guestId).get();
-  return Boolean(snap.exists && snap.data()?.auditUsed);
-}
-
-export async function markGuestAuditUsed(
-  guestId: string,
-  auditId: string,
-  uidIfLinked: string | null
-): Promise<void> {
-  const db = getAdminDb();
-  if (!db) throw new Error("FIREBASE_NOT_CONFIGURED");
-  await db
-    .collection("guests")
-    .doc(guestId)
-    .set(
-      {
-        auditUsed: true,
-        auditId,
-        userId: uidIfLinked,
-        updatedAt: new Date(),
-      },
-      { merge: true }
-    );
-}
+/*
+ * Guest free-audit state lives exclusively in the ATOMIC claim functions
+ * above (tryClaimGuestAudit / finalizeGuestAudit / releaseGuestClaim).
+ * The old check-then-act pair (isGuestAuditUsed + markGuestAuditUsed) was
+ * removed: it allowed two simultaneous first requests to both succeed.
+ */
 
 /* ────────────────────────────────────────────────────────────────
  * Per-IP audit window (globally consistent production rate limit).
@@ -501,6 +582,89 @@ export async function markGuestAuditUsed(
  * ──────────────────────────────────────────────────────────────── */
 
 const IP_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+
+/**
+ * Generic DISTRIBUTED fixed-window rate limiter backed by Firestore
+ * transactions (works across Vercel instances, unlike in-process Maps).
+ *
+ * Returns:
+ *   { allowed, retryAfterSeconds } on a definitive answer, or
+ *   null when the limiter INFRASTRUCTURE itself failed (callers must apply
+ *   their own explicit fail-open/fail-closed policy — never silently disable).
+ *
+ * Keys are opaque identifiers (already hashed/salted by callers where needed);
+ * no raw emails, passwords, or other sensitive data are ever stored.
+ */
+export async function consumeRateLimit(
+  key: string,
+  maxPerWindow: number,
+  windowMs: number
+): Promise<{ allowed: boolean; retryAfterSeconds: number } | null> {
+  const db = getAdminDb();
+  if (!db) return null;
+
+  const ref = db.collection("rateLimits").doc(key);
+
+  try {
+    const result = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const data = snap.data() as { windowStart?: { toMillis?: () => number }; count?: number } | undefined;
+      const now = Date.now();
+      const windowStartMs = snap.exists && data?.windowStart?.toMillis ? data.windowStart.toMillis() : 0;
+
+      if (!snap.exists || now - windowStartMs >= windowMs) {
+        tx.set(ref, { windowStart: new Date(now), count: 1 }, { merge: true });
+        return { allowed: true, retryAfterSeconds: 0 };
+      }
+
+      const nextCount = (data?.count ?? 0) + 1;
+      if (nextCount > maxPerWindow) {
+        return {
+          allowed: false,
+          retryAfterSeconds: Math.max(10, Math.ceil((windowStartMs + windowMs - now) / 1000)),
+        };
+      }
+      tx.set(ref, { count: nextCount }, { merge: true });
+      return { allowed: true, retryAfterSeconds: 0 };
+    });
+    return result;
+  } catch (err) {
+    // Infrastructure failure — caller decides policy. Loudly logged.
+    console.error("[firestore] consumeRateLimit infrastructure failure:", err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+/** Stable, salted, non-reversible identifier for rate-limit keys. */
+export function rateLimitKey(...parts: Array<string | number>): string {
+  return createHash("sha256").update(`rankly-rl:${parts.join("|")}`).digest("hex").slice(0, 40);
+}
+
+/**
+ * Refund a previously consumed fixed-window slot (best-effort). Used when an
+ * audit fails AFTER its quota was consumed at claim time, so failures never
+ * permanently burn a legitimate user's window. Never increments; silently
+ * ignores missing/expired windows.
+ */
+export async function refundRateLimit(key: string): Promise<void> {
+  const db = getAdminDb();
+  if (!db) return;
+  try {
+    const ref = db.collection("rateLimits").doc(key);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return;
+      const count = (snap.data()?.count as number | undefined) ?? 0;
+      if (count <= 1) {
+        tx.delete(ref);
+        return;
+      }
+      tx.set(ref, { count: count - 1 }, { merge: true });
+    });
+  } catch (err) {
+    console.error("[firestore] refundRateLimit failed:", err);
+  }
+}
 
 export async function checkIpFirestoreLimit(
   ip: string,
@@ -562,6 +726,14 @@ export async function ensureUserProfile(
     onboarding?: { websiteType?: string; goals?: string };
     onboardingStep?: number;
     onboardingCompleted?: boolean;
+    /** Optional short bio — already sanitized/length-capped by the route. */
+    bio?: string;
+    /**
+     * Optional profile links — ALREADY validated server-side (https + known
+     * hosts). When provided, replaces the whole links map; an empty object
+     * clears it.
+     */
+    links?: Record<string, string> | null;
   }
 ): Promise<void> {
   const db = getAdminDb();
@@ -576,6 +748,18 @@ export async function ensureUserProfile(
   const buildPatch = (): Record<string, unknown> => {
     const patch: Record<string, unknown> = {};
     if (nickname) patch.nickname = nickname;
+    if (typeof opts?.bio === "string") {
+      if (opts.bio.length > 0) patch.bio = opts.bio;
+      else patch.bio = FieldValue.delete();
+    }
+    if (opts?.links !== undefined) {
+      const entries = Object.entries(opts.links ?? {}).filter(([, v]) => typeof v === "string" && v.length > 0);
+      if (entries.length > 0) {
+        patch.links = Object.fromEntries(entries);
+      } else {
+        patch.links = FieldValue.delete();
+      }
+    }
     if (opts?.onboarding) {
       // Merge draft fields individually so partial updates never erase siblings.
       if (opts.onboarding.websiteType) patch["onboarding.websiteType"] = opts.onboarding.websiteType;
@@ -632,14 +816,26 @@ export async function ensureUserProfile(
 }
 
 /**
+ * Server-side read-back after a profile write. A sync response of 200 is only
+ * truthful if the document was actually persisted AND can be read back.
+ */
+export async function verifyUserProfileWrite(uid: string): Promise<void> {
+  const db = requireDb();
+  const snap = await db.collection("users").doc(uid).get();
+  if (!snap.exists || snap.data()?.uid !== uid) {
+    throw new Error(`USER_PROFILE_READ_BACK_FAILED: users/${uid} missing or invalid after write`);
+  }
+}
+
+/**
  * Canonical completion write: onboardingCompleted=true + onboardingStep=5.
  * Called ONLY after the audit pipeline has fully succeeded (save + verified
  * read-back). The 5-step model is: 1 Identity, 2 Website type, 3 Website,
- * 4 Focus, 5 Review.
+ * 4 Focus, 5 Review. The write is verified by an immediate read-back so the
+ * endpoint can never claim success over a lost write.
  */
 export async function markOnboardingComplete(uid: string): Promise<void> {
-  const db = getAdminDb();
-  if (!db) throw new Error("FIREBASE_NOT_CONFIGURED");
+  const db = requireDb();
   const now = new Date();
   await db.collection("users").doc(uid).set(
     {
@@ -649,18 +845,27 @@ export async function markOnboardingComplete(uid: string): Promise<void> {
     },
     { merge: true }
   );
+  // Read-back: confirm the completion flag actually persisted.
+  const snap = await db.collection("users").doc(uid).get();
+  if (!snap.exists || snap.data()?.onboardingCompleted !== true) {
+    throw new Error(`ONBOARDING_READ_BACK_FAILED: users/${uid} did not persist onboardingCompleted`);
+  }
 }
 
 /** Readable profile subset for the signed-in user's own UI. */
 export async function getUserProfileSubset(uid: string): Promise<{
   nickname: string | null;
   displayName: string | null;
+  photoURL: string | null;
+  bio: string | null;
+  links: Record<string, string> | null;
   onboardingCompleted: boolean;
   onboardingStep: number;
   onboarding: { websiteType: string | null; goals: string | null };
 } | null> {
-  const db = getAdminDb();
-  if (!db) return null;
+  // Throws (never returns a fake "no profile") when Firestore is unavailable;
+  // null strictly means the users/{uid} document genuinely does not exist.
+  const db = requireDb();
   const snap = await db.collection("users").doc(uid).get();
   if (!snap.exists) return null;
   const d = snap.data() ?? {};
@@ -668,8 +873,46 @@ export async function getUserProfileSubset(uid: string): Promise<{
   return {
     nickname: d.nickname ?? null,
     displayName: d.displayName ?? null,
+    photoURL: typeof d.photoURL === "string" ? d.photoURL : null,
+    bio: typeof d.bio === "string" ? d.bio : null,
+    links:
+      d.links && typeof d.links === "object" && !Array.isArray(d.links)
+        ? Object.fromEntries(
+            Object.entries(d.links as Record<string, unknown>).filter(
+              (entry): entry is [string, string] => typeof entry[1] === "string"
+            )
+          )
+        : null,
     onboardingCompleted: Boolean(d.onboardingCompleted),
     onboardingStep: typeof d.onboardingStep === "number" ? d.onboardingStep : 1,
     onboarding: { websiteType: ob.websiteType ?? null, goals: ob.goals ?? null },
   };
+}
+
+/**
+ * Server-managed profile photo state (Phase 3 Step 2 §3/§4).
+ * The photo URL is written ONLY by /api/me/photo after the upload has been
+ * validated and stored under the authenticated user's own prefix — clients
+ * can never point photoURL at arbitrary destinations.
+ */
+export async function setUserPhoto(
+  uid: string,
+  photo: { url: string; path: string } | null
+): Promise<void> {
+  const db = requireDb();
+  await db.collection("users").doc(uid).set(
+    {
+      ...(photo ? { photoURL: photo.url, photoPath: photo.path } : { photoURL: FieldValue.delete(), photoPath: FieldValue.delete() }),
+      updatedAt: new Date(),
+    },
+    { merge: true }
+  );
+}
+
+/** Returns the stored blob path for the user's current photo, if any. */
+export async function getUserPhotoPath(uid: string): Promise<string | null> {
+  const db = requireDb();
+  const snap = await db.collection("users").doc(uid).get();
+  const path = snap.data()?.photoPath;
+  return typeof path === "string" ? path : null;
 }

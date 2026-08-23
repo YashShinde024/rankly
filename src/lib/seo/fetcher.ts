@@ -4,6 +4,7 @@ import {
   isIpSafe,
   validateAndNormalizeUrl,
 } from "@/lib/security/ssrf";
+import { fetchWithPinnedDns } from "@/lib/security/safe-dispatch";
 
 const MAX_RESPONSE_SIZE_BYTES = 2.5 * 1024 * 1024; // 2.5 MB HTML cap
 const FETCH_TIMEOUT_MS = 10_000; // connection + response headers
@@ -143,11 +144,15 @@ function isTransient(code: NetworkFailureCode, rawCode: string): boolean {
 export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
   const norm = validateAndNormalizeUrl(targetUrl);
   if (!norm.isValid || !norm.normalizedUrl) {
+    // Private/loopback/metadata targets are a SECURITY rejection — classified
+    // distinctly from ordinary invalid input.
     throw new FetchError(
       norm.error || "Invalid URL",
-      400,
-      "Please provide a valid, publicly reachable website address.",
-      "NETWORK_FAILURE"
+      norm.ssrfBlocked ? 422 : 400,
+      norm.ssrfBlocked
+        ? "Access to private, loopback, or cloud internal destinations is blocked."
+        : "Please provide a valid, publicly reachable website address.",
+      norm.ssrfBlocked ? "SSRF_BLOCKED" : "NETWORK_FAILURE"
     );
   }
 
@@ -170,6 +175,9 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
 
     // Resolve DNS up front and validate EVERY A/AAAA record before connecting.
     // Closes hostname→private-IP (DNS rebinding / internal-name) SSRF paths.
+    // The validated records then PIN the actual connection (below) so fresh
+    // DNS between this check and connect() cannot redirect us to a private
+    // address.
     try {
       await assertResolvableAndSafe(parsed.hostname);
     } catch {
@@ -184,8 +192,13 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
+    // DNS-pinned dispatcher: connections may only use addresses resolved and
+    // validated for THIS hop. Destroyed when the hop completes (finally).
+    let dispatcher: import("undici").Dispatcher | null = null;
+    let response: Response;
+
     try {
-      const response = await fetch(currentUrl, {
+      ({ response, dispatcher } = await fetchWithPinnedDns(currentUrl, {
         method: "GET",
         headers: {
           "User-Agent": USER_AGENT,
@@ -195,12 +208,19 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
         redirect: "manual",
         signal: controller.signal,
         cache: "no-store",
-      });
+      }));
 
       clearTimeout(timeoutId);
 
       // Manual redirects: validate + SSRF-check every hop, block downgrades.
       if ([301, 302, 303, 307, 308].includes(response.status)) {
+        // Release the redirect response's unconsumed body so the underlying
+        // socket returns to the pool instead of leaking on every hop.
+        try {
+          await response.body?.cancel();
+        } catch {
+          /* ignore */
+        }
         const location = response.headers.get("location");
         if (!location) {
           throw new FetchError(
@@ -212,6 +232,19 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
         }
 
         const nextUrl = new URL(location, currentUrl).toString();
+
+        // Redirect-target host gate FIRST: a redirect toward a private /
+        // loopback / metadata address is an SSRF rejection, classified as
+        // such rather than as a generic redirect error.
+        if (!isIpSafe(new URL(nextUrl).hostname)) {
+          throw new FetchError(
+            "Redirect toward private address blocked (SSRF)",
+            422,
+            "The website redirected toward a private or restricted network address, which Rankly blocks.",
+            "SSRF_BLOCKED"
+          );
+        }
+
         const nextNorm = validateAndNormalizeUrl(nextUrl);
         if (!nextNorm.isValid || !nextNorm.normalizedUrl) {
           throw new FetchError(
@@ -241,15 +274,30 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
         continue;
       }
 
+      // Target HTTP errors are NOT networking failures. A 403/404/500 (with or
+      // without an HTML error page) is the site's own response — classify as
+      // HTTP_ERROR carrying the target's status instead of analyzing a garbage
+      // error page or blaming the network.
+      if (!response.ok) {
+        try {
+          await response.body?.cancel();
+        } catch {
+          /* ignore */
+        }
+        throw new FetchError(
+          `Server responded with HTTP ${response.status}`,
+          422,
+          `The website responded with HTTP status ${response.status} (${response.statusText || "Error"}). Rankly can only audit pages that load successfully.`,
+          "HTTP_ERROR"
+        );
+      }
+
       const contentType = response.headers.get("content-type") || "";
       if (!contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
-        if (!response.ok) {
-          throw new FetchError(
-            `Server responded with HTTP ${response.status}`,
-            422,
-            `The target server responded with HTTP status ${response.status} (${response.statusText || "Error"}).`,
-            "HTTP_ERROR"
-          );
+        try {
+          await response.body?.cancel();
+        } catch {
+          /* ignore */
         }
         throw new FetchError(
           `Unsupported Content-Type: ${contentType}`,
@@ -350,6 +398,16 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
       clearTimeout(timeoutId);
       if (err instanceof FetchError) throw err;
 
+      // SSRF rejection raised while pinning DNS for this hop.
+      if (err instanceof Error && err.message.startsWith("SSRF_BLOCKED")) {
+        throw new FetchError(
+          "Blocked resolved address (SSRF)",
+          422,
+          "This hostname resolves to a private or restricted network address, which Rankly blocks.",
+          "SSRF_BLOCKED"
+        );
+      }
+
       const { code, cause } = classifyNetworkError(err);
 
       // One retry for transient network-level failures only.
@@ -380,6 +438,10 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
         userCopyFor(code),
         code
       );
+    } finally {
+      // Release the pinned dispatcher's sockets on every exit path
+      // (return, redirect-continue, retry-continue, throw).
+      void dispatcher?.destroy();
     }
   }
 
@@ -399,23 +461,33 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
 export async function diagnoseConnectivity(hostname: string): Promise<NetworkFailureCode> {
   const controller = new AbortController();
   const t = setTimeout(() => controller.abort(), 5000);
+  let dispatcher: import("undici").Dispatcher | null = null;
   try {
-    // Minimal probe: HEAD to the origin over HTTPS. Node resolves DNS during
-    // this call; the resulting error carries the same classified cause codes.
-    await fetch(`https://${hostname}/`, {
+    // Minimal probe: HEAD to the origin over HTTPS with the same DNS-pinning
+    // protection as the main crawler.
+    const result = await fetchWithPinnedDns(`https://${hostname}/`, {
       method: "HEAD",
       signal: controller.signal,
       redirect: "manual",
       cache: "no-store",
       headers: { "User-Agent": USER_AGENT },
     });
+    dispatcher = result.dispatcher;
+    try {
+      await result.response.body?.cancel();
+    } catch {
+      /* ignore */
+    }
     return "NETWORK_FAILURE"; // reachable here but failed in the main flow — likely content/stage-specific
   } catch (err: unknown) {
-    clearTimeout(t);
+    if (err instanceof Error && err.message.startsWith("SSRF_BLOCKED")) {
+      return "SSRF_BLOCKED";
+    }
     const { code } = classifyNetworkError(err);
     return code === "NETWORK_FAILURE" ? "NETWORK_FAILURE" : code;
   } finally {
     clearTimeout(t);
+    void dispatcher?.destroy();
   }
 }
 
@@ -456,14 +528,28 @@ export async function fetchAuxiliaryFile(
         AUX_TIMEOUT_MS + AUX_BODY_EXTRA_MS
       );
 
+      // DNS-pinned dispatcher — identical rebinding protection as the main
+      // crawler, applied to every robots.txt/sitemap.xml hop.
+      let res: Response;
+      let dispatcher: import("undici").Dispatcher;
       try {
-        const res = await fetch(currentUrl, {
+        ({ response: res, dispatcher } = await fetchWithPinnedDns(currentUrl, {
           method: "GET",
           headers: { "User-Agent": USER_AGENT },
           signal: controller.signal,
           cache: "no-store",
           redirect: "manual",
-        });
+        }));
+      } catch (err) {
+        clearTimeout(deadline);
+        const { code, cause } = classifyNetworkError(err);
+        console.warn(
+          `[fetchAuxiliaryFile] ${path} probe failed · url=${currentUrl} · code=${code} · rawCode=${cause.code}`
+        );
+        return { url: currentUrl, status: 500, content: "", exists: false };
+      }
+
+      try {
 
         if ([301, 302, 303, 307, 308].includes(res.status)) {
           const location = res.headers.get("location");
@@ -493,10 +579,16 @@ export async function fetchAuxiliaryFile(
           content: text.slice(0, AUX_MAX_BYTES),
           exists: true,
         };
-      } catch {
+      } catch (err) {
+        // Non-fatal by design, but the production log should still say WHY.
+        const { code, cause } = classifyNetworkError(err);
+        console.warn(
+          `[fetchAuxiliaryFile] ${path} probe failed · url=${currentUrl} · code=${code} · rawCode=${cause.code}`
+        );
         return { url: currentUrl, status: 500, content: "", exists: false };
       } finally {
         clearTimeout(deadline);
+        void dispatcher.destroy();
       }
     }
     // Redirect loop exhausted.

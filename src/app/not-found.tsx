@@ -19,7 +19,7 @@ export default function NotFound() {
         </h1>
         <p className="text-sm text-[#66666E] leading-relaxed">
           The link may be outdated, or the report may have expired. Head back to analyze a website
-          or browse recent public audits.
+          or browse the free SEO, AEO &amp; GEO resources.
         </p>
         <div className="flex items-center justify-center gap-3 pt-2">
           <Link
@@ -29,10 +29,10 @@ export default function NotFound() {
             Analyze a website
           </Link>
           <Link
-            href="/explore"
+            href="/resources"
             className="inline-flex items-center border border-[#D4D4D0] bg-white px-5 py-2.5 text-xs font-medium text-[#121214] hover:border-[#B9B9B4] transition-colors"
           >
-            Rankly Index
+            Resources
           </Link>
         </div>
       </div>

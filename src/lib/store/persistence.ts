@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { ExploreAuditRecord, SeoAuditReport } from "@/types/audit";
+import type { SeoAuditReport } from "@/types/audit";
 import { DEMO_AUDIT } from "@/lib/demo-data";
 import { extractCanonicalHostname } from "@/lib/url";
 
@@ -19,7 +19,6 @@ export class PersistenceError extends Error {
 
 // --- Retention configuration ---
 const AUDIT_TTL_MS = 30 * 24 * 60 * 60 * 1000; // AUDIT_TTL_DAYS = 30
-const MAX_PUBLIC_AUDITS = 500;
 
 export function normalizeAuditId(id: string): string {
   if (!id) return "";
@@ -46,8 +45,6 @@ export function normalizeAuditId(id: string): string {
 export class AuditPersistenceEngine {
   private memoryCache = new Map<string, SeoAuditReport>();
   private memoryCooldowns = new Map<string, DomainCooldownRecord>();
-  private memoryRecent: ExploreAuditRecord[] = [];
-  private readonly maxRecent = MAX_PUBLIC_AUDITS;
   /** Dedupes identical Blob writes within this warm instance. */
   private lastWriteFingerprint = new Map<string, string>();
   private storageDir: string;
@@ -281,20 +278,8 @@ export class AuditPersistenceEngine {
     return !this.isServerless && fileWritten;
   }
 
-  // --- RETENTION ---
-  private enforceRetention(recent: ExploreAuditRecord[]): { kept: ExploreAuditRecord[]; removedIds: string[] } {
-    const cutoff = Date.now() - AUDIT_TTL_MS;
-    const fresh = recent.filter((r) => r.timestamp >= cutoff);
-    const capped = fresh.slice(0, MAX_PUBLIC_AUDITS); // newest-first list
-    const removedIds = recent
-      .filter((r) => !capped.some((k) => k.id === r.id))
-      .map((r) => normalizeAuditId(r.id));
-    return { kept: capped, removedIds };
-  }
-
   // --- AUDIT OPERATIONS ---
   public async saveAudit(report: SeoAuditReport): Promise<void> {
-    const now = Date.now();
     const normalizedId = normalizeAuditId(report.id);
     const canonicalDomain = extractCanonicalHostname(report.domain);
 
@@ -304,58 +289,34 @@ export class AuditPersistenceEngine {
     this.memoryCache.set(canonicalDomain, report);
     this.memoryCache.set(report.domain.toLowerCase(), report);
 
-    // 2. Add to Recent / Explore list with retention applied
-    const exploreRecord: ExploreAuditRecord = {
-      id: report.id,
-      domain: canonicalDomain,
-      overallScore: report.overallScore,
-      scoreInterpretation: report.scoreInterpretation,
-      pillars: {
-        seo: report.pillars.seo.score,
-        aeo: report.pillars.aeo.score,
-        geo: report.pillars.geo.score,
-      },
-      categories: {
-        technical: report.categories.technical.score,
-        onpage: report.categories.onpage.score,
-        content: report.categories.content.score,
-        social: report.categories.social.score,
-      },
-      timestamp: now,
-      timeAgo: "just now",
-    };
-    this.addToMemoryRecent(exploreRecord);
-
-    // 3. Optional KV replication (extra resilience when configured)
+    // 2. Optional KV replication (extra resilience when configured).
+    // NOTE: the legacy "recent audits" index was removed with Explore —
+    // there is intentionally no public listing of reports anymore.
     const kv = this.getKvConfig();
     if (kv) {
       try {
         const payload = JSON.stringify(report);
         await this.kvCommand("set", `audit:${normalizedId}`, payload, "ex", 2592000);
         await this.kvCommand("set", `audit:domain:${canonicalDomain}`, normalizedId, "ex", 2592000);
-        const recentList = await this.getRecentAudits();
-        await this.kvCommand("set", "rankly:recent_audits", JSON.stringify(recentList));
       } catch (err) {
         console.warn("[AuditPersistenceEngine] KV replication warning:", err);
       }
     }
 
-    // 4. Durable persistence — failures must propagate so the API can reject the audit
+    // 3. Durable persistence — failures must propagate so the API can reject the audit
     const auditPayload = JSON.stringify(report);
     const auditWritten = await this.writeJsonFileRaw(`audit_${normalizedId}.json`, auditPayload);
     const domainWritten = canonicalDomain
       ? await this.writeJsonFile(`domain_${canonicalDomain}.json`, { auditId: normalizedId })
       : true;
-    const allRecent = await this.getRecentAudits();
-    const recentWritten = await this.writeJsonFile("recent_audits.json", allRecent);
 
-    if (!auditWritten || !recentWritten || !domainWritten) {
+    if (!auditWritten || !domainWritten) {
       throw new PersistenceError(
         `Failed to persist audit ${normalizedId} to durable storage (Blob configured=${this.hasBlobStorage}).`
       );
     }
 
-    // 5. Housekeeping: delete expired blobs (best-effort, non-blocking semantics)
+    // 4. Housekeeping: delete expired blobs (best-effort, non-blocking semantics)
     void this.runBlobRetentionSweep();
   }
 
@@ -434,64 +395,6 @@ export class AuditPersistenceEngine {
     return null;
   }
 
-  // --- RECENT / EXPLORE AUDITS ---
-  public async getRecentAudits(): Promise<ExploreAuditRecord[]> {
-    const now = Date.now();
-
-    // 1. Try optional KV replica
-    const kv = this.getKvConfig();
-    if (kv) {
-      try {
-        const recentRaw = await this.kvCommand<string>("get", "rankly:recent_audits");
-        if (recentRaw) {
-          const parsed: ExploreAuditRecord[] = typeof recentRaw === "string" ? JSON.parse(recentRaw) : recentRaw;
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            this.memoryRecent = parsed;
-          }
-        }
-      } catch {
-        // Fall back to memory/durable storage
-      }
-    }
-
-    // 2. Read from durable storage if memory is empty
-    if (this.memoryRecent.length === 0) {
-      const persisted = await this.readJsonFile<ExploreAuditRecord[]>("recent_audits.json");
-      if (persisted && Array.isArray(persisted)) {
-        this.memoryRecent = persisted;
-      }
-    }
-
-    // 3. Apply retention & format relative timestamps
-    const { kept } = this.enforceRetention(this.memoryRecent);
-    this.memoryRecent = kept;
-
-    return this.memoryRecent.map((item) => {
-      const diffMinutes = Math.floor((now - item.timestamp) / 60000);
-      let timeAgo = "just now";
-      if (diffMinutes >= 60 * 24) {
-        const days = Math.floor(diffMinutes / (60 * 24));
-        timeAgo = `${days} day${days > 1 ? "s" : ""} ago`;
-      } else if (diffMinutes >= 60) {
-        const hours = Math.floor(diffMinutes / 60);
-        timeAgo = `${hours} hr${hours > 1 ? "s" : ""} ago`;
-      } else if (diffMinutes > 0) {
-        timeAgo = `${diffMinutes} min${diffMinutes > 1 ? "s" : ""} ago`;
-      }
-      return { ...item, timeAgo };
-    });
-  }
-
-  private addToMemoryRecent(record: ExploreAuditRecord): void {
-    this.memoryRecent = this.memoryRecent.filter(
-      (item) => item.domain !== record.domain && item.id !== record.id
-    );
-    this.memoryRecent.unshift(record);
-    if (this.memoryRecent.length > this.maxRecent) {
-      this.memoryRecent = this.memoryRecent.slice(0, this.maxRecent);
-    }
-  }
-
   // --- 7-DAY DOMAIN COOLDOWN OPERATIONS ---
   public async saveDomainCooldown(domain: string, auditId: string, timestamp = Date.now()): Promise<void> {
     const canonical = extractCanonicalHostname(domain);
@@ -554,7 +457,6 @@ export class AuditPersistenceEngine {
   public async clear(): Promise<void> {
     this.memoryCache.clear();
     this.memoryCooldowns.clear();
-    this.memoryRecent = [];
     this.lastWriteFingerprint.clear();
     this.preloadDemo();
 

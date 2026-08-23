@@ -42,6 +42,11 @@ function missingAdminVars(): string[] {
   return missing;
 }
 
+/** Names of the admin env vars that are NOT configured (never their values). */
+export function getMissingAdminVarNames(): string[] {
+  return missingAdminVars();
+}
+
 export function isAdminConfigured(): boolean {
   return missingAdminVars().length === 0;
 }

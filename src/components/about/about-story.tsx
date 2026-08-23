@@ -743,10 +743,10 @@ export function AboutStory() {
               <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </Link>
             <Link
-              href="/explore"
+              href="/resources"
               className="inline-flex items-center gap-1.5 border border-[#D4D4D0] bg-white px-6 py-3 min-h-[46px] text-xs font-medium text-[#121214] hover:border-[#B9B9B4] transition-colors"
             >
-              Explore Rankly
+              Browse resources
             </Link>
           </div>
         </Reveal>

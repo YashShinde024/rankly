@@ -15,7 +15,41 @@ import {
 } from "firebase/auth";
 import { getFirebaseAuth, googleProvider } from "@/lib/firebase/client";
 import { authenticatedFetch } from "@/lib/firebase/api";
-import { mapAuthError } from "@/lib/firebase/errors";
+import {
+  mapAuthError,
+  mapResetAuthError,
+  PASSWORD_RESET_NEUTRAL_MESSAGE,
+} from "@/lib/firebase/errors";
+
+/**
+ * Pre-auth throttle gate (distributed, server-authoritative). Returns the
+ * server's decision; on 429/503 the caller must abort with generic messaging
+ * BEFORE touching Firebase, so brute-force traffic never reaches Firebase.
+ */
+async function authGate(
+  action: "login" | "signup" | "reset" | "verifyResend",
+  email: string
+): Promise<{ allowed: boolean; message?: string }> {
+  try {
+    const res = await fetch("/api/auth/gate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, email }),
+    });
+    const data = (await res.json().catch(() => null)) as { success?: boolean; message?: string } | null;
+    if (res.ok && data?.success) return { allowed: true };
+    return {
+      allowed: false,
+      message:
+        data?.message ??
+        "Too many attempts. Please wait a few minutes and try again.",
+    };
+  } catch {
+    // Gate unreachable → do not hard-block the product flow; Firebase's own
+    // rate limiting still applies server-side at Google's edge.
+    return { allowed: true };
+  }
+}
 
 export interface RanklyUser {
   uid: string;
@@ -27,6 +61,9 @@ export interface RanklyUser {
 
 export interface RanklyProfile {
   nickname: string | null;
+  photoURL: string | null;
+  bio: string | null;
+  links: Record<string, string> | null;
   onboardingCompleted: boolean;
   onboardingStep: number;
   onboarding: { websiteType: string | null; goals: string | null };
@@ -83,7 +120,10 @@ async function postWithRetry(path: string, token: string, attempts = 3): Promise
     try {
       const res = await fetch(path, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        // Empty JSON object — endpoints derive identity from the Bearer token
+        // alone; the server requires application/json on all POSTs.
+        body: JSON.stringify({}),
       });
       // 401 → token rejected server-side; retrying won't help this round.
       if (res.ok) return true;
@@ -154,7 +194,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await authenticatedFetch("/api/me/profile");
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success && data.profile) {
-        setProfile(data.profile as RanklyProfile);
+        // Normalize the server subset onto RanklyProfile (photoURL/bio/links
+        // power the optional profile layer; absent → null, never undefined).
+        const p = data.profile as Partial<RanklyProfile> & {
+          onboarding?: { websiteType: string | null; goals: string | null };
+        };
+        setProfile({
+          nickname: p.nickname ?? null,
+          photoURL: p.photoURL ?? null,
+          bio: p.bio ?? null,
+          links: p.links ?? null,
+          onboardingCompleted: Boolean(p.onboardingCompleted),
+          onboardingStep: typeof p.onboardingStep === "number" ? p.onboardingStep : 1,
+          onboarding: {
+            websiteType: p.onboarding?.websiteType ?? null,
+            goals: p.onboarding?.goals ?? null,
+          },
+        });
         setProfileError(false);
       } else {
         setProfile(null);
@@ -187,18 +243,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
       return;
     }
-    // Track whether this is a fresh page load (sync profile) vs later changes.
-    let first = true;
     const unsub = onAuthStateChanged(auth, (fbUser) => {
       setUser(fbUser ? toRanklyUser(fbUser) : null);
       setLoading(false);
       if (fbUser) {
-        void refreshProfile();
-        if (first) void syncProfile(fbUser);
+        // Strict ordering: resolve auth → sync profile → THEN fetch it.
+        // Refreshing concurrently would race /api/me/profile against the
+        // users/{uid} write and strand onboarding on a stale/empty profile.
+        // A uid already marked synced skips straight to the fetch.
+        const pending = syncedUids.has(fbUser.uid) ? Promise.resolve() : syncProfile(fbUser);
+        void pending.then(() => refreshProfile());
       } else {
         setProfile(null);
       }
-      first = false;
     });
     return unsub;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -228,6 +285,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (email: string, password: string) => {
       const auth = getFirebaseAuth();
       if (!auth) throw new Error("Authentication isn't configured yet.");
+      const gate = await authGate("login", email);
+      if (!gate.allowed) throw new Error(gate.message ?? "Too many attempts. Please try again later.");
       try {
         const cred = await signInWithEmailAndPassword(auth, email, password);
         return await afterAuth(cred.user);
@@ -242,6 +301,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (name: string, email: string, password: string) => {
       const auth = getFirebaseAuth();
       if (!auth) throw new Error("Authentication isn't configured yet.");
+      const gate = await authGate("signup", email);
+      if (!gate.allowed) throw new Error(gate.message ?? "Too many attempts. Please try again later.");
       try {
         const cred = await createUserWithEmailAndPassword(auth, email, password);
         if (name.trim()) {
@@ -258,10 +319,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const resetPassword = useCallback(async (email: string) => {
     const auth = getFirebaseAuth();
     if (!auth) throw new Error("Authentication isn't configured yet.");
+    const gate = await authGate("reset", email);
+    if (!gate.allowed) {
+      // Same neutral wording as success — reset attempts must never confirm
+      // whether an account exists, even when throttled.
+      throw new Error(PASSWORD_RESET_NEUTRAL_MESSAGE);
+    }
     try {
       await sendPasswordResetEmail(auth, email);
     } catch (err) {
-      throw new Error(mapAuthError(err));
+      throw new Error(mapResetAuthError(err));
     }
   }, []);
 
@@ -269,6 +336,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const auth = getFirebaseAuth();
     const current = auth?.currentUser;
     if (!current) throw new Error("Your session expired. Please sign in again.");
+    const gate = await authGate("verifyResend", current.email ?? "");
+    if (!gate.allowed) throw new Error(gate.message ?? "Too many attempts. Please try again later.");
     try {
       await sendEmailVerification(current);
     } catch (err) {
@@ -291,8 +360,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOutUser = useCallback(async () => {
     const auth = getFirebaseAuth();
-    if (!auth) return;
-    await firebaseSignOut(auth);
+    const uid = auth?.currentUser?.uid;
+    if (auth) await firebaseSignOut(auth);
+    // Reset per-session transient state so a subsequent login re-syncs
+    // (refreshing lastLoginAt) instead of being skipped by the synced marker.
+    if (uid) {
+      syncedUids.delete(uid);
+      inFlightSyncs.delete(uid);
+    }
     setUser(null);
     setProfile(null);
   }, []);

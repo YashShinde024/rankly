@@ -94,11 +94,28 @@ const jsonLd = [
   },
   {
     "@context": "https://schema.org",
+    "@type": "Organization",
+    name: "Rankly",
+    url: SITE_URL,
+    description:
+      "Rankly is a website intelligence platform by Nyxen that audits websites for SEO, AEO and GEO visibility.",
+    parentOrganization: { "@type": "Organization", name: "Nyxen", url: "https://nyxen.in" },
+    founder: { "@type": "Person", name: "Yash Shinde", url: "https://yashshinde.is-a.dev" },
+    sameAs: [
+      "https://x.com/buildnyxen",
+      "https://www.instagram.com/buildnyxen",
+      "https://www.youtube.com/@buildnyxen",
+      "https://nyxen.in",
+    ],
+  },
+  {
+    "@context": "https://schema.org",
     "@type": "WebSite",
     name: "Rankly",
     url: SITE_URL,
     description:
       "Audit your website's visibility across search engines, answer engines, and generative AI systems.",
+    publisher: { "@type": "Organization", name: "Nyxen", url: "https://nyxen.in" },
   },
 ];
 

@@ -58,7 +58,10 @@ export function HeroSection() {
       setActiveStep("validating");
       setCompletedSteps(new Set());
 
-      // Authentic pacing reflecting multi-stage processing
+      // INTERNAL NOTE: these timed steps are an ESTIMATED progress animation
+      // only — the single POST /api/audit response is the sole source of truth.
+      // No step claims "Saved" before the server responds with success (which
+      // it only does after the Firestore write AND read-back both succeed).
       const t1 = setTimeout(() => {
         setCompletedSteps((prev) => new Set(prev).add("validating"));
         setActiveStep("connecting");

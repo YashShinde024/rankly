@@ -11,7 +11,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 
 const NAV_LINKS = [
   { href: "/how-it-works", label: "How it works", match: (p: string) => p === "/how-it-works" },
-  { href: "/explore", label: "Rankly Index", match: (p: string) => p.startsWith("/explore") },
+  { href: "/resources", label: "Resources", match: (p: string) => p.startsWith("/resources") },
   { href: "/about", label: "About", match: (p: string) => p === "/about" },
   { href: "/contact", label: "Contact", match: (p: string) => p === "/contact" },
 ];
@@ -58,6 +58,29 @@ export function Navbar() {
       document.removeEventListener("keydown", onKey);
     };
   }, [menuOpen]);
+
+  // Close mobile drawer on Escape / outside click — never trap the user.
+  // (Navigation-based close is handled by the pathname effect above.)
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onClick = (e: MouseEvent) => {
+      if (
+        drawerRef.current &&
+        !drawerRef.current.contains(e.target as Node) &&
+        !(e.target instanceof Element && e.target.closest('[aria-controls="mobile-drawer"]'))
+      ) {
+        setMobileOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMobileOpen(false);
+    document.addEventListener("mousedown", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [mobileOpen]);
 
   const initials = (user?.displayName || user?.email || "?")
     .trim()
@@ -258,9 +281,10 @@ export function Navbar() {
           )}
           <button
             onClick={() => setMobileOpen(!mobileOpen)}
-            className="p-2 text-[#121214] hover:text-black transition-colors"
+            className="p-2 text-[#121214] hover:text-black transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
             aria-label="Toggle Navigation Menu"
             aria-expanded={mobileOpen}
+            aria-controls="mobile-drawer"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -271,6 +295,8 @@ export function Navbar() {
       <AnimatePresence>
         {mobileOpen && (
           <motion.div
+            ref={drawerRef}
+            id="mobile-drawer"
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}

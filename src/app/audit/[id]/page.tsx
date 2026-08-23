@@ -37,6 +37,9 @@ export async function generateMetadata({ params }: AuditPageProps): Promise<Meta
   return {
     title: `${report.domain} — Rankly Audit`,
     description: `Website search and AI visibility diagnostic for ${report.domain}. Overall Health: ${report.overallScore}/100.`,
+    // Reports are PRIVATE BY DEFAULT (Phase 2): never indexed, never listed in
+    // sitemaps. The demo report is the only intentionally public exception.
+    robots: normalizedId === "demo" ? undefined : { index: false, follow: false },
   };
 }
 

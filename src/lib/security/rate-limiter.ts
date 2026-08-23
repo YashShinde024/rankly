@@ -11,6 +11,38 @@ export interface DomainCooldownRecord {
   timestamp: number;
 }
 
+/**
+ * Pure, testable client-IP picker (see AntiAbuseManager.extractClientIp for
+ * the trust-order rationale). Strips ports and normalizes whitespace.
+ */
+export function pickTrustedClientIp(headers: Headers): string {
+  const clean = (raw: string | null): string | null => {
+    if (!raw) return null;
+    let value = raw.trim();
+    if (!value) return null;
+    // [::1]:8080 → ::1
+    if (value.startsWith("[")) {
+      const close = value.indexOf("]");
+      if (close > 0) value = value.slice(1, close);
+      return value || null;
+    }
+    // 1.2.3.4:5678 → 1.2.3.4 (only when the value contains exactly one colon;
+    // raw IPv6 addresses have several and must be left untouched).
+    const colons = (value.match(/:/g) ?? []).length;
+    if (colons === 1 && value.includes(".")) {
+      value = value.split(":")[0];
+    }
+    return value || null;
+  };
+
+  return (
+    clean(headers.get("x-real-ip")) ??
+    clean(headers.get("x-forwarded-for")?.split(",")[0] ?? null) ??
+    clean(headers.get("cf-connecting-ip")) ??
+    "127.0.0.1"
+  );
+}
+
 class AntiAbuseManager {
   private ipStore = new Map<string, RateLimitRecord>();
   private domainStore = new Map<string, DomainCooldownRecord>();
@@ -27,22 +59,24 @@ class AntiAbuseManager {
   }
 
   /**
-   * Safely extract the client IP from proxy headers without trusting arbitrary client spoofing.
+   * Safely extract the client IP from proxy headers.
+   *
+   * TRUST ORDER (Phase 2 §11 — do not make the limiter trivially bypassable
+   * with a custom header):
+   *   1. x-real-ip        — set/OVERWRITTEN by the Vercel edge; clients cannot
+   *                         forge it on Vercel deployments.
+   *   2. x-forwarded-for  — on Vercel the platform replaces this value at the
+   *                         edge with the real client address. (If Rankly is
+   *                         ever deployed behind a proxy that does NOT
+   *                         sanitize XFF, this order must be revisited.)
+   *   3. cf-connecting-ip — Cloudflare-specific, when present.
+   *   4. "127.0.0.1"      — local development only.
+   *
+   * The FIRST entry of XFF is used because Vercel writes exactly one value;
+   * ports are stripped from IPv4:port and bracketed IPv6 forms defensively.
    */
   public extractClientIp(req: NextRequest): string {
-    const xForwardedFor = req.headers.get("x-forwarded-for");
-    if (xForwardedFor) {
-      const clientIp = xForwardedFor.split(",")[0].trim();
-      if (clientIp) return clientIp;
-    }
-
-    const xRealIp = req.headers.get("x-real-ip");
-    if (xRealIp) return xRealIp.trim();
-
-    const cfConnectingIp = req.headers.get("cf-connecting-ip");
-    if (cfConnectingIp) return cfConnectingIp.trim();
-
-    return "127.0.0.1";
+    return pickTrustedClientIp(req.headers);
   }
 
   /**

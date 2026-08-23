@@ -16,6 +16,9 @@ import {
   Layers,
   AlertCircle,
   Clock,
+  Camera,
+  Trash2,
+  Loader2,
 } from "lucide-react";
 import Link from "next/link";
 import { AiAccent } from "@/components/ui/ai-accent";
@@ -146,6 +149,9 @@ function SiteFavicon({ hostname }: { hostname: string }) {
 
 export interface OnboardingInitial {
   nickname?: string;
+  bio?: string;
+  links?: Record<string, string>;
+  photoURL?: string;
   websiteType?: string;
   goals?: string;
   step?: number;
@@ -168,6 +174,22 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
     return Math.max(1, Math.min(TOTAL_STEPS, s));
   });
   const [userName, setUserName] = useState(initial?.nickname ?? "");
+  // Optional profile layer (Phase 3 Step 2) — photo, bio, links. All optional;
+  // skipping never blocks the flow.
+  const [photoUrl, setPhotoUrl] = useState(initial?.photoURL ?? "");
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [bio, setBio] = useState(initial?.bio ?? "");
+  const [linksOpen, setLinksOpen] = useState(false);
+  const [linksSaving, setLinksSaving] = useState(false);
+  const [linksSavedOnce, setLinksSavedOnce] = useState(false);
+  const [linkDrafts, setLinkDrafts] = useState<Record<string, string>>(() => {
+    const base: Record<string, string> = {};
+    for (const k of ["linkedin", "x", "instagram", "github", "youtube", "website", "custom"]) {
+      base[k] = initial?.links?.[k] ?? "";
+    }
+    return base;
+  });
   // STRICT initial values: nothing is pre-selected for an unconfigured user.
   const [websiteType, setWebsiteType] = useState<string | null>(
     initial?.websiteType && TYPE_LABELS[initial.websiteType] ? initial.websiteType : null
@@ -204,9 +226,96 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
 
   const draftBody = (targetStep: number): Record<string, unknown> => ({
     ...(userName.trim() ? { nickname: userName.trim() } : {}),
+    ...(bio.trim() ? { bio: bio.trim() } : {}),
     ...(websiteType || goals ? { onboarding: { ...(websiteType ? { websiteType } : {}), ...(goals ? { goals } : {}) } } : {}),
     onboardingStep: targetStep,
   });
+
+  /* --------------------- optional profile layer ---------------------- */
+
+  const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+
+  const pickPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    setPhotoError(null);
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+      setPhotoError("Use a JPEG, PNG or WebP image.");
+      return;
+    }
+    if (file.size > PHOTO_MAX_BYTES) {
+      setPhotoError("Photos must be 2MB or smaller.");
+      return;
+    }
+    const token = await getIdToken();
+    if (!token) {
+      setPhotoError("Your session expired — please sign in again.");
+      return;
+    }
+    setPhotoUploading(true);
+    try {
+      const body = new FormData();
+      body.append("photo", file);
+      const res = await fetch("/api/me/photo", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body,
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { success?: boolean; photoURL?: string; message?: string }
+        | null;
+      if (res.ok && data?.success && data.photoURL) {
+        setPhotoUrl(data.photoURL);
+      } else {
+        setPhotoError(data?.message ?? "Couldn't save your photo right now.");
+      }
+    } catch {
+      setPhotoError("Network issue — please try again.");
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
+  const removePhoto = async () => {
+    setPhotoError(null);
+    const token = await getIdToken();
+    if (!token) return;
+    setPhotoUploading(true);
+    try {
+      await fetch("/api/me/photo", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setPhotoUrl("");
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
+  /** Persist the optional links map (server validates hosts + https). */
+  const saveLinks = async (): Promise<boolean> => {
+    const entries: Record<string, string> = {};
+    for (const [k, v] of Object.entries(linkDrafts)) {
+      if (v.trim()) entries[k] = v.trim();
+    }
+    // Client-side pre-check for obvious mistakes; the server remains authoritative.
+    for (const v of Object.values(entries)) {
+      if (!/^https:\/\/[^\s]+\.[^\s]+/i.test(v)) {
+        setErrorMsg("Links must be full https:// URLs.");
+        return false;
+      }
+    }
+    setLinksSaving(true);
+    const ok = await queueDraft({ links: entries });
+    setLinksSaving(false);
+    if (ok) {
+      setLinksSavedOnce(true);
+      setErrorMsg(null);
+      void refreshProfile(); // keep workspace state fresh
+    } else {
+      setErrorMsg("We couldn't save your links just now — please try again.");
+    }
+    return ok;
+  };
 
   const dur = (ms: number) => (reduceMotion ? 0 : ms / 1000);
 
@@ -568,6 +677,83 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
         </p>
       </div>
 
+      {/* Optional profile photo */}
+      <div className="max-w-md">
+        <span className="block font-mono text-[10px] uppercase tracking-wider text-[#66666E] mb-2">
+          Profile photo <span className="normal-case tracking-normal">(optional)</span>
+        </span>
+        <div className="flex items-center gap-3 min-h-[44px]">
+          {photoUrl ? (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={photoUrl}
+                alt="Your profile"
+                className="h-12 w-12 rounded-full object-cover border border-[#E7E7E2]"
+              />
+              <button
+                type="button"
+                onClick={() => void removePhoto()}
+                disabled={photoUploading || isWorking}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs font-mono text-[#66666E] hover:text-[#121214] transition-colors disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Remove
+              </button>
+            </>
+          ) : (
+            <>
+              <label className="inline-flex items-center gap-2 min-h-[44px] px-4 border border-[#D4D4D0] bg-white text-xs font-medium text-[#121214] hover:border-[#B9B9B4] cursor-pointer transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-violet-500/40">
+                {photoUploading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Camera className="h-4 w-4" aria-hidden="true" />
+                )}
+                Add photo
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  onChange={(e) => {
+                    void pickPhoto(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                  disabled={photoUploading || isWorking}
+                />
+              </label>
+              <span className="text-[11px] text-[#8C8C94]">JPEG, PNG or WebP · up to 2MB</span>
+            </>
+          )}
+        </div>
+        {photoError && (
+          <p role="alert" className="mt-2 text-[11px] text-red-700 flex items-center gap-1.5">
+            <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+            {photoError}
+          </p>
+        )}
+      </div>
+
+      {/* Optional short bio */}
+      <div className="space-y-2 max-w-md">
+        <label htmlFor="onb-bio" className="block font-mono text-[10px] uppercase tracking-wider text-[#66666E]">
+          Short bio <span className="normal-case tracking-normal">(optional)</span>
+        </label>
+        <textarea
+          id="onb-bio"
+          value={bio}
+          onChange={(e) => setBio(e.target.value.slice(0, 240))}
+          placeholder="A line or two about you or your team"
+          rows={2}
+          maxLength={240}
+          aria-describedby="onb-bio-hint"
+          className="w-full min-h-[72px] px-4 py-3 border border-[#E7E7E2] bg-white text-sm font-mono text-[#121214] placeholder:text-[#B9B9B4] focus:outline-none focus:border-[#121214] resize-y"
+        />
+        <div id="onb-bio-hint" className="flex justify-between text-[11px] text-[#8C8C94]">
+          <span>Appears in your workspace only.</span>
+          <span className="font-mono">{bio.length}/240</span>
+        </div>
+      </div>
+
       <p className="max-w-md text-xs text-[#66666E] leading-relaxed border-l-2 border-[#EFEFEA] pl-4">
         Your reports measure{" "}
         <span className="font-mono text-[11px] text-[#121214]">SEO</span>,{" "}
@@ -787,9 +973,21 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
 
       <dl className="border-y border-[#EFEFEA] divide-y divide-[#EFEFEA]">
         {[
+          { label: "Nickname", value: userName.trim() || "Not added", editStep: 1, configured: Boolean(userName.trim()) },
           { label: "Website", value: hostname || "—", editStep: 3, configured: Boolean(hostname) },
           { label: "Type", value: websiteType ? TYPE_LABELS[websiteType] : "—", editStep: 2, configured: Boolean(websiteType) },
           { label: "Analysis", value: goals ? FOCUS_LABELS[goals] : "—", editStep: 4, configured: Boolean(goals) },
+          { label: "Photo", value: photoUrl ? "Added" : "Not added", editStep: null, configured: Boolean(photoUrl) },
+          { label: "Bio", value: bio.trim() ? bio.trim() : "Not added", editStep: 1, configured: Boolean(bio.trim()) },
+          {
+            label: "Links",
+            value:
+              Object.values(linkDrafts).some((v) => v.trim())
+                ? `${Object.values(linkDrafts).filter((v) => v.trim()).length} link${Object.values(linkDrafts).filter((v) => v.trim()).length === 1 ? "" : "s"}`
+                : "Not added",
+            editStep: null,
+            configured: Object.values(linkDrafts).some((v) => v.trim()),
+          },
         ].map((row) => (
           <div key={row.label} className="py-4 grid grid-cols-[88px_1fr_auto] items-baseline gap-3">
             <dt className="font-mono text-[10px] uppercase tracking-wider text-[#9E9EA4]">{row.label}</dt>
@@ -798,7 +996,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
             </dd>
             <button
               type="button"
-              onClick={() => void goTo(row.editStep)}
+              onClick={() => (row.editStep ? void goTo(row.editStep) : setLinksOpen(true))}
               disabled={isWorking}
               className="font-mono text-[10px] uppercase tracking-wider text-violet-700 hover:text-black transition-colors cursor-pointer disabled:opacity-50"
             >
@@ -807,6 +1005,72 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
           </div>
         ))}
       </dl>
+
+      {/* Optional links — collapsible, never blocks analysis */}
+      <div className="border border-[#EFEFEA] bg-white">
+        <button
+          type="button"
+          onClick={() => setLinksOpen((o) => !o)}
+          aria-expanded={linksOpen}
+          className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-3 text-left"
+        >
+          <span>
+            <span className="block text-xs font-medium text-[#121214]">Optional links</span>
+            <span className="block text-[11px] text-[#66666E] mt-0.5">
+              Add your profiles so your workspace feels like yours.
+            </span>
+          </span>
+          <span className="font-mono text-[10px] uppercase tracking-wider text-violet-700 shrink-0">
+            {linksOpen ? "Hide" : linksSavedOnce ? "Saved" : "Add"}
+          </span>
+        </button>
+        {linksOpen && (
+          <div className="px-4 pb-4 grid sm:grid-cols-2 gap-3">
+            {(
+              [
+                ["linkedin", "LinkedIn"],
+                ["x", "X"],
+                ["instagram", "Instagram"],
+                ["github", "GitHub"],
+                ["youtube", "YouTube"],
+                ["website", "Website"],
+                ["custom", "Custom link"],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="block">
+                <span className="block font-mono text-[9px] uppercase tracking-wider text-[#66666E] mb-1">
+                  {label}
+                </span>
+                <input
+                  type="url"
+                  inputMode="url"
+                  value={linkDrafts[key]}
+                  onChange={(e) => setLinkDrafts((d) => ({ ...d, [key]: e.target.value }))}
+                  placeholder={`https://${key === "custom" || key === "website" ? "example.com" : key + ".com/…"}`}
+                  className="w-full min-h-[44px] px-3 py-2 border border-[#E7E7E2] bg-white text-xs font-mono text-[#121214] placeholder:text-[#B9B9B4] focus:outline-none focus:border-[#121214]"
+                />
+              </label>
+            ))}
+            <div className="sm:col-span-2 flex items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => void saveLinks()}
+                disabled={linksSaving || isWorking}
+                className="inline-flex items-center gap-2 min-h-[44px] px-5 bg-[#121214] text-white text-xs font-medium hover:bg-black transition-colors disabled:opacity-60"
+              >
+                {linksSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                Save links
+              </button>
+              {!linksSaving && linksSavedOnce && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-800">
+                  <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
+                  Saved
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="space-y-5 text-center">
         <div>

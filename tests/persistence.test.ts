@@ -86,29 +86,20 @@ describe("Production Serverless Persistence & ID Normalization Tests", () => {
     expect(cooldownRecord?.timestamp).toBeGreaterThan(0);
   });
 
-  it("maintains recent audits index for Rankly Index across isolated containers", async () => {
+  it("persists audits durably across isolated containers WITHOUT a public index", async () => {
     const audit1: SeoAuditReport = {
       ...DEMO_AUDIT,
       id: "RKL-AAA111",
       domain: "alpha.dev",
       overallScore: 92,
     };
-    const audit2: SeoAuditReport = {
-      ...DEMO_AUDIT,
-      id: "RKL-BBB222",
-      domain: "beta.dev",
-      overallScore: 78,
-    };
 
     await primaryEngine.saveAudit(audit1);
-    await primaryEngine.saveAudit(audit2);
 
     // Read from fresh context
     const newContext = new AuditPersistenceEngine(testStorageDir);
-    const recent = await newContext.getRecentAudits();
-
-    expect(recent.length).toBeGreaterThanOrEqual(2);
-    expect(recent.some((r) => r.domain === "alpha.dev" && r.id === "RKL-AAA111")).toBe(true);
-    expect(recent.some((r) => r.domain === "beta.dev" && r.id === "RKL-BBB222")).toBe(true);
-  });
-});
+    const stored = await newContext.getAudit("alpha.dev");
+    expect(stored?.overallScore).toBe(92);
+    // The public listing API was removed with Explore — reports are private.
+    expect((newContext as unknown as { getRecentAudits?: unknown }).getRecentAudits).toBeUndefined();
+  });});

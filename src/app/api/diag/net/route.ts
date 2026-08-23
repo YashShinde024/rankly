@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import dns from "dns";
 import net from "net";
+import { timingSafeEqual } from "crypto";
 import { classifyNetworkError } from "@/lib/seo/fetcher";
 import { validateAndNormalizeUrl } from "@/lib/security/ssrf";
 
@@ -9,18 +10,19 @@ export const dynamic = "force-dynamic";
 /**
  * GET /api/diag/net?url=https://example.com
  *
- * Production outbound-connectivity diagnostic. Runs in the SAME serverless
- * runtime as /api/audit and answers, for a KNOWN test domain:
+ * PRODUCTION GATING: this endpoint reveals infrastructure diagnostics and is
+ * therefore NOT publicly accessible in production. It answers only when the
+ * request carries header `x-diag-key` matching DIAG_SECRET (timing-safe
+ * compare); any other production request receives an indistinguishable 404.
+ * Local development remains open for debugging.
+ *
+ * For a KNOWN test domain it reports:
  *   - Vercel region / deployment environment
  *   - DNS resolution (all A/AAAA records)
  *   - TCP connect (raw socket)
  *   - TLS handshake + HTTP response (classified fetch)
- *   - elapsed time per phase
- *   - Node/Undici error cause code
- *
- * Abuse safety: ONLY a fixed allowlist of public diagnostic domains is
- * permitted; no user-controlled arbitrary targets, no response bodies, and no
- * secrets or request headers are ever logged or returned.
+ *   - elapsed time per phase, Node/Undici cause code
+ * No secrets, tokens, or request headers are ever logged or returned.
  */
 
 const ALLOWED_HOSTS = new Set([
@@ -28,9 +30,25 @@ const ALLOWED_HOSTS = new Set([
   "google.com",
   "github.com",
   "vercel.com",
-  "nychat.nyxen.app",
+  // Correct NyChat production domain (nyxen.app is NXDOMAIN — do not use).
+  "nychat.nyxen.in",
   "rankly.nyxen.in",
 ]);
+
+function authorizedForProduction(req: NextRequest): boolean {
+  const isProd =
+    process.env.VERCEL_ENV !== undefined || process.env.NODE_ENV === "production";
+  if (!isProd) return true; // local development stays open
+
+  const secret = process.env.DIAG_SECRET?.trim();
+  if (!secret) return false; // no secret configured → locked, fail closed
+
+  const provided = req.headers.get("x-diag-key") ?? "";
+  const a = Buffer.from(provided);
+  const b = Buffer.from(secret);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
 
 function timed<T>(p: Promise<T>): Promise<{ ms: number; value?: T; error?: unknown }> {
   const start = Date.now();
@@ -92,6 +110,12 @@ function tcpConnect(host: string, port: number): Promise<{ ok: boolean; ms: numb
 }
 
 export async function GET(req: NextRequest) {
+  // Production: indistinguishable 404 for unauthorized visitors — the
+  // endpoint must not even confirm its own existence.
+  if (!authorizedForProduction(req)) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
   const raw = req.nextUrl.searchParams.get("url") ?? "https://example.com/";
   const validation = validateAndNormalizeUrl(raw);
   if (!validation.isValid || !validation.domain || !validation.fetchUrl) {
@@ -147,6 +171,11 @@ export async function GET(req: NextRequest) {
       ms: Date.now() - fetchStart,
       status: res.status,
       contentType: res.headers.get("content-type"),
+      // A successful https fetch implies the TLS handshake completed.
+      tls:
+        validation.fetchUrl.startsWith("https:") && res.status > 0
+          ? "handshake-ok"
+          : "not-applicable-http",
     };
   } catch (err) {
     const { code, cause } = classifyNetworkError(err);
@@ -156,6 +185,7 @@ export async function GET(req: NextRequest) {
       failureCode: code,
       rawCauseCode: cause.code,
       syscall: cause.syscall ?? null,
+      causeHostname: cause.hostname ?? null,
     };
   } finally {
     clearTimeout(timer);

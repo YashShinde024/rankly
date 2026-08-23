@@ -7,6 +7,7 @@ import { motion } from "framer-motion";
 import { LogOut, ShieldCheck, FileText } from "lucide-react";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { useAuth } from "@/components/auth/auth-provider";
+import { RanklyProfileSection } from "@/components/auth/rankly-profile-section";
 
 const PROVIDER_LABELS: Record<string, string> = {
   "google.com": "Google",
@@ -14,12 +15,26 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 export function AccountView() {
-  const { user, loading, signOutUser } = useAuth();
+  const { user, loading, profile, signOutUser } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
     if (!loading && !user) router.replace("/login?next=/account");
   }, [loading, user, router]);
+
+  // Key the profile editor on a content signature of the server profile:
+  // incoming changes remount it (fresh state) without setState-in-effect.
+  const profileSignature = profile
+    ? [
+        profile.nickname ?? "",
+        profile.bio ?? "",
+        profile.photoURL ?? "",
+        Object.entries(profile.links ?? {})
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, v]) => `${k}=${v}`)
+          .join(","),
+      ].join("|")
+    : "none";
 
   if (loading || !user) {
     return (
@@ -120,6 +135,10 @@ export function AccountView() {
           </button>
         </div>
       </section>
+
+      {/* Optional Rankly workspace profile — photo, nickname, bio, links.
+          Reuses /api/users/sync + /api/me/photo; identity is server-verified. */}
+      <RanklyProfileSection key={profileSignature} />
 
       <p className="text-[11px] text-[#B9B9B4] leading-relaxed">
         Account data is stored securely in Firebase and governed by our{" "}

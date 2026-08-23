@@ -61,15 +61,13 @@ describe("7-Day Cooldown & Anti-Abuse Protection", () => {
     expect((await antiAbuse.checkDomainCooldown("second-domain.com")).allowed).toBe(true);
   });
 
-  it("persists sanitized audits into Rankly Index correctly with canonical domains", async () => {
+  it("persists audits with canonical domains and exposes NO public listing", async () => {
     await auditStore.clear();
-    expect((await auditStore.getRecent()).length).toBe(0);
-
     await auditStore.set(DEMO_AUDIT);
-    const recent = await auditStore.getRecent();
-    expect(recent.length).toBe(1);
-    expect(recent[0].domain).toBe("example.com");
-    expect(recent[0].overallScore).toBe(DEMO_AUDIT.overallScore);
-    expect(recent[0].pillars.seo).toBe(DEMO_AUDIT.pillars.seo.score);
+    const stored = await auditStore.get(DEMO_AUDIT.id);
+    expect(stored?.overallScore).toBe(DEMO_AUDIT.overallScore);
+    expect(stored?.pillars).toEqual(DEMO_AUDIT.pillars);
+    // The public listing API was removed with Explore — reports stay private.
+    expect((auditStore as unknown as { getRecent?: unknown }).getRecent).toBeUndefined();
   });
 });

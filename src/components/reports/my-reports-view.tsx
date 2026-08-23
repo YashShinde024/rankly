@@ -147,9 +147,25 @@ export function MyReportsView() {
       </header>
 
       {loadError && (
-        <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2" role="alert">
-          <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" />
-          <span>{loadError}</span>
+        <div
+          className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs flex flex-wrap items-center gap-x-4 gap-y-2"
+          role="alert"
+        >
+          <span className="flex items-start gap-2 flex-1 min-w-[200px]">
+            <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" aria-hidden="true" />
+            <span>{loadError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setLoadError(null);
+              setReports(null);
+              void load();
+            }}
+            className="min-h-[44px] px-4 border border-rose-300 bg-white text-rose-900 font-mono text-[10px] uppercase tracking-wider hover:border-rose-400 transition-colors"
+          >
+            Try again
+          </button>
         </div>
       )}
 

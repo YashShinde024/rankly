@@ -240,6 +240,9 @@ export function OnboardingGate() {
   // whose audit never completed. No onboardingStep → start at Step 1.
   const initial: OnboardingInitial = {
     nickname: profile.nickname ?? undefined,
+    bio: profile.bio ?? undefined,
+    links: profile.links ?? undefined,
+    photoURL: profile.photoURL ?? undefined,
     websiteType: profile.onboarding.websiteType ?? undefined,
     goals: profile.onboarding.goals ?? undefined,
     step: Math.max(1, Math.min(5, profile.onboardingStep || 1)),

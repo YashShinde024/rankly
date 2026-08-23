@@ -21,11 +21,16 @@ import {
   getDomainCooldown,
   tryClaimDomainCooldown,
   releaseDomainClaim,
-  isGuestAuditUsed,
-  markGuestAuditUsed,
-  checkIpFirestoreLimit,
+  tryClaimGuestAudit,
+  finalizeGuestAudit,
+  releaseGuestClaim,
+  refundRateLimit,
+  consumeRateLimit,
+  rateLimitKey,
+  getUserProfileSubset,
 } from "@/lib/firebase/firestore-repo";
 import { attachGuestCookie, readGuestId, createGuestId } from "@/lib/auth/guest";
+import { readJsonBody } from "@/lib/api/validate";
 import type { AuthContext } from "@/lib/firebase/admin";
 import type { AuditVisibility } from "@/lib/firebase/firestore-repo";
 import { detectPageType } from "@/lib/seo/page-classifier";
@@ -74,25 +79,57 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 2. Request body validation
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
+  // 2. Request body validation — STRICT SCHEMA (Phase 2 Step 5 §1/§2/§10).
+  // application/json required, ≤8KB, plain object. Unknown extra fields are
+  // ignored; the three accepted fields are strictly typed below.
+  const bodyResult = await readJsonBody<{ url?: unknown; websiteType?: unknown; goals?: unknown }>(
+    req,
+    { maxBytes: 8 * 1024 }
+  );
+  if (!bodyResult.ok) {
     return NextResponse.json(
-      { success: false, stage: "VALIDATING", error: "INVALID_JSON", message: "Malformed JSON request body." },
+      { success: false, stage: "VALIDATING", error: bodyResult.error, message: bodyResult.message },
+      { status: bodyResult.status }
+    );
+  }
+
+  const { url, websiteType, goals } = bodyResult.data;
+
+  // url: required, string, sane length (URLs beyond 2KB are rejected by the
+  // normalizer anyway — this fails earlier and more clearly).
+  if (typeof url !== "string" || url.trim().length === 0 || url.length > 2048) {
+    return NextResponse.json(
+      { success: false, stage: "VALIDATING", error: "MISSING_URL", message: "Enter a valid public website URL." },
       { status: 400 }
     );
   }
 
-  const { url, websiteType, goals } = (body ?? {}) as {
-    url?: unknown;
-    websiteType?: unknown;
-    goals?: unknown;
-  };
-  if (!url || typeof url !== "string") {
+  // websiteType: optional; when present it must be a short lowercase token.
+  if (
+    websiteType !== undefined &&
+    (typeof websiteType !== "string" || !/^[a-z0-9-]{2,32}$/.test(websiteType))
+  ) {
     return NextResponse.json(
-      { success: false, stage: "VALIDATING", error: "MISSING_URL", message: "Enter a valid public website URL." },
+      {
+        success: false,
+        stage: "VALIDATING",
+        error: "INVALID_WEBSITE_TYPE",
+        message: "Unsupported website type.",
+      },
+      { status: 400 }
+    );
+  }
+
+  // goals: optional; when present it must be a known analysis focus.
+  const VALID_GOALS = new Set(["all", "seo", "aeo", "geo"]);
+  if (goals !== undefined && (typeof goals !== "string" || !VALID_GOALS.has(goals))) {
+    return NextResponse.json(
+      {
+        success: false,
+        stage: "VALIDATING",
+        error: "INVALID_GOALS",
+        message: "Unsupported analysis focus.",
+      },
       { status: 400 }
     );
   }
@@ -109,27 +146,9 @@ export async function POST(req: NextRequest) {
   const canonicalHostname = validation.domain;
   const db = getAdminDb();
 
-  // 1c. Globally consistent production rate limit (Firestore transaction).
-  // The in-process check above is a fast pre-filter; this one holds across
-  // all Vercel instances. Fail-open on transient errors (other guards remain).
-  if (db) {
-    const ipLimit = await checkIpFirestoreLimit(clientIp);
-    if (!ipLimit.allowed) {
-      return NextResponse.json(
-        {
-          success: false,
-          stage: "VALIDATING",
-          error: "RATE_LIMITED",
-          message: "You've reached the current audit limit (5 audits per hour). Please try again later.",
-          retryAfter: ipLimit.retryAfterSeconds,
-        },
-        {
-          status: 429,
-          headers: { "Retry-After": ipLimit.retryAfterSeconds.toString() },
-        }
-      );
-    }
-  }
+  // NOTE: the distributed identity-aware rate limit runs AFTER authentication
+  // (section 4c below) so it can key on the verified UID for authenticated
+  // users instead of only their IP.
 
   // Production deployments: Firestore is the ONLY persistence layer.
   // No silent legacy fallback — a missing configuration must fail loudly.
@@ -195,6 +214,51 @@ export async function POST(req: NextRequest) {
     guestId = readGuestId(req) ?? createGuestId();
   }
 
+  // 4c. DISTRIBUTED IDENTITY-AWARE RATE LIMITS (server-authoritative across
+  // all Vercel instances — in-memory Maps alone cannot enforce this).
+  //   Guests:        5 audits / IP / hour
+  //                  + 3 guest audits / IP / 24h (anti cookie-clearing; §4)
+  //   Authenticated: 12 audits / UID / hour + 20 audits / IP / hour guard
+  //
+  // FAILURE POLICY (§12, explicit): the limiter shares Firestore with report
+  // persistence. If it is unavailable, audits cannot be persisted either, so
+  // we FAIL CLOSED (503) rather than silently disabling protection.
+  if (db) {
+    const windows: Array<{ key: string; max: number }> = authCtx
+      ? [
+          { key: rateLimitKey("audit-uid", authCtx.uid), max: 12 },
+          { key: rateLimitKey("audit-ip", clientIp), max: 20 },
+        ]
+      : [{ key: rateLimitKey("audit-ip", clientIp), max: 5 }];
+    for (const w of windows) {
+      const result = await consumeRateLimit(w.key, w.max, 60 * 60 * 1000);
+      if (result === null) {
+        console.error("[POST /api/audit] Distributed limiter unavailable — failing closed.");
+        return NextResponse.json(
+          {
+            success: false,
+            stage: "VALIDATING",
+            error: "RATE_LIMITER_UNAVAILABLE",
+            message: "Rankly can't process new audits right now. Please try again shortly.",
+          },
+          { status: 503 }
+        );
+      }
+      if (!result.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            stage: "VALIDATING",
+            error: "RATE_LIMITED",
+            message: "You've reached the current audit limit. Please try again later.",
+            retryAfter: result.retryAfterSeconds,
+          },
+          { status: 429, headers: { "Retry-After": String(result.retryAfterSeconds) } }
+        );
+      }
+    }
+  }
+
   // 5. Strict 7-Day Server-Side Domain Cooldown Enforcement
   // SINGLE AUTHORITY: Firestore domains/{hostname} when configured; the legacy
   // in-process store is consulted only in local dev without Firebase.
@@ -256,27 +320,6 @@ export async function POST(req: NextRequest) {
         { status: 409 }
       );
       if (guestId) attachGuestCookie(res, guestId);
-      return res;
-    }
-  }
-
-  // 6. Guest usage limit — exactly ONE successful audit per guest.
-  // Checked only when we're about to run a NEW analysis; failures/cooldown
-  // returns above never consume or block the free audit.
-  if (!authCtx && guestId && db) {
-    const used = await isGuestAuditUsed(guestId).catch(() => false);
-    if (used) {
-      const res = NextResponse.json(
-        {
-          success: false,
-          stage: "AUTH_REQUIRED",
-          error: "GUEST_LIMIT_REACHED",
-          message:
-            "You've used your free report. Create a free Rankly account to continue analyzing websites and keep your reports in one place.",
-        },
-        { status: 403 }
-      );
-      attachGuestCookie(res, guestId);
       return res;
     }
   }
@@ -353,6 +396,96 @@ export async function POST(req: NextRequest) {
       );
       if (guestId) attachGuestCookie(busyRes, guestId);
       return busyRes;
+    }
+  }
+
+  // 6. Guest usage limit — exactly ONE successful audit per guest, claimed
+  // ATOMICALLY (Firestore transaction on guests/{guestId}) AFTER the cooldown
+  // gate, so a DOMAIN_COOLDOWN response never consumes the free attempt.
+  // Two simultaneous first requests can never both pass: the second sees the
+  // in-flight claim or the finalized usage. The claim is PENDING — converted
+  // to real consumption only after fetch + analysis + save + read-back ALL
+  // succeed, and released on any failure so failed attempts stay free.
+  //
+  // ANTI COOKIE-CLEARING (§4): each successful guest audit also consumes one
+  // slot from a distributed 3-per-IP-per-24h window keyed on the TRUSTED
+  // platform client IP. Clearing cookies/storage therefore cannot mint fresh
+  // free audits indefinitely; failed audits are refunded (§2).
+  let guestClaimed = false;
+  const guestIpKey = rateLimitKey("guest-audit-ip", clientIp);
+  if (!authCtx && guestId && db) {
+    try {
+      const perIp = await consumeRateLimit(guestIpKey, 3, 24 * 60 * 60 * 1000);
+      if (perIp === null) {
+        console.error("[POST /api/audit] Guest limiter unavailable — failing closed.");
+        antiAbuse.releaseConcurrency();
+        return NextResponse.json(
+          {
+            success: false,
+            stage: "VALIDATING",
+            error: "RATE_LIMITER_UNAVAILABLE",
+            message: "Rankly can't process new audits right now. Please try again shortly.",
+          },
+          { status: 503 }
+        );
+      }
+      if (!perIp.allowed) {
+        antiAbuse.releaseConcurrency();
+        const res = NextResponse.json(
+          {
+            success: false,
+            stage: "AUTH_REQUIRED",
+            error: "GUEST_LIMIT_REACHED",
+            message:
+              "This network has used its free reports. Create a free Rankly account to continue analyzing websites.",
+          },
+          { status: 403 }
+        );
+        attachGuestCookie(res, guestId);
+        return res;
+      }
+    } catch (ipErr) {
+      console.error("[POST /api/audit] Guest IP limit check failed:", ipErr);
+      antiAbuse.releaseConcurrency();
+      return NextResponse.json(
+        { success: false, error: "FIRESTORE_ERROR", message: "Please try again shortly." },
+        { status: 503 }
+      );
+    }
+
+    try {
+      const claim = await tryClaimGuestAudit(guestId);
+      if (!claim.claimed) {
+        antiAbuse.releaseConcurrency();
+        const res = NextResponse.json(
+          {
+            success: false,
+            stage: claim.used ? "AUTH_REQUIRED" : "DOMAIN_COOLDOWN",
+            error: claim.used ? "GUEST_LIMIT_REACHED" : "AUDIT_IN_PROGRESS",
+            message: claim.used
+              ? "You've used your free report. Create a free Rankly account to continue analyzing websites and keep your reports in one place."
+              : "Your free report is being generated right now. Please check back in a minute.",
+          },
+          { status: claim.used ? 403 : 409 }
+        );
+        attachGuestCookie(res, guestId);
+        return res;
+      }
+      guestClaimed = true;
+    } catch (claimErr) {
+      console.error("[POST /api/audit] Guest claim failed:", claimErr);
+      antiAbuse.releaseConcurrency();
+      const failRes = NextResponse.json(
+        {
+          success: false,
+          stage: "VALIDATING",
+          error: "FIRESTORE_ERROR",
+          message: "Rankly couldn't verify your free-report status. Please try again shortly.",
+        },
+        { status: 503 }
+      );
+      attachGuestCookie(failRes, guestId);
+      return failRes;
     }
   }
 
@@ -520,15 +653,33 @@ export async function POST(req: NextRequest) {
     // Firebase is not configured. The guest audit is consumed ONLY after a
     // successful, verified save.
     currentStage = "SAVING_REPORT";
-    const visibility: AuditVisibility = "public"; // product default; private is owner-opt-in later
+
+    // VISIBILITY POLICY (server-authoritative, never client-supplied):
+    //   Authenticated user reports → PRIVATE BY DEFAULT (owner-only access,
+    //   not publicly enumerable). Guest reports → public but temporary
+    //   (7-day expiry, enforced at read time).
+    const visibility: AuditVisibility = authCtx ? "private" : "public";
+
+    // Audit settings: use what the client sent, but for authenticated users
+    // fall back to the PERSISTED onboarding values — never silently revert to
+    // saas/all when the user selected something else in their workspace setup.
+    let effectiveWebsiteType =
+      typeof websiteType === "string" && websiteType.trim() ? websiteType : null;
+    let effectiveGoals = typeof goals === "string" && goals.trim() ? goals : null;
+    if (authCtx && (!effectiveWebsiteType || !effectiveGoals)) {
+      const profile = await getUserProfileSubset(authCtx.uid).catch(() => null);
+      effectiveWebsiteType = effectiveWebsiteType ?? profile?.onboarding.websiteType ?? "saas";
+      effectiveGoals = effectiveGoals ?? profile?.onboarding.goals ?? "all";
+    }
+
     try {
       if (db) {
         await saveAuditToFirestore(report, {
           userId: authCtx?.uid ?? null,
           guestId: authCtx ? null : guestId,
           visibility,
-          websiteType: typeof websiteType === "string" ? websiteType : "saas",
-          analysisType: typeof goals === "string" ? goals : "all",
+          websiteType: effectiveWebsiteType ?? "saas",
+          analysisType: effectiveGoals ?? "all",
         });
         await recordDomainAuditInFirestore(canonicalHostname, auditId, now);
       } else {
@@ -537,10 +688,14 @@ export async function POST(req: NextRequest) {
       }
     } catch (persistErr) {
       console.error(`[POST /api/audit] Durable persistence failed for ${auditId}:`, persistErr);
-      // Release the cooldown claim so a failed attempt never burns the
-      // domain's 7-day slot.
+      // Release BOTH claims so neither the domain's 7-day slot nor the
+      // guest's free attempt is burned by a persistence failure.
       if (cooldownClaim?.claimed) {
         void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+      }
+      if (guestClaimed) {
+        void releaseGuestClaim(guestId!);
+        void refundRateLimit(guestIpKey); // failed audit ? restore the per-IP daily slot
       }
       const failRes = NextResponse.json(
         {
@@ -569,6 +724,10 @@ export async function POST(req: NextRequest) {
       if (cooldownClaim?.claimed) {
         void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
       }
+      if (guestClaimed) {
+        void releaseGuestClaim(guestId!);
+        void refundRateLimit(guestIpKey); // failed audit ? restore the per-IP daily slot
+      }
       const verifyRes = NextResponse.json(
         {
           success: false,
@@ -583,10 +742,10 @@ export async function POST(req: NextRequest) {
       return verifyRes;
     }
 
-    // 16. Success — only now consume the guest's free audit (server-side record).
-    if (guestId && db) {
-      await markGuestAuditUsed(guestId, auditId, null).catch((e) =>
-        console.warn("[POST /api/audit] Guest usage marking failed:", e)
+    // 16. Success — only NOW convert the pending guest claim into real usage.
+    if (guestClaimed && guestId && db) {
+      await finalizeGuestAudit(guestId, auditId).catch((e) =>
+        console.error("[POST /api/audit] Guest claim finalization failed:", e)
       );
     }
 
@@ -604,9 +763,13 @@ export async function POST(req: NextRequest) {
     return successRes;
   } catch (err: unknown) {
     console.error(`[POST /api/audit] Failure at stage ${currentStage}:`, err);
-    // Release the cooldown claim — a failed audit must not consume the slot.
+    // Release BOTH claims — failed audits must not consume the domain's
+    // cooldown slot or the guest's free attempt.
     if (cooldownClaim?.claimed && db) {
       void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+    }
+    if (guestClaimed && guestId) {
+      void releaseGuestClaim(guestId);
     }
 
     if (err instanceof FetchError) {
@@ -626,15 +789,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // NEVER echo raw error text to clients — it can leak stack details,
+    // Firestore internals, or infrastructure specifics. Full diagnostics go
+    // to server logs only; clients get a stable code + generic message.
     return NextResponse.json(
       {
         success: false,
         stage: currentStage,
         error: "INTERNAL_ERROR",
-        message:
-          err instanceof Error && err.message
-            ? err.message
-            : "An unexpected error occurred while analyzing the website. Please try again.",
+        message: "An unexpected error occurred while analyzing the website. Please try again.",
       },
       { status: 500 }
     );
