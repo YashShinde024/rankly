@@ -518,11 +518,16 @@ export async function POST(req: NextRequest) {
     console.error(`[POST /api/audit] Failure at stage ${currentStage}:`, err);
 
     if (err instanceof FetchError) {
+      // internalCode gives production logs a stable, searchable category
+      // (DNS_FAILURE / TLS_FAILURE / TIMEOUT / …) without exposing internals.
+      console.error(
+        `[POST /api/audit] Fetch failure · stage=${currentStage} · code=${err.internalCode} · http=${err.statusCode}`
+      );
       return NextResponse.json(
         {
           success: false,
           stage: currentStage,
-          error: err.message,
+          error: err.internalCode,
           message: err.userMessage,
         },
         { status: err.statusCode }

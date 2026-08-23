@@ -1,40 +1,160 @@
 import { RawFetchResult, AuxiliaryFetchResult } from "@/types/audit";
 import { isIpSafe, validateAndNormalizeUrl } from "@/lib/security/ssrf";
 
-const MAX_RESPONSE_SIZE_BYTES = 2.5 * 1024 * 1024; // 2.5 MB limit
-const FETCH_TIMEOUT_MS = 8000; // 8 seconds
+const MAX_RESPONSE_SIZE_BYTES = 2.5 * 1024 * 1024; // 2.5 MB HTML cap
+const FETCH_TIMEOUT_MS = 10_000; // connection + response headers
+const BODY_READ_EXTRA_MS = 4_000; // additional grace while streaming the body
 const MAX_REDIRECTS = 5;
-const USER_AGENT = "RanklyBot/1.0 (+https://rankly.app/bot; SEO Audit & Diagnostic Crawler)";
+const USER_AGENT =
+  "RanklyBot/1.0 (+https://rankly.nyxen.in; Website Intelligence & Diagnostic Crawler)";
+
+/** Machine-readable failure categories for production diagnostics. */
+export type NetworkFailureCode =
+  | "DNS_FAILURE"
+  | "TLS_FAILURE"
+  | "CONNECTION_REFUSED"
+  | "CONNECTION_RESET"
+  | "TIMEOUT"
+  | "NETWORK_FAILURE"
+  | "HTTP_ERROR"
+  | "INVALID_CONTENT"
+  | "EMPTY_RESPONSE"
+  | "TOO_LARGE"
+  | "REDIRECT_ERROR"
+  | "SSRF_BLOCKED";
 
 export class FetchError extends Error {
   public statusCode: number;
   public userMessage: string;
+  /** Stable machine-readable category for logs and API responses. */
+  public internalCode: NetworkFailureCode;
 
-  constructor(message: string, statusCode = 500, userMessage?: string) {
+  constructor(
+    message: string,
+    statusCode = 500,
+    userMessage?: string,
+    internalCode: NetworkFailureCode = "NETWORK_FAILURE"
+  ) {
     super(message);
     this.name = "FetchError";
     this.statusCode = statusCode;
     this.userMessage = userMessage || message;
+    this.internalCode = internalCode;
   }
 }
 
+/* ------------------------------------------------------------------ */
+/*  Network error classification                                       */
+/* ------------------------------------------------------------------ */
+
+interface CauseInfo {
+  code: string;
+  hostname?: string;
+  syscall?: string;
+}
+
 /**
- * Server-side website fetcher with SSRF checking on every redirect hop, timeout limits, and size caps.
+ * Classifies an unknown fetch/network exception into a stable category,
+ * extracting Node's `error.cause` diagnostics when present.
+ * Pure function — unit-testable without network access.
+ */
+export function classifyNetworkError(err: unknown): {
+  code: NetworkFailureCode;
+  cause: CauseInfo;
+} {
+  const causeErr =
+    err instanceof Error && err.cause instanceof Error ? err.cause : null;
+  const causeObj = (
+    err instanceof Error ? (err.cause as Record<string, unknown> | undefined) : undefined
+  ) ?? {};
+  const rawCode = String(
+    causeObj.code ?? (causeErr as unknown as { code?: string })?.code ?? ""
+  );
+  const info: CauseInfo = {
+    code: rawCode || "UNKNOWN",
+    hostname:
+      (causeObj.hostname as string) ??
+      ((causeErr as unknown as { hostname?: string })?.hostname ?? undefined),
+    syscall: (causeObj.syscall as string) ?? undefined,
+  };
+
+  const name = err instanceof Error ? err.name : "";
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+
+  if (name === "AbortError" || msg.includes("abort") || rawCode === "ABORT_ERR") {
+    return { code: "TIMEOUT", cause: info };
+  }
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/.test(rawCode + " " + msg)) {
+    return { code: rawCode === "EAI_AGAIN" ? "DNS_FAILURE" : "DNS_FAILURE", cause: info };
+  }
+  if (/CERT|TLS|SSL|ERR_TLS/.test(rawCode + " " + msg)) {
+    return { code: "TLS_FAILURE", cause: info };
+  }
+  if (rawCode === "ECONNREFUSED") return { code: "CONNECTION_REFUSED", cause: info };
+  if (rawCode === "ECONNRESET") return { code: "CONNECTION_RESET", cause: info };
+  if (/EHOSTUNREACH|ENETUNREACH|ECONNABORTED/.test(rawCode)) {
+    return { code: "NETWORK_FAILURE", cause: info };
+  }
+  return { code: "NETWORK_FAILURE", cause: info };
+}
+
+function userCopyFor(code: NetworkFailureCode): string {
+  switch (code) {
+    case "DNS_FAILURE":
+      return "That domain name couldn't be resolved. Check the spelling — the website may not exist or its DNS isn't configured.";
+    case "TLS_FAILURE":
+      return "The website's security certificate couldn't be validated.";
+    case "CONNECTION_REFUSED":
+      return "The website refused the connection. It may be offline or blocking automated visitors.";
+    case "CONNECTION_RESET":
+      return "The website dropped the connection mid-request. This is often temporary — please try again.";
+    case "TIMEOUT":
+      return "The target website took too long to respond (10 second timeout exceeded).";
+    default:
+      return "Unable to establish a connection to the target website. Check the domain name and try again.";
+  }
+}
+
+/** Transient failures are worth exactly one retry. */
+function isTransient(code: NetworkFailureCode, rawCode: string): boolean {
+  return code === "CONNECTION_RESET" || rawCode === "EAI_AGAIN";
+}
+
+/* ------------------------------------------------------------------ */
+/*  Main fetcher                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Server-side website fetcher with SSRF checking on every redirect hop,
+ * classified network diagnostics, one transient retry, timeout limits,
+ * and size caps.
  */
 export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
   const norm = validateAndNormalizeUrl(targetUrl);
   if (!norm.isValid || !norm.normalizedUrl) {
-    throw new FetchError(norm.error || "Invalid URL", 400, "Please provide a valid, publicly reachable website address.");
+    throw new FetchError(
+      norm.error || "Invalid URL",
+      400,
+      "Please provide a valid, publicly reachable website address.",
+      "NETWORK_FAILURE"
+    );
   }
 
   let currentUrl = norm.normalizedUrl;
+  let previousWasHttps = currentUrl.startsWith("https:");
   let redirectCount = 0;
   const startTime = Date.now();
+  let attempt = 0;
 
   while (redirectCount <= MAX_REDIRECTS) {
     const parsed = new URL(currentUrl);
     if (!isIpSafe(parsed.hostname)) {
-      throw new FetchError("Blocked target host (SSRF)", 422, "Access to private, loopback, or cloud internal destinations is blocked.");
+      throw new FetchError(
+        "Blocked target host (SSRF)",
+        422,
+        "Access to private, loopback, or cloud internal destinations is blocked.",
+        "SSRF_BLOCKED"
+      );
     }
 
     const controller = new AbortController();
@@ -45,7 +165,7 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
         method: "GET",
         headers: {
           "User-Agent": USER_AGENT,
-          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
           "Accept-Language": "en-US,en;q=0.9",
         },
         redirect: "manual",
@@ -55,44 +175,68 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
 
       clearTimeout(timeoutId);
 
-      // Handle Redirects manually to enforce SSRF validation at every hop
+      // Manual redirects: validate + SSRF-check every hop, block downgrades.
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         const location = response.headers.get("location");
         if (!location) {
-          throw new FetchError("Redirect missing location header", 422, "The website returned an invalid redirect response.");
+          throw new FetchError(
+            "Redirect missing location header",
+            422,
+            "The website returned an invalid redirect response.",
+            "REDIRECT_ERROR"
+          );
         }
 
         const nextUrl = new URL(location, currentUrl).toString();
         const nextNorm = validateAndNormalizeUrl(nextUrl);
         if (!nextNorm.isValid || !nextNorm.normalizedUrl) {
-          throw new FetchError("Invalid redirect target URL", 422, "Redirected to an invalid or blocked location.");
+          throw new FetchError(
+            "Invalid redirect target URL",
+            422,
+            "Redirected to an invalid or blocked location.",
+            "REDIRECT_ERROR"
+          );
+        }
+
+        const nextIsHttps = currentUrl.startsWith("https:");
+        const downgrade = previousWasHttps && !nextIsHttps;
+        if (downgrade) {
+          throw new FetchError(
+            "HTTPS → HTTP redirect blocked",
+            422,
+            "The website redirected from a secure address to an insecure one, which Rankly doesn't follow.",
+            "REDIRECT_ERROR"
+          );
         }
 
         currentUrl = nextNorm.normalizedUrl;
+        previousWasHttps = nextIsHttps;
         redirectCount++;
         continue;
       }
 
       const contentType = response.headers.get("content-type") || "";
       if (!contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
-        // If status was not 200, report status error
         if (!response.ok) {
           throw new FetchError(
             `Server responded with HTTP ${response.status}`,
             422,
-            `The target server responded with HTTP status ${response.status} (${response.statusText || "Error"}).`
+            `The target server responded with HTTP status ${response.status} (${response.statusText || "Error"}).`,
+            "HTTP_ERROR"
           );
         }
         throw new FetchError(
           `Unsupported Content-Type: ${contentType}`,
           422,
-          "The target URL does not appear to return an HTML webpage."
+          "The target URL does not appear to return an HTML webpage.",
+          "INVALID_CONTENT"
         );
       }
 
-      // Read buffer with max size limit
+      // Read buffer with max size limit and streaming grace period
       let html = "";
       let totalBytes = 0;
+      const bodyDeadline = Date.now() + FETCH_TIMEOUT_MS + BODY_READ_EXTRA_MS;
 
       if (response.body && typeof response.body.getReader === "function") {
         try {
@@ -108,9 +252,27 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
                 try {
                   reader.cancel();
                 } catch {
-                  // Ignore cancel errors
+                  /* cancel errors ignored */
                 }
-                throw new FetchError("Page payload exceeds maximum limit (2.5MB)", 422, "The webpage HTML exceeds the maximum allowed scan size of 2.5MB.");
+                throw new FetchError(
+                  "Page payload exceeds maximum limit (2.5MB)",
+                  422,
+                  "The webpage HTML exceeds the maximum allowed scan size of 2.5MB.",
+                  "TOO_LARGE"
+                );
+              }
+              if (Date.now() > bodyDeadline) {
+                try {
+                  reader.cancel();
+                } catch {
+                  /* ignore */
+                }
+                throw new FetchError(
+                  "Body read exceeded time budget",
+                  408,
+                  "The target website was too slow delivering its page content.",
+                  "TIMEOUT"
+                );
               }
               chunks.push(value);
             }
@@ -130,7 +292,12 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
       }
 
       if (!html || html.trim().length === 0) {
-        throw new FetchError("Empty response body", 422, "The target website returned an empty HTML document.");
+        throw new FetchError(
+          "Empty response body",
+          422,
+          "The target website returned an empty HTML document.",
+          "EMPTY_RESPONSE"
+        );
       }
       const responseTimeMs = Date.now() - startTime;
 
@@ -154,24 +321,84 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
       };
     } catch (err: unknown) {
       clearTimeout(timeoutId);
-      const message = err instanceof Error ? err.message : String(err);
-      if (err instanceof DOMException && err.name === "AbortError") {
-        throw new FetchError("Connection timed out", 408, "The target website took too long to respond (8 second timeout exceeded).");
+      if (err instanceof FetchError) throw err;
+
+      const { code, cause } = classifyNetworkError(err);
+
+      // One retry for transient network-level failures only.
+      if (attempt === 0 && isTransient(code, cause.code)) {
+        attempt++;
+        console.warn(
+          `[fetchWebsite] Transient failure (${cause.code}) on attempt 1 — retrying: ${currentUrl}`
+        );
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
       }
-      if (err instanceof FetchError) {
-        throw err;
-      }
-      throw new FetchError(`Network failure: ${message}`, 422, "Unable to establish connection to the target website. Check the domain name.");
+
+      // Production-grade diagnostic log — safe fields only.
+      console.error(
+        `[fetchWebsite] Network failure\n` +
+          `  host=${parsed.hostname}\n` +
+          `  url=${currentUrl}\n` +
+          `  code=${code}\n` +
+          `  rawCode=${cause.code}\n` +
+          `  syscall=${cause.syscall ?? "-"}\n` +
+          `  causeHost=${cause.hostname ?? "-"}\n` +
+          `  elapsedMs=${Date.now() - startTime}`
+      );
+
+      throw new FetchError(
+        `Network failure (${code}): ${cause.code}`,
+        502,
+        userCopyFor(code),
+        code
+      );
     }
   }
 
-  throw new FetchError("Exceeded maximum redirects", 422, "The website caused too many redirect loops (> 5 redirects).");
+  throw new FetchError(
+    "Exceeded maximum redirects",
+    422,
+    "The website caused too many redirect loops (> 5 redirects).",
+    "REDIRECT_ERROR"
+  );
+}
+
+/**
+ * Connectivity diagnostic — classifies why a host is unreachable WITHOUT
+ * performing another full page fetch. Runs only after a primary failure.
+ * Returns an actionable internal error code.
+ */
+export async function diagnoseConnectivity(hostname: string): Promise<NetworkFailureCode> {
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 5000);
+  try {
+    // Minimal probe: HEAD to the origin over HTTPS. Node resolves DNS during
+    // this call; the resulting error carries the same classified cause codes.
+    await fetch(`https://${hostname}/`, {
+      method: "HEAD",
+      signal: controller.signal,
+      redirect: "manual",
+      cache: "no-store",
+      headers: { "User-Agent": USER_AGENT },
+    });
+    return "NETWORK_FAILURE"; // reachable here but failed in the main flow — likely content/stage-specific
+  } catch (err: unknown) {
+    clearTimeout(t);
+    const { code } = classifyNetworkError(err);
+    return code === "NETWORK_FAILURE" ? "NETWORK_FAILURE" : code;
+  } finally {
+    clearTimeout(t);
+  }
 }
 
 /**
  * Lightweight helper to fetch robots.txt and sitemap.xml
  */
-export async function fetchAuxiliaryFile(baseUrl: string, path: string): Promise<AuxiliaryFetchResult> {
+export async function fetchAuxiliaryFile(
+  baseUrl: string,
+  path: string
+): Promise<AuxiliaryFetchResult> {
   try {
     const urlObj = new URL(path, baseUrl);
     const check = validateAndNormalizeUrl(urlObj.toString());
