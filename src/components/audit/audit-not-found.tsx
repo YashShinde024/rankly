@@ -106,9 +106,10 @@ export function AuditNotFound({ auditId }: AuditNotFoundProps) {
 
             {/* Main Title & ID */}
             <div className="space-y-3">
-              <h1 className="text-3xl sm:text-4xl font-light tracking-tight text-[#121214]">
-                Audit Report Not Found
-              </h1>
+<h1 className="text-3xl sm:text-4xl font-light tracking-tight text-[#121214]">
+            Audit Report{" "}
+            <span className="spectral-text">Not Found.</span>
+          </h1>
               <p className="text-sm text-[#66666E] leading-relaxed">
                 We couldn&apos;t locate an audit report matching reference{" "}
                 <code className="font-mono px-2 py-0.5 bg-[#F4F4F0] border border-[#EFEFEA] text-[#121214] font-medium text-xs">

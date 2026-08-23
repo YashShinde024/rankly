@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { MailOpen, RefreshCw, ArrowLeft, ShieldCheck } from "lucide-react";
 import { RanklyLogo } from "@/components/ui/rankly-logo";
+import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { useAuth } from "@/components/auth/auth-provider";
 import {
   OnboardingExperience,
@@ -93,7 +94,7 @@ export function OnboardingGate() {
               </span>
             </div>
             <div className="space-y-2">
-              <h1 className="text-2xl font-light tracking-tight">Verify your email</h1>
+              <h1 className="text-2xl font-light tracking-tight">Verify your <span className="spectral-text">email.</span></h1>
               <p className="text-xs text-[#66666E] leading-relaxed">
                 One quick check and your workspace is ready — your onboarding progress is saved.
               </p>
@@ -186,7 +187,7 @@ export function OnboardingGate() {
           >
             <span aria-hidden="true" className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-80" />
             <div className="space-y-2.5">
-              <h1 className="text-xl font-light tracking-tight">We couldn&apos;t finish setting up your workspace.</h1>
+              <h1 className="text-xl font-light tracking-tight">We couldn&apos;t finish setting up your <span className="spectral-text">workspace.</span></h1>
               <p className="text-xs text-[#66666E] leading-relaxed">
                 Your account was created, but Rankly couldn&apos;t load your workspace
                 settings. This is temporary — please try again.
