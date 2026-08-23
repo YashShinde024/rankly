@@ -171,6 +171,29 @@
   box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.06);
 }
 
+/* ─── Hero command bar — refined thin border, spectral edge on focus ─── */
+.command-bar {
+  padding: 1.5px;
+  background: #c9c9c4;
+  transition:
+    background 0.3s ease,
+    box-shadow 0.3s ease;
+}
+.command-bar:focus-within {
+  background: linear-gradient(120deg, #3b82f6, #8b5cf6, #ec4899);
+  box-shadow:
+    0 0 0 4px rgba(139, 92, 246, 0.07),
+    0 12px 32px -12px rgba(139, 92, 246, 0.28);
+}
+.command-bar:focus-within .command-submit {
+  transform: scale(1.03);
+}
+.command-submit {
+  transition:
+    transform 0.25s ease,
+    background-color 0.2s ease;
+}
+
 /* ─── Spectral flow line — information moving through connectors ───
    One slow pulse along a neutral hairline. Hidden under reduced motion
    (the plain hairline remains). */

@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowRight, Check, AlertCircle, Sparkles, Clock, ArrowUpRight } from "lucide-react";
+import { ArrowRight, Check, AlertCircle, Clock, ArrowUpRight, Globe } from "lucide-react";
 import { AuditHeroPreview } from "./audit-hero-preview";
 import { AuthGateModal } from "@/components/auth/auth-gate-modal";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -199,6 +199,21 @@ export function HeroSection() {
     }
   };
 
+  // Prefill from /?url=… (final CTA / shared links). Must run post-mount so
+  // server HTML (empty input) matches the client's first render — no hydration
+  // mismatch; the state update happens after this synchronous read.
+  useEffect(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get("url");
+      const stored = sessionStorage.getItem("rankly_prefill_url");
+      const prefill = q ?? stored ?? "";
+      if (prefill) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setUrl(prefill);
+        sessionStorage.removeItem("rankly_prefill_url");
+      }
+    } catch {}
+  }, []);
   const isScanning = activeStep !== null;
 
   return (
@@ -232,18 +247,17 @@ export function HeroSection() {
             clear, prioritized actions.
           </p>
 
-          {/* Instrument URL Input with Gemini Spectrum Border on CTA */}
+          {/* Command bar — the product entry point */}
           <div className="mt-8 max-w-xl">
             <form
               onSubmit={handleAnalyze}
-              className="relative flex items-center border border-[#121214] bg-white transition-all focus-within:ring-2 focus-within:ring-[#121214]/10"
+              id="analyze"
+              className="command-bar flex items-stretch bg-white"
             >
               <label htmlFor="url-input" className="sr-only">
                 Website URL to audit
               </label>
-              <span className="pl-4 font-mono text-xs text-[#66666E] select-none" aria-hidden="true">
-                ↗
-              </span>
+              <Globe className="self-center pl-4 h-4 w-4 text-[#66666E] select-none shrink-0" aria-hidden="true" />
               <input
                 id="url-input"
                 type="text"
@@ -253,14 +267,14 @@ export function HeroSection() {
                   if (error) setError(null);
                   if (cooldownInfo) setCooldownInfo(null);
                 }}
-                placeholder="https://yourwebsite.com"
+                placeholder="yourwebsite.com"
                 className="w-full bg-transparent px-3 py-3 font-mono text-xs sm:text-sm text-[#121214] placeholder:text-[#9E9EA4] focus:outline-hidden"
                 disabled={isScanning}
                 autoComplete="url"
                 spellCheck={false}
               />
               {/* Primary Analyze Button with subtle animated spectrum border */}
-              <div className="relative p-[1px] rounded-none group shrink-0">
+              <div className="command-submit relative p-[1px] rounded-none group shrink-0 origin-right">
                 <div className="absolute inset-0 spectrum-border opacity-75 group-hover:opacity-100 transition-opacity" />
                 <button
                   type="submit"

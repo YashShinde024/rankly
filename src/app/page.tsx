@@ -1,7 +1,9 @@
 import { Navbar } from "@/components/navbar/navbar";
 import { HeroSection } from "@/components/hero/hero-section";
 import type { Metadata } from "next";
-import { ProblemSection, ModelSection, OutcomesSection, TrustSection } from "@/components/landing/story-sections";
+import { DiscoveryChanged, ReportExplorer, OutcomesSection, TrustSection } from "@/components/landing/story-sections";
+import { SpectralEnding } from "@/components/ui/spectral-ending";
+import { ScoreExample } from "@/components/ui/score-example";
 import { HowItWorksSection } from "@/components/how-it-works/how-it-works-section";
 import { SampleReportPreview } from "@/components/report-preview/sample-report-preview";
 import { FaqAccordion } from "@/components/faq/faq-accordion";
@@ -25,6 +27,14 @@ const faqJsonLd = {
   mainEntity: [
     {
       "@type": "Question",
+      name: "What is Rankly?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Rankly is a website intelligence platform. It analyzes publicly accessible signals from any website and produces a structured report on how clearly that site performs across three discovery systems: traditional search, answer engines, and generative AI.",
+      },
+    },
+    {
+      "@type": "Question",
       name: "What is SEO, AEO, and GEO?",
       acceptedAnswer: {
         "@type": "Answer",
@@ -33,7 +43,7 @@ const faqJsonLd = {
     },
     {
       "@type": "Question",
-      name: "How does Rankly calculate its score?",
+      name: "How does Rankly calculate a score?",
       acceptedAnswer: {
         "@type": "Answer",
         text: "Scores come from deterministic checks against publicly available signals: HTTPS, response timing, canonical tags, robots.txt, sitemaps, metadata, heading structure, schema markup, and more. Every point deduction traces to a specific finding you can inspect. An AI layer explains and prioritizes verified findings — it never invents scores.",
@@ -41,10 +51,10 @@ const faqJsonLd = {
     },
     {
       "@type": "Question",
-      name: "Does Rankly store my website data?",
+      name: "Do I need an account?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "Rankly stores the generated report (scores, findings, metadata) — never your raw HTML or credentials. Reports are retained for up to 30 days; guest reports expire after 7 days.",
+        text: "No. Your first analysis is free without signing up — just enter a URL. Creating a free account unlocks continued analyses, keeps your full audit history in My Reports, and lets you manage your saved reports.",
       },
     },
     {
@@ -57,10 +67,18 @@ const faqJsonLd = {
     },
     {
       "@type": "Question",
-      name: "Can I save reports?",
+      name: "Does Rankly store my reports?",
       acceptedAnswer: {
         "@type": "Answer",
-        text: "Yes. Every report has a shareable link. Guests get one free report kept for 7 days; creating a free account keeps your full audit history in My Reports indefinitely.",
+        text: "Yes. Every report has a shareable link. Guest reports are treated as expired after 7 days; authenticated accounts keep their full audit history in My Reports according to the current retention policy.",
+      },
+    },
+    {
+      "@type": "Question",
+      name: "How does Rankly analyze a website?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Rankly performs read-only fetches of publicly available resources — the page HTML, robots.txt, sitemap.xml, and related public files — then runs deterministic checks against explicit rules. Nothing is injected into your site, no credentials are requested, and your end users are never tracked.",
       },
     },
   ],
@@ -76,14 +94,14 @@ export default function HomePage() {
       <Navbar />
       <HeroSection />
 
-      {/* The problem — discovery is no longer search-only */}
+      {/* The web changed — discovery progression */}
       <Reveal>
-        <ProblemSection />
+        <DiscoveryChanged />
       </Reveal>
 
-      {/* Signature: three layers of visibility */}
+      {/* Signature interactive explorer: pillars + preview */}
       <Reveal>
-        <ModelSection />
+        <ReportExplorer />
       </Reveal>
 
       {/* How the analysis works + product preview */}
@@ -101,7 +119,28 @@ export default function HomePage() {
         <SampleReportPreview />
       </Reveal>
 
-      {/* Strict scoring as differentiator */}
+      {/* Score philosophy — interactive differentiator */}
+      <section>
+        <Reveal>
+          <div className="mx-auto max-w-6xl px-6 pt-4 sm:pt-8 pb-16 sm:pb-24 border-b border-[#EFEFEA]">
+            <div className="max-w-2xl mb-12">
+              <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">
+                Score philosophy
+              </span>
+              <h2 className="mt-3 text-3xl sm:text-4xl font-light tracking-tight leading-tight">
+                A score should be <SpectralEnding>earned.</SpectralEnding>
+              </h2>
+              <p className="mt-4 text-sm text-[#66666E] leading-relaxed">
+                Rankly avoids automatically giving every website a high score. Toggle the
+                signals to feel how findings shape a result.
+              </p>
+            </div>
+          </div>
+          <ScoreExample />
+        </Reveal>
+      </section>
+
+      {/* Transparency */}
       <Reveal>
         <TrustSection />
       </Reveal>
