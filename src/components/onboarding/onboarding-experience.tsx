@@ -569,7 +569,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
           Step 04 — Analysis focus
         </span>
         <h2 className="mt-2 text-2xl sm:text-[2rem] font-light tracking-tight leading-tight">
-          Choose what you want to <SpectralEnding>analyze.</SpectralEnding>
+          Choose what you want to <SpectralEnding>understand.</SpectralEnding>
         </h2>
         <p className="mt-2 text-sm text-[#66666E]">
           Comprehensive covers everything; focused modes go deeper on one layer.
