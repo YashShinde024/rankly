@@ -46,20 +46,10 @@ export function HeroSection() {
       return;
     }
 
-    // ── Flow gate: authentication comes before analysis ──
-    if (!user) {
-      // Guest → auth gate; onboarding happens right after sign-in.
-      try {
-        const u = new URL(inputUrl.startsWith("http") ? inputUrl : `https://${inputUrl}`);
-        setGateHostname(u.hostname);
-      } catch {
-        setGateHostname(null);
-      }
-      setGateOpen(true);
-      return;
-    }
-    if (!profileLoading && profile && !profile.onboardingCompleted) {
-      // Authenticated but hasn't finished workspace setup.
+    // ── Flow: guests analyze immediately (ONE free audit, server-authoritative).
+    // Authentication only gates the SECOND analysis (403 → AuthGateModal).
+    // Authenticated users without completed onboarding set up their workspace first.
+    if (!profileLoading && user && profile && !profile.onboardingCompleted) {
       router.push("/onboarding");
       return;
     }
@@ -89,11 +79,20 @@ export function HeroSection() {
         setActiveStep("saving");
       }, 3200);
 
-      const response = await authenticatedFetch("/api/audit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: inputUrl }),
-      });
+      // Guests: plain same-origin fetch — the httpOnly guest cookie travels
+      // automatically and the SERVER enforces the one-free-audit rule.
+      // Authenticated users: request carries their Firebase ID token.
+      const response = user
+        ? await authenticatedFetch("/api/audit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: inputUrl }),
+          })
+        : await fetch("/api/audit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: inputUrl }),
+          });
 
       clearTimeout(t1);
       clearTimeout(t2);

@@ -70,12 +70,13 @@ export function Navbar() {
   /** Analyze CTA routing: guest ? login; incomplete onboarding ? wizard; else home hero. */
   function handleAnalyzeClick() {
     setMobileOpen(false);
+    // Guests: landing hero input (first audit is free, server-enforced).
     if (!user) {
-      router.push("/login?next=/onboarding");
+      router.push("/");
       return;
     }
-    // While the profile is still loading we cannot know onboarding state —
-    // do nothing rather than guessing and causing a redirect loop.
+    // Authenticated: finish workspace setup before analyzing; returning
+    // completed users analyze directly from the hero.
     if (profileLoading) return;
     if (profile && !profile.onboardingCompleted) {
       router.push("/onboarding");
