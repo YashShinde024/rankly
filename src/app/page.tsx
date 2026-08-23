@@ -2,7 +2,7 @@ import { Navbar } from "@/components/navbar/navbar";
 import { HeroSection } from "@/components/hero/hero-section";
 import type { Metadata } from "next";
 import { DiscoveryChanged, ReportExplorer, OutcomesSection, TrustSection, MeetRankly } from "@/components/landing/story-sections";
-import { SpectralEnding } from "@/components/ui/spectral-ending";
+import { PillarsSection } from "@/components/landing/pillar-triptych";
 import { ScoreExample } from "@/components/ui/score-example";
 import { HowItWorksSection } from "@/components/how-it-works/how-it-works-section";
 import { SampleReportPreview } from "@/components/report-preview/sample-report-preview";
@@ -94,29 +94,29 @@ export default function HomePage() {
       <Navbar />
       <HeroSection />
 
-      {/* The web changed — discovery progression */}
+      {/* 4. The three discovery systems — clear visual relationships */}
+      <Reveal>
+        <PillarsSection />
+      </Reveal>
+
+      {/* 5. How Rankly thinks about visibility — discovery progression */}
       <Reveal>
         <DiscoveryChanged />
       </Reveal>
 
-      {/* Signature interactive explorer: pillars + preview */}
-      <Reveal>
-        <ReportExplorer />
-      </Reveal>
-
-      {/* Meet Rankly — interactive workflow */}
-      <Reveal>
-        <MeetRankly />
-      </Reveal>
-
-      {/* How the analysis works + product preview */}
+      {/* 7. What Rankly checks — the analysis pipeline */}
       <Reveal>
         <HowItWorksSection />
       </Reveal>
 
-      {/* Outcome-first value framing */}
+      {/* 6. Visual report preview — interactive pillar explorer */}
       <Reveal>
-        <OutcomesSection />
+        <ReportExplorer />
+      </Reveal>
+
+      {/* Meet Rankly — interactive workflow (sample insight/actions) */}
+      <Reveal>
+        <MeetRankly />
       </Reveal>
 
       {/* Sample report proof */}
@@ -124,25 +124,30 @@ export default function HomePage() {
         <SampleReportPreview />
       </Reveal>
 
-      {/* Score philosophy — interactive differentiator */}
-      <section>
-        <Reveal>
-          <div className="mx-auto max-w-6xl px-6 pt-4 sm:pt-8 pb-16 sm:pb-24 border-b border-[#EFEFEA]">
-            <div className="max-w-2xl mb-12">
-              <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">
-                Score philosophy
-              </span>
-              <h2 className="mt-3 text-3xl sm:text-4xl font-light tracking-tight leading-tight">
-                A score should be <SpectralEnding>earned.</SpectralEnding>
-              </h2>
-              <p className="mt-4 text-sm text-[#66666E] leading-relaxed">
-                Rankly avoids automatically giving every website a high score. Toggle the
-                signals to feel how findings shape a result.
-              </p>
-            </div>
+      {/* 8. Why Rankly — outcome-first value framing */}
+      <Reveal>
+        <OutcomesSection />
+      </Reveal>
+
+      {/* 9. Score philosophy — interactive differentiator */}
+      <section className="border-b border-[#EFEFEA]">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-4 sm:pt-8 pb-16 sm:pb-24">
+          <div className="max-w-2xl mb-10 sm:mb-12">
+            <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">
+              Score philosophy
+            </span>
+            <h2 className="mt-3 text-2xl sm:text-4xl font-light tracking-tight leading-tight">
+              A score should be earned.
+            </h2>
+            <p className="mt-4 text-sm text-[#66666E] leading-relaxed">
+              Rankly avoids automatically giving every website a high score. Toggle the
+              signals to feel how findings shape a result.
+            </p>
           </div>
-          <ScoreExample />
-        </Reveal>
+          <div className="min-w-0">
+            <ScoreExample />
+          </div>
+        </div>
       </section>
 
       {/* Transparency */}

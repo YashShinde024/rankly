@@ -3,10 +3,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, Eye, EyeOff, MailOpen, RefreshCw } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, MailOpen, RefreshCw } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { GoogleIcon } from "@/components/auth/auth-gate-modal";
-import { AuthExperience } from "@/components/auth/auth-experience";
+import { AuthExperience, MobileSignalContext } from "@/components/auth/auth-experience";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 type Mode = "signin" | "signup" | "forgot" | "verify";
@@ -98,6 +99,26 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [checkingVerified, setCheckingVerified] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [resetSent, setResetSent] = useState(false);
+  const [focusedField, setFocusedField] = useState<string | null>(null);
+  /** Submit phase drives honest button states around real Firebase calls. */
+  const [phase, setPhase] = useState<"idle" | "verifying" | "entering" | "sending">("idle");
+  const [unlocked, setUnlocked] = useState(false);
+
+  const isSignup = mode === "signup";
+  const isForgot = mode === "forgot";
+  const busy = emailLoading || googleLoading;
+  const reduce = useReducedMotion();
+
+  // SIGNAL GATE view key — crossfades the shell without remounting it.
+  const viewKey =
+    mode === "verify"
+      ? "verify"
+      : isForgot
+        ? resetSent
+          ? "forgot-sent"
+          : "forgot"
+        : mode;
 
   // Resend cooldown ticker
   useEffect(() => {
@@ -105,10 +126,6 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
     const t = setInterval(() => setResendCooldown((s) => s - 1), 1000);
     return () => clearInterval(t);
   }, [resendCooldown]);
-
-  const isSignup = mode === "signup";
-  const isForgot = mode === "forgot";
-  const busy = emailLoading || googleLoading;
 
   const strength = useMemo(() => passwordStrength(password), [password]);
   const allRulesPass = strength === PASSWORD_RULES.length;
@@ -139,9 +156,13 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
     setEmailLoading(true);
     try {
       if (isForgot) {
+        setPhase("sending");
+        // Anti-enumeration: resetPassword throws a NEUTRAL message for unknown
+        // accounts (mapResetAuthError) — success and ambiguity look identical.
         await resetPassword(email.trim());
-        setNotice(`Password reset link sent to ${email.trim()}. Check your inbox.`);
+        setResetSent(true);
       } else if (isSignup) {
+        setPhase("verifying");
         const created = await signUpEmail(name, email.trim(), password);
         if (!created.emailVerified) {
           try {
@@ -155,11 +176,14 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
           router.push(next);
         }
       } else {
+        setPhase("verifying");
         const signedIn = await signInEmail(email.trim(), password);
         if (!signedIn.emailVerified) {
           setMode("verify");
           setResendCooldown(45);
         } else {
+          // Identity verified → entering the workspace.
+          setPhase("entering");
           router.push(next);
         }
       }
@@ -167,6 +191,7 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
       setFormError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
       setEmailLoading(false);
+      setPhase("idle");
     }
   }
 
@@ -189,7 +214,9 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
     try {
       const verified = await refreshVerification();
       if (verified) {
-        router.push(next);
+        // Signal completes → "Workspace unlocked" beat → route.
+        setUnlocked(true);
+        setTimeout(() => router.push(next), 900);
       } else {
         setNotice(
           "We haven't detected verification yet. Please click the link in your email, then try again."
@@ -214,33 +241,117 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
   }
 
   /* ------------------------------------------------------------------ */
-  /*  Email verification state                                           */
+  /*  Reset email sent — designed neutral confirmation                   */
+  /* ------------------------------------------------------------------ */
+
+  if (isForgot && resetSent) {
+    return (
+      <AuthExperience mode="forgot" viewKey={viewKey}>
+        <div className="space-y-7 text-center">
+          {/* Signal pulse — spectral line completing into the marker */}
+          <motion.div
+            className="relative mx-auto h-14 w-40"
+            aria-hidden="true"
+          >
+            <span className="absolute left-0 right-0 top-1/2 h-px bg-[#EFEFEA]" />
+            {!reduce && (
+              <motion.span
+                className="absolute top-1/2 -translate-y-1/2 h-[3px] w-10 spectrum-line"
+                initial={{ left: "-12%" }}
+                animate={{ left: "104%" }}
+                transition={{ duration: 1.1, ease: "easeOut" }}
+              />
+            )}
+            <span className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center h-9 w-9 border border-[#EFEFEA] bg-white">
+              <MailOpen className="h-4 w-4 text-[#121214]" aria-hidden="true" />
+            </span>
+            <span className="absolute left-0 top-1/2 -translate-y-1/2 font-mono text-[9px] tracking-widest text-[#B9B9B4]">
+              RESET
+            </span>
+          </motion.div>
+          <div className="space-y-2 text-center">
+            <span className="font-mono text-[10px] uppercase tracking-widest text-[#66666E] block">
+              Reset signal sent
+            </span>
+            <h2 className="text-2xl font-light tracking-tight">Check your inbox.</h2>
+            <p className="text-xs text-[#66666E] leading-relaxed max-w-xs mx-auto">
+              If an account exists for this email, we&apos;ve sent instructions
+              to reset your password.
+            </p>
+          </div>
+          <Link
+            href="/login"
+            onClick={() => setResetSent(false)}
+            className="group w-full inline-flex items-center justify-center gap-2 bg-[#121214] px-4 py-3 min-h-[46px] text-xs font-medium text-white hover:bg-black transition-colors"
+          >
+            Back to sign in
+          </Link>
+        </div>
+      </AuthExperience>
+    );
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Email verification state — SIGNAL SENT                             */
   /* ------------------------------------------------------------------ */
 
   if (mode === "verify") {
     const displayEmail = user?.email || email;
+    // Verified → "Workspace unlocked" beat, then continue automatically.
+    if (unlocked) {
+      return (
+        <AuthExperience mode="verify" viewKey="unlocked">
+          <motion.div
+            initial={reduce ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="space-y-6 text-center w-full"
+            role="status"
+          >
+            <div className="relative mx-auto h-12 w-12">
+              <span aria-hidden="true" className="absolute inset-0 rounded-full border border-violet-300" />
+              <span aria-hidden="true" className="absolute inset-0 rounded-full bg-violet-400/20 animate-ping" />
+              <Check className="absolute inset-0 m-auto h-5 w-5 text-emerald-600" strokeWidth={2.5} />
+            </div>
+            <h2 className="text-2xl font-light tracking-tight">Workspace unlocked.</h2>
+            <p className="text-xs text-[#66666E]">Taking you inside…</p>
+          </motion.div>
+        </AuthExperience>
+      );
+    }
+
     return (
-      <AuthExperience mode="verify">
-        <div className="space-y-8 text-center lg:text-left mx-auto max-w-sm w-full">
-          {/* Minimal outlined envelope with spectral line */}
-          <div className="flex justify-center lg:justify-start">
-            <span className="relative flex items-center justify-center h-14 w-14 border border-[#EFEFEA] bg-white overflow-hidden">
-              <span aria-hidden="true" className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-80" />
-              <MailOpen className="h-5 w-5 text-[#121214]" aria-hidden="true" />
+      <AuthExperience mode="verify" viewKey="verify">
+        <div className="w-full text-center">
+          {/* SIGNAL SENT — spectral pulse completing into the envelope marker */}
+          <motion.div className="relative mx-auto h-14 w-40" aria-hidden="true">
+            <span className="absolute left-0 right-0 top-1/2 h-px bg-[#EFEFEA]" />
+            {!reduce && (
+              <motion.span
+                className="absolute top-1/2 -translate-y-1/2 h-[3px] w-10 spectrum-line"
+                initial={{ left: "-12%" }}
+                animate={{ left: "104%" }}
+                transition={{ duration: 1.1, ease: "easeOut", repeat: Infinity, repeatDelay: 2.4 }}
+              />
+            )}
+            <span className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center h-9 w-9 border border-[#EFEFEA] bg-white">
+              <MailOpen className="h-4 w-4 text-[#121214]" aria-hidden="true" />
             </span>
-          </div>
+            <span className="absolute left-0 top-1/2 -translate-y-1/2 font-mono text-[9px] tracking-widest text-[#B9B9B4]">
+              SIGNAL
+            </span>
+          </motion.div>
 
           <div className="space-y-2.5">
             <span className="font-mono text-[10px] uppercase tracking-widest text-[#66666E] block">
-              Rankly account
+              Signal sent
             </span>
-            <h1 className="text-2xl sm:text-3xl font-light tracking-tight leading-tight">
+            <h2 className="text-2xl sm:text-3xl font-light tracking-tight leading-tight">
               Check your <SpectralEnding>inbox</SpectralEnding>
-            </h1>
+            </h2>
             <p className="text-xs text-[#66666E] leading-relaxed">
               We sent a verification link to{" "}
-              <span className="font-mono text-[#121214]">{maskEmail(displayEmail)}</span>. Your
-              report configuration is saved and waiting.
+              <span className="font-mono text-[#121214]">{maskEmail(displayEmail)}</span>.
+              Confirm it to unlock your workspace.
             </p>
           </div>
 
@@ -258,12 +369,12 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
           <div className="space-y-3 pt-1">
             <button
               type="button"
-              onClick={handleCheckVerified}
+              onClick={() => void handleCheckVerified()}
               disabled={checkingVerified}
               className="group w-full inline-flex items-center justify-center gap-2 bg-[#121214] px-4 py-3 min-h-[46px] text-xs font-medium text-white hover:bg-black transition-colors cursor-pointer disabled:opacity-60 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${checkingVerified ? "animate-spin" : ""}`} aria-hidden="true" />
-              <span>{checkingVerified ? "Checking…" : "I've verified my email"}</span>
+              <span>{checkingVerified ? "Checking…" : "I've verified my email →"}</span>
             </button>
 
             <button
@@ -272,7 +383,7 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
               disabled={resendCooldown > 0}
               className="w-full inline-flex items-center justify-center gap-2 border border-[#D4D4D0] bg-white px-4 py-3 min-h-[46px] text-xs font-medium text-[#121214] hover:border-[#B9B9B4] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
             >
-              {resendCooldown > 0 ? `Resend available in ${resendCooldown}s` : "Resend verification email"}
+              {resendCooldown > 0 ? `Resend available in ${resendCooldown}s` : "Resend email"}
             </button>
           </div>
 
@@ -284,10 +395,10 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
               setPassword("");
               setNotice(null);
             }}
-            className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#8C8C94] hover:text-[#121214] underline underline-offset-2 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#8C8C94] hover:text-[#121214] underline underline-offset-2 cursor-pointer min-h-[44px]"
           >
             <ArrowLeft className="h-3 w-3" aria-hidden="true" />
-            Use a different account
+            Change email
           </button>
         </div>
       </AuthExperience>
@@ -300,35 +411,80 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
 
   const headline = isForgot ? (
     <>
-      Reset your <SpectralEnding>access.</SpectralEnding>
+      Restore <SpectralEnding>access.</SpectralEnding>
     </>
   ) : isSignup ? (
     <>
-      Start with a clearer <SpectralEnding>view.</SpectralEnding>
+      Build your <SpectralEnding>workspace.</SpectralEnding>
     </>
   ) : (
     <>
-      Welcome back to your <SpectralEnding>workspace.</SpectralEnding>
+      Return to your <SpectralEnding>signals.</SpectralEnding>
     </>
   );
-  const subtext = isForgot
-    ? "We'll email you a secure link to choose a new password."
+  const eyebrow = isForgot
+    ? "Restore access"
     : isSignup
-      ? "Free to start. Your first analysis is on us."
-      : "Sign in to open your workspace and reports.";
+      ? "Build your workspace"
+      : "Return to your signals";
+  const subtext = isForgot
+    ? "Enter your email and we'll send a secure reset link."
+    : isSignup
+      ? "Your Rankly workspace starts with a few details."
+      : "Continue where you left off.";
+
+  // Progressive signup: three assembly steps, checked as they complete.
+  const signupSteps = [
+    { n: "01", label: "IDENTITY", done: name.trim().length > 0 },
+    { n: "02", label: "ACCESS", done: EMAIL_RE.test(email.trim()) },
+    { n: "03", label: "WORKSPACE", done: allRulesPass && confirm === password && confirm.length > 0 },
+  ];
+  const signupStepIndex = signupSteps.filter((s) => s.done).length;
+
+  const emailLabel = focusedField === "email" ? "Identity" : "Email";
+  const passwordLabel = focusedField === "password" ? "Access" : "Password";
 
   return (
-    <AuthExperience mode={mode}>
-      <div className="mx-auto max-w-sm w-full space-y-7">
+    <AuthExperience mode={mode} viewKey={viewKey}>
+      <div className="w-full space-y-6">
+        {/* Compact mobile signal context — desktop gets the full rail */}
+        <div className="lg:hidden -mt-1">
+          <MobileSignalContext />
+        </div>
         <div className="space-y-2.5">
           <span className="font-mono text-[10px] uppercase tracking-widest text-[#66666E] block">
-            Rankly account
+            {eyebrow}
           </span>
           <h1 className="text-2xl sm:text-3xl font-light tracking-tight text-[#121214] leading-tight">
             {headline}
           </h1>
           <p className="text-xs text-[#66666E] leading-relaxed">{subtext}</p>
         </div>
+
+        {/* SIGNAL GATE — progressive assembly indicator (signup only) */}
+        {isSignup && (
+          <div className="flex items-center gap-3" aria-label={`Signup progress: step ${signupStepIndex} of 3 complete`}>
+            <span className="font-mono text-[10px] tracking-widest text-[#9E9EA4]">
+              {String(signupStepIndex).padStart(2, "0")} / 03
+            </span>
+            <span className="flex-1 h-px bg-[#EFEFEA] relative overflow-hidden">
+              <span
+                className="absolute left-0 top-0 bottom-0 spectrum-line transition-all duration-300"
+                style={{ width: `${(signupStepIndex / 3) * 100}%` }}
+              />
+            </span>
+            <span className="flex items-center gap-2.5">
+              {signupSteps.map((s) => (
+                <span key={s.n} className="flex items-center gap-1">
+                  {s.done && <Check className="h-3 w-3 text-emerald-600" strokeWidth={3} aria-hidden="true" />}
+                  <span className={`font-mono text-[8px] uppercase tracking-widest ${s.done ? "text-[#121214]" : "text-[#C9C9C4]"}`}>
+                    {s.label}
+                  </span>
+                </span>
+              ))}
+            </span>
+          </div>
+        )}
 
         {/* Google */}
         {!isForgot && (
@@ -375,13 +531,15 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
             </Field>
           )}
 
-          <Field id="auth-email" label="Email" error={fieldErrors.email}>
+          <Field id="auth-email" label={emailLabel} error={fieldErrors.email}>
             <input
               id="auth-email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@company.com"
+              onFocus={() => setFocusedField("email")}
+              onBlur={() => setFocusedField(null)}
+              placeholder="your@email.com"
               autoComplete="email"
               aria-invalid={Boolean(fieldErrors.email)}
               className={inputClass}
@@ -391,7 +549,7 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
           {!isForgot && (
             <div className="space-y-1.5">
               <label htmlFor="auth-password" className="block font-mono text-[10px] uppercase tracking-wider text-[#66666E]">
-                Password
+                {passwordLabel}
               </label>
               <div className="field-frame">
                 <div className="relative flex items-center">
@@ -400,7 +558,9 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
                     type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={isSignup ? "Create a strong password" : "Your password"}
+                    onFocus={() => setFocusedField("password")}
+                    onBlur={() => setFocusedField(null)}
+                    placeholder="••••••••••••"
                     autoComplete={isSignup ? "new-password" : "current-password"}
                     aria-invalid={Boolean(fieldErrors.password)}
                     aria-describedby={isSignup ? "password-rules" : undefined}
@@ -520,11 +680,21 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
             disabled={busy || (isSignup && !allRulesPass)}
             className="group w-full inline-flex items-center justify-center gap-2 bg-[#121214] px-4 py-3 min-h-[46px] text-xs font-medium text-white hover:bg-black transition-colors cursor-pointer disabled:opacity-60 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
           >
-            {emailLoading ? (
-              <span>{isForgot ? "Sending…" : isSignup ? "Creating account…" : "Signing in…"}</span>
+            {phase === "verifying" ? (
+              <>
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <span>Verifying…</span>
+              </>
+            ) : phase === "entering" ? (
+              <>
+                <span className="h-1.5 w-1.5 rounded-full bg-violet-400 animate-pulse" aria-hidden="true" />
+                <span>Entering workspace…</span>
+              </>
+            ) : phase === "sending" ? (
+              <span>Sending signal…</span>
             ) : (
               <>
-                <span>{isForgot ? "Send reset link" : isSignup ? "Create account" : "Sign in"}</span>
+                <span>{isForgot ? "Send reset link →" : isSignup ? "Build workspace →" : "Enter workspace →"}</span>
                 <ArrowRight
                   className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
                   aria-hidden="true"
