@@ -108,9 +108,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await authenticatedFetch("/api/me/profile");
       const data = await res.json().catch(() => null);
-      setProfile(res.ok && data?.success && data.profile ? (data.profile as RanklyProfile) : null);
+      if (res.ok && data?.success && data.profile) {
+        setProfile(data.profile as RanklyProfile);
+        setProfileError(false);
+      } else {
+        setProfile(null);
+        setProfileError(true);
+      }
     } catch {
       setProfile(null);
+      setProfileError(true);
     } finally {
       setProfileLoading(false);
     }
