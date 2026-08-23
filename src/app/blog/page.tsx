@@ -22,8 +22,8 @@ export default function BlogPage() {
           <header>
             <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">Blog</span>
             <h1 className="mt-3 text-3xl sm:text-5xl font-light tracking-tight leading-[1.1]">
-              Notes on{" "}
-              <SpectralEnding>modern visibility.</SpectralEnding>
+              Ideas for the{" "}
+              <SpectralEnding>new web.</SpectralEnding>
             </h1>
             <p className="mt-5 max-w-xl text-sm sm:text-base text-[#66666E] leading-relaxed">
               Practical thinking on search engines, answer engines, generative AI, and
