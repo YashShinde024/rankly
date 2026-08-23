@@ -30,6 +30,8 @@ export interface OnboardingOptionCardProps {
   onSelect: () => void;
   /** Slightly larger emphasis for the primary recommendation row. */
   featured?: boolean;
+  /** Mobile-friendly compact variant: hides the description below sm, tighter padding. */
+  compact?: boolean;
 }
 
 export function OnboardingOptionCard({
@@ -42,6 +44,7 @@ export function OnboardingOptionCard({
   selected,
   onSelect,
   featured = false,
+  compact = false,
 }: OnboardingOptionCardProps) {
   const reduce = useReducedMotion();
 
@@ -88,7 +91,7 @@ export function OnboardingOptionCard({
         </motion.span>
       </span>
 
-      <div className={`p-4 ${featured ? "sm:p-5" : ""} ${description ? "pr-10" : "pr-10"}`}>
+      <div className={`${compact ? "p-3 sm:p-4" : "p-4"} ${featured ? "sm:p-5" : ""} pr-10`}>
         {/* Badge */}
         {badge && (
           <span
@@ -118,7 +121,11 @@ export function OnboardingOptionCard({
               {title}
             </span>
             {description && (
-              <span className="mt-1 block text-[11px] text-[#66666E] leading-relaxed">
+              <span
+                className={`mt-1 block text-[11px] text-[#66666E] leading-relaxed ${
+                  compact ? "hidden sm:block" : ""
+                }`}
+              >
                 {description}
               </span>
             )}

@@ -631,6 +631,26 @@ export async function ensureUserProfile(
   }
 }
 
+/**
+ * Canonical completion write: onboardingCompleted=true + onboardingStep=5.
+ * Called ONLY after the audit pipeline has fully succeeded (save + verified
+ * read-back). The 5-step model is: 1 Identity, 2 Website type, 3 Website,
+ * 4 Focus, 5 Review.
+ */
+export async function markOnboardingComplete(uid: string): Promise<void> {
+  const db = getAdminDb();
+  if (!db) throw new Error("FIREBASE_NOT_CONFIGURED");
+  const now = new Date();
+  await db.collection("users").doc(uid).set(
+    {
+      onboardingCompleted: true,
+      onboardingStep: 5,
+      updatedAt: now,
+    },
+    { merge: true }
+  );
+}
+
 /** Readable profile subset for the signed-in user's own UI. */
 export async function getUserProfileSubset(uid: string): Promise<{
   nickname: string | null;
