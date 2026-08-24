@@ -1,153 +1,180 @@
-# Rankly
+# Rankly — Search & AI Visibility Intelligence
 
-**Website Search, Answer & Generative Engine Visibility Intelligence.**  
-*Know what's holding your website back.*
+Rankly audits any public URL and scores its discoverability across three pillars:
 
-Rankly is an independent software product developed by **Yash Shinde** from **Nyxen** ([https://nyxen.in](https://nyxen.in)).
+- **SEO** — classic search-engine optimization (technical, on-page, content, social)
+- **AEO** — Answer Engine Optimization (featured-snippet / answer-box readiness)
+- **GEO** — Generative Engine Optimization (citation-readiness for AI assistants)
 
----
+Each audit produces a shareable report (`/audit/RKL-XXXX…`) with per-check findings, category and pillar scores, a visibility radar, and prioritized recommendations (AI-generated via Google Gemini with a deterministic fallback). Reports can be exported as PDF.
 
-## 🧭 Architecture & Product Model
+## Tech stack
 
-Rankly analyzes websites across three distinct visibility layers:
+| Layer | Technology |
+| --- | --- |
+| Framework | Next.js 16 (App Router, Turbopack dev server) |
+| UI | React 19, Tailwind CSS v4, Framer Motion, lucide-react |
+| Language | TypeScript 5 |
+| HTML parsing | cheerio |
+| AI | `@google/genai` (Gemini, server-side only) |
+| Backend | Firebase Authentication + Cloud Firestore (`firebase`, `firebase-admin`) |
+| Storage | Vercel Blob (profile photos, legacy audit blobs), optional Upstash KV replication |
+| HTTP fetching | undici (DNS-pinned SSRF-safe dispatcher) |
+| Testing | Vitest |
+| Linting | ESLint 9 + eslint-config-next |
 
-1. **Search Engine Optimization (SEO)**: Technical crawlability, Core Web Vitals TTFB, SSL/TLS, canonical link tags, viewport responsiveness, metadata, and link integrity.
-2. **Answer Engine Optimization (AEO)**: Query intent matching, question-oriented subheadings (`How`, `Why`, `What`), FAQ schemas, and concise answer blocks for Google AI Overviews and featured snippets.
-3. **Generative Engine Optimization (GEO)**: Entity clarity, Schema.org JSON-LD knowledge graph integration, semantic heading trees, and author/publisher provenance for AI models (ChatGPT, Gemini, Perplexity).
+Requires **Node.js >= 20.9**.
 
-Rankly separates deterministic diagnostic observations from artificial intelligence synthesis:
-
-- **Deterministic Rules Engine**: Inspects actual HTTP status codes, headers, DOM structure, canonical tags, heading hierarchies, image alt tags, robots.txt, XML sitemaps, and JSON-LD schemas.
-- **Multi-Pillar Scorer**: Calculates mathematical visibility scores across SEO, AEO, and GEO without asking an LLM to invent metrics.
-- **Gemini AI Layer**: Receives structured findings (never raw HTML) and translates technical bottlenecks into root-cause explanations, prioritized next moves, and suggested copy to deploy.
-- **Graceful Fallback**: If `GEMINI_API_KEY` is not provided or the Gemini API is unreachable, the audit completes deterministically without errors.
-
-```
-Browser
- └──> /onboarding (4-Step Guided Setup & URL Input)
- └──> Next.js 16 Route Handler (POST /api/audit)
-       ├──> SSRF & Protocol Guard (rejects private IPs, loopback, cloud metadata)
-       ├──> IP Rate Limiter (5 audits / IP / hour)
-       ├──> Domain Cooldown & Duplicate Detector (5-minute window)
-       ├──> Concurrency Throttling (max 10 parallel crawler fetches)
-       ├──> Server-Side Fetcher (8s timeout, 2.5MB cap, User-Agent, max 5 redirects)
-       ├──> Parallel Auxiliary Fetcher (/robots.txt, /sitemap.xml)
-       ├──> Cheerio DOM & Metadata Signal Parser
-       ├──> Page Type Classifier (Homepage, Blog, E-commerce, SaaS, Docs, Portfolio)
-        ├──> 26 Deterministic SEO, AEO & GEO Check Modules
-       ├──> Mathematical Multi-Pillar Scorer & Radar Generator
-       ├──> Gemini AI Interpretation (with structured JSON schema & fallback)
-       ├──> Audit Cache & Sanitized Persistence
-       └──> Interactive Intelligence Report (/audit/[id]) & Rankly Index (/explore)
-```
-
----
-
-## 🚀 Core Product Features
-
-### 1. Premium Guided Onboarding (`/onboarding`)
-- **Step 01 / Welcome**: Overview of Search (SEO), Answer (AEO), and Generative (GEO) intelligence.
-- **Step 02 / Website Type**: Classifies site model (SaaS, Business, Portfolio, Blog, E-commerce, Agency).
-- **Step 03 / Target Website**: Direct URL input accepting `yourwebsite.com` or full URLs.
-- **Step 04 / Priority Goals**: Focus on Search, Answers, Generative, or All Three.
-- **Instant Audit Launch**: Clicking *"Analyze my website →"* initiates the live crawl immediately and navigates directly to the generated report.
-
-### 2. Rankly Index (`/explore` & `/explore/[auditId]`)
-- **Live Analytical Directory**: Real, sanitized audit summaries generated from organic product usage without fake placeholder cards.
-- **Hostname Search & Filtering**: Real-time search across analyzed domains with Score (`High 80+`, `Needs Attention <80`) and Pillar filters (`SEO 70+`, `AEO 70+`, `GEO 70+`).
-- **Sanitized Public Summary**: Anonymized detail view at `/explore/[auditId]` showing overall score, 3 pillars, and issue counts without exposing IP addresses or private query parameters.
-
-### 3. Comprehensive Report Information Architecture (`/audit/[id]`)
-- **Executive Diagnostic Summary**: Evidence-based headline and top 3 bottlenecks.
-- **3 Pillar Score Cards**: Traditional Search (SEO), Answer Readiness (AEO), Generative Clarity (GEO).
-- **SVG Visibility Radar & Charts**: 6-axis polygonal radar, findings distribution bar, category bars, and heading structure breakdown.
-- **AEO & GEO Readiness Diagnostics**: Interrogative heading counts, FAQ detection, entity clarity, and extracted visual heading hierarchy tree.
-- **Page Health Snapshot**: Exact values for title length, meta desc length, H1, images missing alt, internal/outbound links, schema types, and word count.
-- **Comprehensive Findings Explorer**: Filterable by Pillar (`SEO`, `AEO`, `GEO`) and Status (`Critical`, `Warnings`, `Passed`) with expandable diagnostic rows.
-- **Rankly AI Interpretation**: Distinct from measured observations, featuring code snippets and deployable suggested copy blocks.
-- **Action Plan (Your Next 3 Moves)**: Top 3 prioritized actions based on verified impact.
-- **Print-Ready PDF Export**: Formatted A4 layout with executive summary, pillars, snapshot tables, and next 3 moves.
-
-### 4. Detailed Findings View (`/audit/[id]/details`)
-- **Full Check-by-Check Breakdown**: Expandable table of all 26 diagnostic checks with status, severity, measured value, expected value, and actionable recommendations.
-- **Contextual Navigation**: Audit local nav bar for switching between report summary and detailed findings.
-
-### 5. About Page (`/about`)
-- **Editorial Overview**: Clear explanation of what Rankly measures and how it differs from SEO-only tools.
-- **Architecture Walkthrough**: Visual breakdown of the deterministic rules engine, multi-pillar scorer, and AI interpretation layer.
-- **Security & Privacy Summary**: Overview of SSRF protection, rate limiting, and data sanitization.
-
-### 6. How It Works (`/how-it-works`)
-- **Step-by-Step Pipeline**: Visual walkthrough of the 6-stage audit process — from URL probing and DNS resolution through DOM parsing, check execution, scoring, and AI synthesis.
-
-### 7. Page Type Classification
-- **Automatic Detection**: Deterministically classifies pages into 7 types based on URL patterns and Schema.org signals: `Homepage`, `Blog / Article`, `E-commerce`, `Product / SaaS`, `Documentation`, `Portfolio`, and `Unknown`.
-- **Adaptive Scoring**: AEO and GEO checks adjust severity thresholds based on detected page type (e.g., author provenance is critical for editorial content but informational for homepages).
-
----
-
-## 🛡️ Anti-Abuse & Security Architecture
-
-1. **IP Rate Limiting**: Strict 5 audits per IP per hour. Returns HTTP `429 Too Many Requests` with `Retry-After` header.
-2. **Domain Cooldown**: 5-minute cooldown per normalized domain to prevent repeat hammering.
-3. **Duplicate Detection**: Returns existing recent audit references when the same domain is requested within the cooldown window.
-4. **Concurrency Protection**: Throttles active concurrent crawler fetches to prevent server exhaustion.
-5. **SSRF Guard**: Blocks loopback, private IPv4/IPv6 ranges, link-local, cloud metadata (`169.254.169.254`), non-HTTP protocols, and re-validates every redirect hop.
-6. **Crawler Guard**: Enforces 8s timeout, 2.5MB payload cap, and `text/html` validation.
-
----
-
-## ⚙️ Environment Variables
-
-Create `.env.local` based on `.env.example`:
+## Getting started
 
 ```bash
-# Google Gemini API Key (Optional: Server-Side AI Interpretation)
-GEMINI_API_KEY=your_gemini_api_key_here
-```
-
-> **Note**: If `GEMINI_API_KEY` is omitted, Rankly will continue to perform full deterministic audits and will automatically generate rule-based fallback recommendations without failing.
-
----
-
-## 🏗️ Tech Stack
-
-| Layer | Technology | Version |
-|-------|-----------|----------|
-| Framework | Next.js (App Router) | 16.3.1 |
-| Runtime | React | 19.2.8 |
-| Language | TypeScript | 5.x |
-| Styling | Tailwind CSS | 4.x |
-| Animation | Framer Motion | 13.x |
-| Icons | Lucide React | 1.32.x |
-| HTML Parser | Cheerio | 1.2.x |
-| AI | Google Gemini (`@google/genai`) | 2.17.x |
-| Testing | Vitest | 4.1.x |
-| IDs | nanoid | 6.x |
-
----
-
-## 🛠️ Local Development & Testing
-
-```bash
-# Install dependencies
 npm install
-
-# Run development server
-npm run dev
-
-# Run Vitest test suites (28/28 unit & integration tests across 7 suites)
-npx vitest run
-
-# Type check
-npx tsc --noEmit
-
-# Build production application
-npm run build
+cp .env.example .env.local   # then fill in real values (see below)
+npm run dev                  # http://localhost:3000
 ```
 
----
+### Scripts
 
-## 📄 License & Attribution
+| Script | Purpose |
+| --- | --- |
+| `npm run dev` | Start the dev server (Turbopack) |
+| `npm run build` | Production build |
+| `npm start` | Serve the production build |
+| `npm run lint` | Run ESLint |
+| `npm test` | Run all Vitest suites once |
+| `npm run test:watch` | Vitest in watch mode |
 
-Created by **Yash Shinde** from **Nyxen** ([https://nyxen.in](https://nyxen.in) · [https://yashshinde.is-a.dev](https://yashshinde.is-a.dev)).
+## Environment variables
+
+Copy `.env.example` to `.env.local`. The example file must contain **placeholders only** — never commit real credentials. All server secrets go to Vercel → Settings → Environment Variables in production.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_FIREBASE_API_KEY` / `_AUTH_DOMAIN` / `_PROJECT_ID` / `_STORAGE_BUCKET` / `_MESSAGING_SENDER_ID` / `_APP_ID` | Yes | Firebase client SDK config (public by design) |
+| `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | Yes (server) | Firebase Admin SDK service account. Keep literal `\n` sequences in the private key — `src/lib/firebase/admin.ts` converts them to newlines. Never prefix with `NEXT_PUBLIC_`. |
+| `GUEST_COOKIE_SECRET` | Yes (prod) | Secret used to sign httpOnly guest identity cookies. Generate: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `GEMINI_API_KEY` | Optional | Enables AI recommendations; the engine falls back to deterministic output without it |
+| `BLOB_READ_WRITE_TOKEN` (+ `BLOB_STORE_ID`) | Optional | Vercel Blob for profile photo uploads and durable audit blobs. Without it `/api/me/photo` answers 503 and users skip photos. |
+| `RESEND_API_KEY`, `CONTACT_EMAIL_TO`, `CONTACT_EMAIL_FROM` | Optional | Contact-form delivery. Without Firestore AND Resend the endpoint reports `DELIVERY_UNAVAILABLE` rather than storing PII publicly. |
+| `DIAG_SECRET` | Optional | Gates `GET /api/diag/net`; requests need an `x-diag-key` header match or receive an indistinguishable 404. Leave unset to keep the endpoint locked. |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_*`) | Optional | Extra KV replication layer for audits/cooldowns |
+| `STORAGE_PATH` | Optional | Overrides the local storage directory (dev only) |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` | Optional | Support address shown on the contact page |
+
+If any real key was ever committed or shared, rotate it (Firebase console → Service accounts → new private key; Google AI Studio → recreate API key).
+
+## Project structure
+
+```
+src/
+├─ app/                      # Next.js App Router
+│  ├─ page.tsx               # Landing page
+│  ├─ about/ account/ blog/ contact/ how-it-works/ legal/
+│  ├─ login/ signup/ forgot-password/ onboarding/
+│  ├─ my-reports/            # Signed-in user's report dashboard
+│  ├─ audit/[id]/            # Report viewer (+ details subpage)
+│  ├─ resources/             # Content hub (+ [category]/[slug], library/[id])
+│  ├─ layout.tsx globals.css robots.ts sitemap.ts not-found.tsx
+│  └─ api/                   # Route handlers (see API reference)
+├─ components/               # Landing sections, feature widgets, ui/ primitives,
+│                            # navbar, footer, auth, onboarding, reports, legal…
+├─ content/                  # Static content data (blog, resource library)
+├─ lib/
+│  ├─ seo/                   # Audit pipeline: fetcher → parser → checks/* → analyzer → scorer
+│  ├─ ai/                    # Gemini client + prompt builder
+│  ├─ security/              # SSRF validation, rate limiter, safe dispatch
+│  ├─ firebase/              # admin SDK, client SDK, firestore repository, errors
+│  ├─ store/                 # AuditPersistenceEngine (Blob / filesystem / KV layers)
+│  ├─ pdf/                   # Print-ready report HTML generator
+│  ├─ auth/                  # Guest cookie issuing / verification
+│  ├─ api/                   # Strict JSON body validation, image validation
+│  ├─ account/ client/       # Account guards, client-side audit cache
+│  └─ demo-data.ts url.ts utils.ts
+└─ types/audit.ts            # Shared domain types (SeoAuditReport et al.)
+tests/                       # Vitest suites (unit + API contract tests)
+firestore.rules              # Deny-by-default Firestore security rules
+firebase.json                # Firebase deploy config (rules)
+```
+
+## How an audit works
+
+1. **Request** — `POST /api/audit` accepts `{ url, websiteType?, goals? }` as strict JSON (≤ 8 KB).
+2. **Validation** — `validateAndNormalizeUrl` canonicalizes and SSRF-checks the target; rate limits apply only to *new* audits.
+3. **Fetch** — DNS-pinned safe dispatcher (undici) retrieves the page plus auxiliary files (robots.txt, sitemap).
+4. **Parse** — cheerio builds a `ParsedSeoDoc` (headings, links, images, meta, JSON-LD, AEO/GEO signals).
+5. **Analyze** — rule modules under `src/lib/seo/checks/` evaluate technical, on-page, content, social, AEO, and GEO checks.
+6. **Score** — `scorer` computes category scores, pillar verdicts (SEO/AEO/GEO), deductions, breakdowns, and the visibility radar.
+7. **Enrich** — Gemini generates prioritized, actionable recommendations when `GEMINI_API_KEY` is set; otherwise deterministic copy is produced.
+8. **Persist** — the report is stored in Firestore under its public code `RKL-<hex>` by the Admin SDK, and a 7-day per-domain cooldown is recorded. Subsequent requests for the same domain reuse the existing report at no quota cost.
+
+Report IDs are collision-resistant (`RKL-` prefix + CSPRNG hex). Report URLs are stable: `/audit/RKL-A1B2C3`.
+
+## Persistence model
+
+- **Source of truth:** Cloud Firestore collections (Admin SDK writes only):
+  - `users/{uid}` — profile, onboarding state, account lifecycle fields
+  - `audits/{auditId}` — full report, index card, ownership, visibility (`public`/`private`); guest docs carry a 7-day expiry
+  - `domains/{hostname}` — 7-day audit cooldown source of truth
+  - `guests/{guestId}` — guest free-analysis consumption flag
+- **Secondary layer:** `AuditPersistenceEngine` (`src/lib/store/persistence.ts`) mirrors audits to Vercel Blob in production, the local `.data/` directory in development, `/tmp` as best-effort cache on serverless, with optional Upstash KV replication and a 30-day blob retention sweep.
+
+## API reference
+
+All routes live under `src/app/api/`. Auth is enforced server-side against verified Firebase ID tokens.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| POST | `/api/audit` | Run a new audit (SSRF-checked, rate-limited) |
+| GET | `/api/audit?url=…` | Zero-side-effect reuse check against the domain cooldown; never consumes quota and never reveals another user's private report |
+| GET | `/api/audit/[id]` | Fetch a report by `RKL-` code or domain; private reports are owner-only |
+| GET | `/api/audit/[id]/pdf` | PDF export of a report |
+| POST | `/api/auth/gate` | Guest eligibility gate (sets signed guest cookie) |
+| POST | `/api/users/sync` | Sync Firebase Auth user into its Firestore profile |
+| GET | `/api/me/profile` | Current user's profile |
+| POST / DELETE | `/api/me/photo` | Upload / remove profile photo (Vercel Blob, validated images) |
+| GET | `/api/me/reports` | List the current user's reports |
+| POST | `/api/me/onboarding-complete` | Mark onboarding complete |
+| POST | `/api/account/deactivate` | Deactivate account |
+| POST | `/api/account/reactivate` | Reactivate account |
+| POST | `/api/account/delete` | Delete account (recent-login enforced) |
+| POST | `/api/audits/link-guest` | Attach prior guest audits to the signed-in account |
+| POST | `/api/contact` | Contact form (Firestore + optional Resend email) |
+| GET | `/api/health` | Liveness check |
+| GET | `/api/diag/net` | Outbound-connectivity diagnostics, gated by `DIAG_SECRET` |
+
+## Security posture
+
+- **SSRF protection:** strict URL normalization plus a DNS-pinned fetch dispatcher; internal/private targets are rejected (covered by `tests/ssrf.test.ts`).
+- **Abuse controls:** layered rate limiting (per-user, per-guest, per-IP daily allowance, hourly windows). Successful same-domain reuse never consumes quota.
+- **Firestore rules are deny-by-default:** clients can read only their own profile; every other collection is fully opaque. All authorization happens in API routes against verified tokens; document IDs are not authorization.
+- **Private-by-default visibility:** another user's private report is never revealed — existence is indistinguishable from "not found".
+- **Guest identity:** signed httpOnly cookies derived from `GUEST_COOKIE_SECRET`.
+- **Account lifecycle:** deactivate/reactivate/delete transitions run exclusively in token-verified routes with recent-login enforcement.
+- **Headers:** `Cross-Origin-Opener-Policy: same-origin-allow-popups` globally for Firebase popup auth compatibility.
+
+See `firestore.rules` and `FIREBASE-SETUP.md` for the full policy.
+
+## Testing
+
+```bash
+npm test
+```
+
+Suites cover SSRF defenses (`ssrf`), anti-abuse/rate limiting (`anti-abuse`), Firestore repository behavior (`firestore-repo`), persistence layers (`persistence`), audit API contracts (`api-audit`, `api-audit-reuse`, `api-validation`), PDF access control (`pdf-auth`), image upload validation, SEO checks, AI fallback, profile links, resource library, URL normalization, and more. Config: `vitest.config.ts` (`@` alias → `src`, `server-only` stubbed).
+
+## Deployment
+
+1. Import the repo into Vercel and set the environment variables above (Project → Settings → Environment Variables).
+2. Deploy Firestore rules:
+   ```bash
+   npm i -g firebase-tools
+   firebase login
+   firebase deploy --only firestore:rules
+   ```
+3. In Firebase console → Authentication → Settings → Authorized domains, add `localhost`, your production domain, and any Vercel preview domains you want sign-in on.
+4. `next.config.ts` already externalizes `firebase-admin`, `jose`, `jwks-rsa`, and `undici` (`serverExternalPackages`) — do not remove this; bundling them breaks the serverless runtime. The audit route runs with a 30 s `maxDuration` on Vercel.
+
+## Further documentation
+
+- [`FIREBASE-SETUP.md`](./FIREBASE-SETUP.md) — Firebase project config, Firestore data model, rules deployment, retention policy
+- [`AGENTS.md`](./AGENTS.md) — contributor note: this project uses Next.js 16 with breaking changes vs older releases; consult `node_modules/next/dist/docs/` before writing framework-level code
