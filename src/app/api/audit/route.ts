@@ -891,3 +891,67 @@ export async function POST(req: NextRequest) {
     antiAbuse.releaseConcurrency();
   }
 }
+
+/**
+ * READ-ONLY reuse check (`GET /api/audit?url=…`).
+ *
+ * Lets the onboarding UI truthfully say "Already analyzed" BEFORE any
+ * analysis is implied, instead of discovering reuse only after the user
+ * presses Analyze. Mirrors POST section 4d exactly:
+ *  - same canonicalization/SSRF validation;
+ *  - same 7-day cooldown window;
+ *  - same visibility rule (another user's private report is NEVER revealed);
+ *  - zero side effects: no quota consumption, no claims, no writes.
+ * A failed check returns success:false and the client falls back to the
+ * normal flow — the check is a UX hint, never authoritative.
+ */
+export async function GET(req: NextRequest) {
+  const rawUrl = req.nextUrl.searchParams.get("url") ?? "";
+  const validation = validateAndNormalizeUrl(rawUrl);
+  if (!validation.isValid || !validation.normalizedUrl || !validation.domain) {
+    return NextResponse.json({ success: false, error: "INVALID_URL" }, { status: 400 });
+  }
+
+  const db = getAdminDb();
+  if (!db) return NextResponse.json({ success: true, reused: false });
+
+  // Optional auth — guests may check their own (public/guest) reports too.
+  let authCtx: AuthContext | null = null;
+  try {
+    authCtx = await verifyAuthToken(req.headers.get("authorization"));
+  } catch (err) {
+    if (err instanceof FirebaseAdminUnavailableError) {
+      return NextResponse.json({ success: false, error: "FIREBASE_ADMIN_UNAVAILABLE" }, { status: 503 });
+    }
+    throw err;
+  }
+
+  try {
+    const cooldown = await getDomainCooldown(validation.domain);
+    if (
+      cooldown?.latestAuditId &&
+      cooldown.lastAuditAtMs > 0 &&
+      Date.now() - cooldown.lastAuditAtMs < DOMAIN_COOLDOWN_MS
+    ) {
+      const existing = await getAuditFromFirestore(cooldown.latestAuditId).catch(() => null);
+      if (existing && isReportAccessible(existing, authCtx?.uid ?? null)) {
+        return NextResponse.json({
+          success: true,
+          reused: true,
+          auditId: cooldown.latestAuditId,
+          domain: validation.domain,
+          analyzedAt: existing.createdAtMs ? new Date(existing.createdAtMs).toISOString() : null,
+          nextAllowedAt: cooldown.nextAllowedAtMs
+            ? new Date(cooldown.nextAllowedAtMs).toISOString()
+            : null,
+        });
+      }
+    }
+    // Not reusable for THIS requester — deliberately indistinguishable from
+    // "no report exists" so private-report existence is never leaked.
+    return NextResponse.json({ success: true, reused: false });
+  } catch (err) {
+    console.error("[GET /api/audit] Reuse check failed:", err);
+    return NextResponse.json({ success: false, error: "CHECK_FAILED" }, { status: 503 });
+  }
+}

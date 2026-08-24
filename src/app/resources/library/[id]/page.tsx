@@ -1,0 +1,226 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { ArrowUpRight } from "lucide-react";
+import { Navbar } from "@/components/navbar/navbar";
+import { Footer } from "@/components/footer/footer";
+import {
+  getLibraryResource,
+  libraryHref,
+  relatedResources,
+  RESOURCE_LIBRARY,
+  type LibraryResource,
+} from "@/content/resource-library";
+
+const SITE_URL = "https://rankly.nyxen.in";
+
+interface DetailParams {
+  params: Promise<{ id: string }>;
+}
+
+/** One route per curated entry — no placeholders. */
+export function generateStaticParams() {
+  return RESOURCE_LIBRARY.map((r) => ({ id: r.id }));
+}
+
+export async function generateMetadata({ params }: DetailParams): Promise<Metadata> {
+  const { id } = await params;
+  const resource = getLibraryResource(id);
+  if (!resource) return {};
+  return {
+    title: `${resource.title} — ${resource.source} | Rankly Resources`,
+    description: resource.description,
+    alternates: { canonical: libraryHref(resource) },
+    openGraph: {
+      title: `${resource.title} | Rankly Resource Library`,
+      description: resource.description,
+      url: `${SITE_URL}${libraryHref(resource)}`,
+      type: "website",
+    },
+    robots: { index: true, follow: true },
+  };
+}
+
+export default async function LibraryDetailPage({ params }: DetailParams) {
+  const { id } = await params;
+  const resource = getLibraryResource(id);
+  if (!resource) notFound();
+
+  // Rankly-authored entries already have full detail pages — the library
+  // entry simply forwards there (single canonical destination per resource).
+  if (!resource.url.startsWith("http")) {
+    redirect(resource.url);
+  }
+
+  const related = relatedResources(resource);
+  const offSiteLabel = `${resource.title} — official site (opens in a new tab)`;
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        name: `${resource.title} — ${resource.source}`,
+        description: resource.description,
+        url: `${SITE_URL}${libraryHref(resource)}`,
+        isPartOf: { "@type": "CollectionPage", name: "Rankly Resource Library", url: `${SITE_URL}/resources` },
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Home", item: SITE_URL },
+          { "@type": "ListItem", position: 2, name: "Resources", item: `${SITE_URL}/resources` },
+          {
+            "@type": "ListItem",
+            position: 3,
+            name: resource.title,
+            item: `${SITE_URL}${libraryHref(resource)}`,
+          },
+        ],
+      },
+    ],
+  };
+
+  return (
+    <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
+      <Navbar />
+      <main className="flex-1">
+        <article className="mx-auto w-full max-w-3xl px-6 pt-12 pb-16">
+          {/* Breadcrumb */}
+          <nav aria-label="Breadcrumb" className="font-mono text-[11px] uppercase tracking-widest text-[#66666E]">
+            <ol className="flex flex-wrap items-center gap-2">
+              <li><Link href="/resources" className="hover:text-[#121214]">Resources</Link></li>
+              <li aria-hidden="true">/</li>
+              <li>Library</li>
+            </ol>
+          </nav>
+
+          {/* Header */}
+          <header className="mt-8">
+            <div className="flex items-center justify-between gap-4">
+              <span
+                aria-hidden="true"
+                className="flex items-center justify-center h-11 w-11 border border-[#EFEFEA] bg-white text-[#66666E]"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="h-5 w-5">
+                  <circle cx="8" cy="8" r="5.5" />
+                  <circle cx="8" cy="8" r="1.6" />
+                </svg>
+              </span>
+              <span className="font-mono text-[10px] uppercase tracking-widest text-[#9E9EA4]">
+                {resource.category} · {resource.type}
+              </span>
+            </div>
+            <h1 className="mt-5 text-2xl sm:text-4xl font-light tracking-tight leading-[1.15] break-words">
+              {resource.title}
+            </h1>
+            <p className="mt-3 font-mono text-xs text-[#66666E]">
+              Published by <span className="text-[#121214]">{resource.source}</span> ·{" "}
+              {resource.freeStatus}
+              {resource.official ? " · Official" : ""}
+            </p>
+          </header>
+
+          {/* Original Rankly introduction */}
+          <p className="mt-8 text-sm sm:text-base text-[#3B3B40] leading-relaxed">
+            {resource.description}
+          </p>
+
+          <hr className="my-8 border-[#EFEFEA]" />
+
+          <section aria-labelledby="why-heading" className="space-y-8">
+            <div>
+              <h2 id="why-heading" className="font-mono text-[11px] uppercase tracking-widest text-[#121214]">
+                Why it matters
+              </h2>
+              <p className="mt-3 text-sm text-[#66666E] leading-relaxed">{resource.whyItMatters}</p>
+            </div>
+
+            <div>
+              <h2 className="font-mono text-[11px] uppercase tracking-widest text-[#121214]">What it helps with</h2>
+              <ul className="mt-3 space-y-2.5">
+                {resource.whatItHelps.map((item, i) => (
+                  <li key={i} className="flex gap-3 text-sm text-[#3B3B40] leading-relaxed">
+                    <span
+                      aria-hidden="true"
+                      className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-gradient-to-r from-blue-500 via-violet-500 to-pink-500 opacity-70"
+                    />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Official link — clearly attributed to the publisher */}
+            <a
+              href={resource.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={offSiteLabel}
+              className="group inline-flex items-center gap-2 min-h-[44px] bg-[#121214] text-white px-6 py-3 text-xs font-medium hover:bg-black transition-colors"
+            >
+              Open {resource.title}
+              <ArrowUpRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" aria-hidden="true" />
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+            <p className="text-[11px] text-[#9E9EA4] font-mono">
+              Hosted by {resource.source}. Rankly describes this resource but does
+              not reproduce its content.
+            </p>
+          </section>
+
+          {/* Related resources */}
+          <section aria-labelledby="related-heading" className="mt-14 border-t border-[#EFEFEA] pt-8">
+            <h2 id="related-heading" className="font-mono text-[11px] uppercase tracking-widest text-[#121214]">
+              Related resources
+            </h2>
+            <ul className="mt-4 divide-y divide-[#EFEFEA] border-t border-b border-[#EFEFEA]">
+              {related.map((r) => (
+                <li key={r.id}>
+                  <Link
+                    href={libraryHref(r)}
+                    className="group flex items-center justify-between gap-3 py-3.5 hover:bg-white focus:outline-none focus-visible:bg-white transition-colors px-1 -mx-1"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium group-hover:text-[#2563EB] transition-colors break-words">
+                        {r.title}
+                      </span>
+                      <span className="block font-mono text-[10px] text-[#8C8C94] mt-0.5 truncate">
+                        {r.source} · {r.type}
+                      </span>
+                    </span>
+                    <ArrowUpRight
+                      className="shrink-0 h-3.5 w-3.5 text-[#C9C9C4] group-hover:text-[#2563EB] transition-colors"
+                      aria-hidden="true"
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {/* Analyze CTA — compact */}
+          <section className="mt-12 border border-[#EFEFEA] bg-white p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <p className="text-sm text-[#66666E] leading-relaxed max-w-sm">
+              See how your website scores on these foundations with a free Rankly audit.
+            </p>
+            <Link
+              href="/?url="
+              className="inline-flex items-center justify-center shrink-0 min-h-[44px] border border-[#121214] bg-white text-[#121214] px-6 py-3 text-xs font-medium hover:bg-[#121214] hover:text-white transition-colors"
+            >
+              Analyze website →
+            </Link>
+          </section>
+        </article>
+      </main>
+      <Footer />
+    </div>
+  );
+}
+
+/** Exported for tests/type-safety consumers; unused at runtime. */
+export type { LibraryResource };

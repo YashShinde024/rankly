@@ -52,13 +52,14 @@
   }
 }
 
+/* Strict Rankly spectral identity: blue → purple → pink ONLY.
+   No extra hue stops — the perimeter must never read as a rainbow. */
 .spectrum-border {
   background: linear-gradient(
     90deg,
     #3B82F6,
     #8B5CF6,
     #EC4899,
-    #F97316,
     #3B82F6
   );
   background-size: 300% 300%;
@@ -71,7 +72,6 @@
     rgba(59, 130, 246, 0.4),
     rgba(139, 92, 246, 0.4),
     rgba(236, 72, 153, 0.4),
-    rgba(249, 115, 22, 0.4),
     rgba(59, 130, 246, 0.4)
   );
   background-size: 300% 300%;

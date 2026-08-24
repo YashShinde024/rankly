@@ -30,13 +30,46 @@ function formatAnalyzedLabel(iso: string): string {
 
 export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded = false, analyzedAt }: AuditHeaderProps) {
   const [copied, setCopied] = useState(false);
-  const [downloading, setDownloading] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const [downloadState, setDownloadState] = useState<"idle" | "preparing" | "downloaded">("idle");
   const [exportError, setExportError] = useState<string | null>(null);
   const { getIdToken } = useAuth();
 
-  const handleCopyLink = () => {
-    if (typeof window !== "undefined") {
-      navigator.clipboard.writeText(window.location.href);
+  /**
+   * Clipboard with fallback: `navigator.clipboard` is unavailable in
+   * non-secure contexts and older browsers, so a hidden-textarea
+   * `execCommand("copy")` path keeps the control functional everywhere.
+   */
+  const copyWithFallback = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fall through to the legacy path
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleCopyLink = async () => {
+    if (typeof window === "undefined") return;
+    const ok = await copyWithFallback(window.location.href);
+    setCopyFailed(!ok);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
@@ -54,8 +87,8 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
    * public URLs are created; private reports stay owner-only server-side.
    */
   const handleExportPdf = async () => {
-    if (downloading) return;
-    setDownloading(true);
+    if (downloadState === "preparing") return;
+    setDownloadState("preparing");
     setExportError(null);
     try {
       const token = await getIdToken();
@@ -82,10 +115,10 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
       document.body.removeChild(link);
       // Revoke on a delay so slow browsers finish writing the file first.
       setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+      setDownloadState("downloaded");
     } catch (err) {
+      setDownloadState("idle");
       setExportError(err instanceof Error ? err.message : "Couldn't generate the audit document. Please try again.");
-    } finally {
-      setDownloading(false);
     }
   };
 
@@ -132,16 +165,26 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
           <div className="flex items-center gap-2 sm:gap-3 text-xs font-mono">
             <button
               onClick={() => void handleExportPdf()}
-              disabled={downloading}
+              disabled={downloadState === "preparing"}
               className="inline-flex items-center gap-1.5 bg-[#121214] text-white px-3.5 py-1.5 text-xs font-medium hover:bg-black transition-colors disabled:opacity-60"
               title="Download print-ready audit document"
             >
-              <Download className="h-3.5 w-3.5" />
-              <span>{downloading ? "Preparing…" : "Export PDF"}</span>
+              {downloadState === "downloaded" ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {downloadState === "preparing"
+                  ? "Preparing…"
+                  : downloadState === "downloaded"
+                    ? "Downloaded"
+                    : "Export PDF"}
+              </span>
             </button>
 
             <button
-              onClick={handleCopyLink}
+              onClick={() => void handleCopyLink()}
               className="inline-flex items-center gap-1.5 border border-[#EFEFEA] bg-white px-3 py-1.5 text-[#66666E] hover:text-[#121214] hover:border-[#121214] transition-colors"
             >
               {copied ? (
@@ -159,18 +202,35 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
           </div>
         </div>
 
-        {/* Export error strip — reserved-height-free inline feedback */}
-        {exportError && (
-          <div
-            role="alert"
-            className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-mono flex items-start gap-2"
-          >
+        {/* Copy failure — clipboard unavailable; the URL remains selectable */}
+        {copyFailed && !copied && (
+          <div role="status" className="p-2.5 bg-amber-50 border border-amber-200 text-amber-900 text-xs font-mono flex items-start gap-2">
             <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" aria-hidden="true" />
-            <span>{exportError}</span>
+            <span>Copying isn&apos;t available in this browser — copy the address bar URL manually.</span>
           </div>
         )}
 
-        {/* Domain Title & Real Measured Diagnostics */}
+        {/* Export failure with explicit retry — never a silent dead end */}
+        {exportError && (
+          <div
+            role="alert"
+            className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-mono flex flex-wrap items-center gap-x-4 gap-y-2"
+          >
+            <span className="flex items-start gap-2 flex-1 min-w-[200px]">
+              <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" aria-hidden="true" />
+              <span>{exportError}</span>
+            </span>
+            <button
+              onClick={() => void handleExportPdf()}
+              disabled={downloadState === "preparing"}
+              className="inline-flex items-center gap-1 min-h-[32px] px-3 border border-rose-300 bg-white text-rose-900 font-medium hover:border-rose-400 transition-colors disabled:opacity-60"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* Domain Title — date first, then the score anchor below */}
         <div className="mt-2 flex flex-col md:flex-row md:items-baseline justify-between gap-6">
           <div>
             <div className="flex flex-wrap items-baseline gap-3">
@@ -190,16 +250,12 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
               )}
             </div>
 
-            {/* Factual Audit Metadata Strip */}
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-[#66666E]">
-              <span>Scanned {analyzedLabel}</span>
-              <span>·</span>
-              <span>{report.technicalDetails.protocol}</span>
-              <span>·</span>
-              <span className="text-emerald-700">{report.technicalDetails.httpStatus} OK</span>
-              <span>·</span>
-              <span>{report.technicalDetails.responseTimeMs} ms TTFB</span>
-            </div>
+            {/* Authoritative analyzed date — Firestore createdAt */}
+            {analyzedLabel && (
+              <p className="mt-2 font-mono text-xs text-[#66666E]" title={analyzedAt ?? undefined}>
+                Analyzed {analyzedLabel}
+              </p>
+            )}
           </div>
 
           {/* Navigation Views */}
@@ -225,6 +281,46 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
               Diagnostics
             </Link>
           </nav>
+        </div>
+
+        {/* OVERALL SCORE ANCHOR — the visual center of the report. Deterministic
+            scores only; AI interpretation never appears beside them. */}
+        <div className="border border-[#EFEFEA] bg-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-8">
+          <div className="flex items-baseline gap-3 shrink-0">
+            <span className="font-mono text-5xl sm:text-6xl font-light tracking-tight text-[#121214] tabular-nums leading-none">
+              {report.overallScore}
+            </span>
+            <span className="font-mono text-xs uppercase tracking-widest text-[#8C8C94] leading-tight">
+              / 100<br />Overall
+            </span>
+          </div>
+          <div aria-hidden="true" className="hidden sm:block h-10 w-px bg-[#EFEFEA]" />
+          <dl className="grid grid-cols-3 gap-4 sm:gap-8 flex-1 min-w-0">
+            {(
+              [
+                ["SEO", report.pillars.seo.score],
+                ["AEO", report.pillars.aeo.score],
+                ["GEO", report.pillars.geo.score],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dd className="font-mono text-xl sm:text-2xl font-light text-[#121214] tabular-nums">{value}</dd>
+                <dt className="mt-0.5 font-mono text-[9px] sm:text-[10px] uppercase tracking-wider text-[#8C8C94]">
+                  {label}
+                </dt>
+              </div>
+            ))}
+          </dl>
+        </div>
+
+        {/* Lower-level diagnostics stay BELOW the score — never a metadata wall
+            before it on small screens. */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[#8C8C94] -mt-2">
+          <span>{report.technicalDetails.protocol}</span>
+          <span aria-hidden="true">·</span>
+          <span className="text-emerald-700">{report.technicalDetails.httpStatus} OK</span>
+          <span aria-hidden="true">·</span>
+          <span>{report.technicalDetails.responseTimeMs} ms TTFB</span>
         </div>
       </div>
     </header>

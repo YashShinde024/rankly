@@ -64,12 +64,28 @@ export function OnboardingOptionCard({
             : "border-[#EFEFEA] hover:border-[#C9C9C4] hover:bg-[#FCFCFB]"
         }`}
     >
-      {/* Selected accent — absolute, zero layout impact */}
+      {/* Selected accent — absolute, zero layout impact. A 1px animated
+          spectral perimeter (blue→purple→pink) communicates "this area is
+          active" without rainbow-filling the card. Degrades to a solid dark
+          border under reduced motion (see globals.css). */}
       {selected && (
-        <span
-          aria-hidden="true"
-          className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-90"
-        />
+        <>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 spectrum-border"
+            style={{
+              padding: "1px",
+              WebkitMask:
+                "linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)",
+              WebkitMaskComposite: "xor",
+              maskComposite: "exclude",
+            }}
+          />
+          <span
+            aria-hidden="true"
+            className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-90"
+          />
+        </>
       )}
 
       {/* Consistent check position — absolute top-right */}
