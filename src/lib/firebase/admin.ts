@@ -20,6 +20,12 @@ export interface AuthContext {
   name: string | null;
   picture: string | null;
   provider: string;
+  /**
+   * Time of the user's last sign-in (ms epoch, from the verified token's
+   * auth_time claim). Server-side proof of a RECENT login for destructive
+   * account actions — client-supplied confirmation flags are never trusted.
+   */
+  authTime: number;
 }
 
 function readPrivateKey(): string | undefined {
@@ -174,6 +180,8 @@ export async function verifyAuthToken(authHeader: string | null): Promise<AuthCo
         decoded.firebase?.sign_in_provider === "google.com"
           ? "google.com"
           : (decoded.firebase?.sign_in_provider ?? "password"),
+      // auth_time = when the user last authenticated (seconds → ms).
+      authTime: typeof decoded.auth_time === "number" ? decoded.auth_time * 1000 : 0,
     };
   } catch (err) {
     // C. If loading the auth module itself failed (runtime/bundling issue),
@@ -193,5 +201,36 @@ export async function verifyAuthToken(authHeader: string | null): Promise<AuthCo
       `${(err as { code?: string }).code ?? "unknown"} ${msg}`
     );
     return null;
+  }
+}
+
+/**
+ * Permanently delete the Firebase Auth account for a VERIFIED uid.
+ * Server-side only — the UID always comes from a previously verified ID
+ * token, never from request input. Idempotent-friendly: deleting an already
+ * deleted user resolves to false rather than throwing.
+ *
+ * Returns true when the auth account was removed; false when the account did
+ * not exist. Infrastructure failures throw FirebaseAdminUnavailableError;
+ * other failures (e.g. transient backend errors) propagate to the caller.
+ */
+export async function deleteAuthAccount(uid: string): Promise<boolean> {
+  const app = getAdminApp();
+  if (!app) {
+    const cause = initError ?? new Error("Admin SDK not configured");
+    console.error("[firebase/admin] Auth deletion unavailable:", cause.message);
+    throw new FirebaseAdminUnavailableError(cause);
+  }
+  try {
+    const { getAuth } = await import("firebase-admin/auth");
+    await getAuth(app).deleteUser(uid);
+    return true;
+  } catch (err) {
+    const code = (err as { code?: string }).code ?? "";
+    if (code === "auth/user-not-found") return false;
+    if (/ERR_REQUIRE_ESM|ERR_MODULE_NOT_FOUND|Cannot find (module|package)/i.test(err instanceof Error ? err.message : "")) {
+      throw new FirebaseAdminUnavailableError(err);
+    }
+    throw err;
   }
 }

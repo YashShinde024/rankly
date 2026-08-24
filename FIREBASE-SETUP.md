@@ -75,21 +75,36 @@ Rules enforce:
   no client writes at all — scores, ownership, cooldowns are server-generated
 - `guests/*` fully opaque to clients
 
-## 6. Guest report TTL (7-day expiry)
+## 6. Retention policy (7-day expiry)
 
-Guest audit documents carry an `expiresAt` timestamp. Two layers apply:
+Retention is controlled by ONE server-side constant in
+`src/lib/firebase/firestore-repo.ts`:
 
-1. **Read-time enforcement** — expired guest reports return 404 immediately, even before
-   physical deletion.
-2. **Firestore TTL policy (recommended)** — in Firebase Console → Firestore → Lifecycles/TTL,
-   enable a TTL policy on the `expiresAt` field of the `audits` collection.
+```ts
+export const RETENTION_POLICY: "guest-7d" | "all-7d" = "guest-7d";
+```
 
-> Important: Firestore TTL deletion is **asynchronous**. Documents may persist up to ~24–72h
-> past their expiration timestamp before physical removal. The read-time check guarantees
-> correctness regardless of cleanup timing.
+- `"guest-7d"` (CURRENT DEFAULT) — only guest reports expire after 7 days.
+  Authenticated reports carry no `expiresAt` and are retained indefinitely.
+- `"all-7d"` — every report expires 7 days after creation. Flipping this
+  constant applies expiry to all NEW reports; existing documents without an
+  `expiresAt` are unaffected until rewritten.
 
-Authenticated users' reports do not carry `expiresAt` and are retained until a future
-retention policy changes this.
+Guest audit documents (and, under `"all-7d"`, every audit document) carry an
+`expiresAt` timestamp. Two layers apply:
+
+1. **Read-time enforcement (authoritative)** — expired reports return 404 /
+   are hidden from My Reports / blocked from PDF export / excluded from
+   same-domain reuse and guest linking, even before physical deletion.
+2. **Firestore TTL policy (recommended, physical cleanup only)** — in Firebase
+   Console → Firestore → Lifecycles/TTL, enable a TTL policy on the
+   `expiresAt` field of the `audits` collection.
+
+> Important: Firestore TTL deletion is **asynchronous**. Documents may persist
+> up to ~24–72h past their expiration timestamp before physical removal. The
+> read-time check guarantees correctness regardless of cleanup timing — never
+> treat TTL deletion as active unless the policy is confirmed enabled in the
+> Firebase Console for this project.
 
 ## 7. Guest usage enforcement
 

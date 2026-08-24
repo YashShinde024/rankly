@@ -13,6 +13,13 @@ import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 type ScanStep = "validating" | "connecting" | "checking" | "ai" | "saving" | "done";
 
+interface ReuseInfo {
+  domain: string;
+  auditId: string;
+  /** Authoritative Firestore createdAt of the reused report (ISO). */
+  analyzedAt?: string | null;
+}
+
 interface CooldownInfo {
   domain: string;
   existingAuditId: string;
@@ -21,12 +28,28 @@ interface CooldownInfo {
   lastAnalyzedDate?: string;
 }
 
+/** "Aug 24, 2026 · 12:31 AM" */
+function formatAnalyzedAt(iso?: string | null): string | undefined {
+  if (!iso) return undefined;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return undefined;
+  return (
+    d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) +
+    " · " +
+    d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
+  );
+}
+
 export function HeroSection() {
   const [url, setUrl] = useState("");
   const [activeStep, setActiveStep] = useState<ScanStep | null>(null);
   const [completedSteps, setCompletedSteps] = useState<Set<ScanStep>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [cooldownInfo, setCooldownInfo] = useState<CooldownInfo | null>(null);
+  /** Same-domain reuse — a successful read, NEVER an error or a new crawl. */
+  const [reusedInfo, setReusedInfo] = useState<ReuseInfo | null>(null);
+  /** Recoverable guest-finalization state: report persisted, status unconfirmed. */
+  const [finalizeInfo, setFinalizeInfo] = useState<{ auditId: string; message: string } | null>(null);
   const [gateOpen, setGateOpen] = useState(false);
   const [gateHostname, setGateHostname] = useState<string | null>(null);
   const router = useRouter();
@@ -36,6 +59,8 @@ export function HeroSection() {
     e.preventDefault();
     setError(null);
     setCooldownInfo(null);
+    setReusedInfo(null);
+    setFinalizeInfo(null);
 
     const inputUrl = url.trim();
     if (!inputUrl) {
@@ -50,7 +75,12 @@ export function HeroSection() {
 
     // ── Flow: guests analyze immediately (ONE free audit, server-authoritative).
     // Authentication only gates the SECOND analysis (403 → AuthGateModal).
-    // Authenticated users without completed onboarding set up their workspace first.
+    // Deactivated accounts are routed to the recovery state before anything
+    // else (server-managed status — never a localStorage flag).
+    if (!profileLoading && user && profile && profile.accountStatus === "deactivated") {
+      router.push("/account/reactivate");
+      return;
+    }
     if (!profileLoading && user && profile && !profile.onboardingCompleted) {
       router.push("/onboarding");
       return;
@@ -116,6 +146,7 @@ export function HeroSection() {
         domain?: string;
         existingAuditId?: string;
         nextAllowedDate?: string;
+        analyzedAt?: string | null;
         createdAt?: string | null;
       } | null = null;
       try {
@@ -154,6 +185,23 @@ export function HeroSection() {
           return;
         }
 
+        // Recoverable guest-finalization state: the report WAS persisted, but
+        // free-report accounting couldn't be confirmed. Not a generic error —
+        // surface the saved report directly instead of re-analyzing.
+        if (
+          response.status === 503 &&
+          data?.error === "GUEST_FINALIZATION_FAILED" &&
+          data.auditId
+        ) {
+          setActiveStep(null);
+          setCompletedSteps(new Set());
+          setFinalizeInfo({
+            auditId: data.auditId,
+            message: data.message || "Your report was saved, but your free-report status couldn't be confirmed.",
+          });
+          return;
+        }
+
         if (response.status === 429) {
           setError("You've reached the current audit limit (5 audits per hour). Please try again later.");
         } else if (response.status === 408) {
@@ -184,27 +232,25 @@ export function HeroSection() {
       }
 
       // SAME-DOMAIN REUSE: the server found a valid existing report inside the
-      // 7-day cooldown and returned it as a normal success. No crawl happened;
-      // show a brief confirmation, then open the existing report.
+      // 7-day cooldown and returned it as a normal success. NO analysis ran —
+      // so the progress animation is never shown and the UI must not claim
+      // analyzing / AI synthesis / saving. A compact confirmation appears,
+      // then the browser opens the existing report.
       if (data.reused) {
-        setCompletedSteps((prev) => new Set(prev).add("validating"));
-        setActiveStep("done");
-        setCooldownInfo({
+        setActiveStep(null);
+        setCompletedSteps(new Set());
+        if (data.report) {
+          cacheAuditReport(data.auditId, data.report);
+        }
+        setReusedInfo({
           domain: data.domain || inputUrl,
-          existingAuditId: data.auditId,
-          nextAllowedDate: undefined,
-          lastAnalyzedDate: data.createdAt
-            ? new Date(data.createdAt).toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })
-            : undefined,
+          auditId: data.auditId,
+          analyzedAt: data.analyzedAt ?? data.createdAt ?? null,
         });
         const reusedAuditId = data.auditId;
         setTimeout(() => {
           router.push(`/audit/${encodeURIComponent(reusedAuditId)}`);
-        }, 1200);
+        }, 1400);
         return;
       }
 
@@ -231,10 +277,20 @@ export function HeroSection() {
     }
   };
 
+  /** Neutral post-deletion confirmation (set right before redirecting here). */
+  const [deletedNotice, setDeletedNotice] = useState(false);
+
   // Prefill from /?url=… (final CTA / shared links). Must run post-mount so
   // server HTML (empty input) matches the client's first render — no hydration
   // mismatch; the state update happens after this synchronous read.
   useEffect(() => {
+    try {
+      if (sessionStorage.getItem("rankly_account_deleted")) {
+        sessionStorage.removeItem("rankly_account_deleted");
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setDeletedNotice(true);
+      }
+    } catch {}
     try {
       const q = new URLSearchParams(window.location.search).get("url");
       const stored = sessionStorage.getItem("rankly_prefill_url");
@@ -300,6 +356,8 @@ export function HeroSection() {
                     setUrl(e.target.value);
                     if (error) setError(null);
                     if (cooldownInfo) setCooldownInfo(null);
+                    if (reusedInfo) setReusedInfo(null);
+                    if (finalizeInfo) setFinalizeInfo(null);
                   }}
                   placeholder="yourwebsite.com"
                   className="w-full min-w-0 bg-transparent text-sm font-mono text-[#121214] placeholder:text-[#B9B9B4] focus:outline-hidden focus-visible:outline-hidden"
@@ -336,6 +394,13 @@ export function HeroSection() {
                 )}
               </button>
             </form>
+
+            {/* Neutral post-deletion confirmation — no internal details. */}
+            {deletedNotice && (
+              <div className="mt-4 border border-[#EFEFEA] bg-white p-4 font-mono text-xs text-[#121214]" role="status">
+                Your Rankly account has been deleted.
+              </div>
+            )}
 
             {/* Secondary CTA */}
             <div className="mt-4">
@@ -425,6 +490,67 @@ export function HeroSection() {
                   <span className={completedSteps.has("saving") ? "text-[#121214]" : activeStep === "saving" ? "text-[#121214] font-medium" : "text-[#9E9EA4]"}>
                     {activeStep === "saving" ? "Verifying & saving your report…" : "Secure report persistence"}
                   </span>
+                </div>
+              </div>
+            )}
+
+            {/* Same-domain reuse — compact confirmation. No analysis ran, so
+                this is deliberately NOT styled as an error and no progress
+                animation is shown for it. */}
+            {reusedInfo && (
+              <div
+                className="mt-4 border border-emerald-200 bg-emerald-50/60 p-4 space-y-2 font-mono text-xs"
+                role="status"
+              >
+                <div className="flex items-center gap-2 text-emerald-800">
+                  <Check className="h-4 w-4 shrink-0" strokeWidth={3} />
+                  <span className="font-semibold">Already analyzed</span>
+                </div>
+                <p className="text-[#66666E] text-[11px] leading-relaxed">
+                  <strong className="text-[#121214]">{reusedInfo.domain}</strong>
+                  {formatAnalyzedAt(reusedInfo.analyzedAt) ? (
+                    <>
+                      {" "}— last analyzed{" "}
+                      <strong className="text-[#121214]">{formatAnalyzedAt(reusedInfo.analyzedAt)}</strong>.
+                    </>
+                  ) : (
+                    " was analyzed recently."
+                  )}{" "}
+                  Opening the existing report…
+                </p>
+                <div className="pt-2 border-t border-emerald-100 flex flex-wrap items-center justify-between gap-y-2">
+                  <span className="text-[11px] text-[#8C8C94]">7-day audit cooldown</span>
+                  <Link
+                    href={`/audit/${encodeURIComponent(reusedInfo.auditId)}`}
+                    className="inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 min-h-[36px] text-xs font-medium hover:bg-black transition-colors"
+                  >
+                    <span>Open existing report</span>
+                    <ArrowUpRight className="h-3 w-3" />
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            {/* Recoverable guest-finalization state: report persisted, free-
+                report status unconfirmed. Offer the saved report directly. */}
+            {finalizeInfo && (
+              <div
+                className="mt-4 border border-amber-200 bg-amber-50/70 p-4 space-y-2 font-mono text-xs"
+                role="status"
+              >
+                <div className="flex items-center gap-2 text-amber-800">
+                  <Clock className="h-4 w-4 shrink-0" />
+                  <span className="font-semibold">Report saved — status pending</span>
+                </div>
+                <p className="text-[#66666E] text-[11px] leading-relaxed">{finalizeInfo.message}</p>
+                <div className="pt-2 border-t border-amber-100 flex flex-wrap items-center justify-end">
+                  <Link
+                    href={`/audit/${encodeURIComponent(finalizeInfo.auditId)}`}
+                    className="inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 min-h-[36px] text-xs font-medium hover:bg-black transition-colors"
+                  >
+                    <span>Open your report</span>
+                    <ArrowRight className="h-3 w-3" />
+                  </Link>
                 </div>
               </div>
             )}

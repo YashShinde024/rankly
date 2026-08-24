@@ -2,18 +2,37 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ExternalLink, Download, Link2, Check, ArrowUpRight, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, Download, Link2, Check, ArrowUpRight, AlertCircle, CheckCircle2 } from "lucide-react";
 import { SeoAuditReport } from "@/types/audit";
+import { useAuth } from "@/components/auth/auth-provider";
 
 interface AuditHeaderProps {
   report: SeoAuditReport;
   activeTab?: "overview" | "details";
   isNewlyOnboarded?: boolean;
+  /**
+   * Authoritative Firestore creation date (ISO). When present it is the
+   * single source of truth for the displayed "Analyzed" timestamp —
+   * report.formattedDate is only a legacy fallback (e.g. demo reports).
+   */
+  analyzedAt?: string | null;
 }
 
-export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded = false }: AuditHeaderProps) {
+function formatAnalyzedLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return (
+    d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) +
+    " · " +
+    d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
+  );
+}
+
+export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded = false, analyzedAt }: AuditHeaderProps) {
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const { getIdToken } = useAuth();
 
   const handleCopyLink = () => {
     if (typeof window !== "undefined") {
@@ -23,22 +42,56 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
     }
   };
 
-  const handleExportPdf = () => {
+  /**
+   * Authenticated PDF/document export.
+   *
+   * A plain `window.open` starts a NEW browser request that carries NO
+   * Firebase Authorization header — private reports were then correctly
+   * rejected as unauthenticated. Instead the document is fetched here with a
+   * fresh Bearer ID token and handed to the browser as a Blob download.
+   *
+   * Security: tokens never appear in query strings; no permanent signed
+   * public URLs are created; private reports stay owner-only server-side.
+   */
+  const handleExportPdf = async () => {
+    if (downloading) return;
     setDownloading(true);
-    const exportUrl = `/api/audit/${encodeURIComponent(report.id)}/pdf`;
-    
-    const printWindow = window.open(exportUrl, "_blank");
-    if (!printWindow) {
+    setExportError(null);
+    try {
+      const token = await getIdToken();
+      const res = await fetch(`/api/audit/${encodeURIComponent(report.id)}/pdf`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      if (!res.ok) {
+        if (res.status === 404) {
+          throw new Error("This report is unavailable or has expired.");
+        }
+        if (res.status === 503) {
+          throw new Error("Rankly's storage is temporarily unavailable. Please try again shortly.");
+        }
+        throw new Error("Couldn't generate the audit document. Please try again.");
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const safeName = (report.domain || "website").toLowerCase().replace(/[^a-z0-9]/gi, "-");
       const link = document.createElement("a");
-      link.href = exportUrl;
-      link.download = `rankly-audit-${report.domain.replace(/[^a-z0-9]/gi, "-")}.html`;
+      link.href = objectUrl;
+      link.download = `rankly-audit-${safeName}.html`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      // Revoke on a delay so slow browsers finish writing the file first.
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Couldn't generate the audit document. Please try again.");
+    } finally {
+      setDownloading(false);
     }
-
-    setTimeout(() => setDownloading(false), 1000);
   };
+
+  // Firestore's createdAt is authoritative when available; formattedDate is
+  // the legacy/demo fallback so no competing timestamps are introduced.
+  const analyzedLabel = analyzedAt ? formatAnalyzedLabel(analyzedAt) || report.formattedDate : report.formattedDate;
 
   return (
     <header className="border-b border-[#EFEFEA] bg-[#FBFBFA] pt-8 pb-6">
@@ -78,13 +131,13 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
           {/* Action Bar */}
           <div className="flex items-center gap-2 sm:gap-3 text-xs font-mono">
             <button
-              onClick={handleExportPdf}
+              onClick={() => void handleExportPdf()}
               disabled={downloading}
-              className="inline-flex items-center gap-1.5 bg-[#121214] text-white px-3.5 py-1.5 text-xs font-medium hover:bg-black transition-colors"
-              title="Open print-ready PDF document"
+              className="inline-flex items-center gap-1.5 bg-[#121214] text-white px-3.5 py-1.5 text-xs font-medium hover:bg-black transition-colors disabled:opacity-60"
+              title="Download print-ready audit document"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>{downloading ? "Preparing PDF…" : "Export PDF"}</span>
+              <span>{downloading ? "Preparing…" : "Export PDF"}</span>
             </button>
 
             <button
@@ -105,6 +158,17 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
             </button>
           </div>
         </div>
+
+        {/* Export error strip — reserved-height-free inline feedback */}
+        {exportError && (
+          <div
+            role="alert"
+            className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-mono flex items-start gap-2"
+          >
+            <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" aria-hidden="true" />
+            <span>{exportError}</span>
+          </div>
+        )}
 
         {/* Domain Title & Real Measured Diagnostics */}
         <div className="mt-2 flex flex-col md:flex-row md:items-baseline justify-between gap-6">
@@ -128,7 +192,7 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
 
             {/* Factual Audit Metadata Strip */}
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-[#66666E]">
-              <span>Scanned {report.formattedDate}</span>
+              <span>Scanned {analyzedLabel}</span>
               <span>·</span>
               <span>{report.technicalDetails.protocol}</span>
               <span>·</span>

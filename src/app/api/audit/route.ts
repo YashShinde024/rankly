@@ -19,6 +19,7 @@ import {
   getAuditFromFirestore,
   recordDomainAuditInFirestore,
   getDomainCooldown,
+  DOMAIN_COOLDOWN_MS,
   tryClaimDomainCooldown,
   releaseDomainClaim,
   tryClaimGuestAudit,
@@ -49,6 +50,17 @@ function generateAuditRef(): string {
 export const maxDuration = 30; // 30s timeout for Vercel Serverless
 export const dynamic = "force-dynamic";
 
+/**
+ * Server-side visibility decision shared by every consumer of an existing
+ * report: private reports are visible ONLY to their verified owner.
+ */
+function isReportAccessible(
+  record: { visibility: string; userId: string | null },
+  viewerUid: string | null
+): boolean {
+  return record.visibility !== "private" || (!!viewerUid && record.userId === viewerUid);
+}
+
 export async function POST(req: NextRequest) {
   let currentStage = "VALIDATING";
 
@@ -57,29 +69,11 @@ export async function POST(req: NextRequest) {
     `[audit] start · firestore=${Boolean(getAdminDb())} · legacyBlob=${Boolean(process.env.BLOB_READ_WRITE_TOKEN)} · legacyKv=${Boolean(process.env.KV_REST_API_URL)} · gemini=${Boolean(process.env.GEMINI_API_KEY)}`
   );
 
-  // 1. IP Rate Limiting (5 audits / IP / hour)
-  // Local in-process limiter = fast pre-check. When Firestore is available, a
-  // transactional counter provides the globally consistent production limit.
-  const clientIp = antiAbuse.extractClientIp(req);
-  const ipCheck = antiAbuse.checkIpLimit(clientIp);
+  // NOTE: rate limits run AFTER the Firestore-first reuse decision below so a
+  // successful same-domain reuse NEVER consumes any quota (guest slot, guest
+  // IP daily allowance, or hourly windows). Reuse is a read, not an audit.
 
-  if (!ipCheck.allowed) {
-    return NextResponse.json(
-      {
-        success: false,
-        stage: "VALIDATING",
-        error: "RATE_LIMITED",
-        message: "You've reached the current audit limit (5 audits per hour). Please try again later.",
-        retryAfter: ipCheck.retryAfterSeconds,
-      },
-      {
-        status: 429,
-        headers: { "Retry-After": ipCheck.retryAfterSeconds.toString() },
-      }
-    );
-  }
-
-  // 2. Request body validation — STRICT SCHEMA (Phase 2 Step 5 §1/§2/§10).
+  // 1. Request body validation — STRICT SCHEMA (Phase 2 Step 5 §1/§2/§10).
   // application/json required, ≤8KB, plain object. Unknown extra fields are
   // ignored; the three accepted fields are strictly typed below.
   const bodyResult = await readJsonBody<{ url?: unknown; websiteType?: unknown; goals?: unknown }>(
@@ -214,8 +208,89 @@ export async function POST(req: NextRequest) {
     guestId = readGuestId(req) ?? createGuestId();
   }
 
-  // 4c. DISTRIBUTED IDENTITY-AWARE RATE LIMITS (server-authoritative across
-  // all Vercel instances — in-memory Maps alone cannot enforce this).
+  const clientIp = antiAbuse.extractClientIp(req);
+
+  /* ------------------------------------------------------------------ */
+  /* 4d. FIRESTORE-FIRST REUSE DECISION (authoritative, side-effect-free) */
+  /*                                                                     */
+  /* Firestore alone decides whether a new analysis is needed. When the   */
+  /* domain has a recent audit inside the 7-day cooldown AND that report  */
+  /* is accessible to THIS requester, it is returned immediately: no      */
+  /* website fetch, robots/sitemap probes, HTML parsing, deterministic    */
+  /* scoring, Gemini call, new audit, or quota consumption of any kind.   */
+  /* A failed read here is harmless: the atomic claim below re-validates  */
+  /* reusability inside its own transaction (source of truth).           */
+  /* ------------------------------------------------------------------ */
+  if (db) {
+    let reuseCandidateId: string | null = null;
+    let reuseNextAllowedAtMs = 0;
+    try {
+      const fsCooldown = await getDomainCooldown(canonicalHostname);
+      if (
+        fsCooldown?.latestAuditId &&
+        fsCooldown.lastAuditAtMs > 0 &&
+        Date.now() - fsCooldown.lastAuditAtMs < DOMAIN_COOLDOWN_MS
+      ) {
+        reuseCandidateId = fsCooldown.latestAuditId;
+        reuseNextAllowedAtMs = fsCooldown.nextAllowedAtMs;
+      }
+    } catch (cooldownErr) {
+      console.error("[POST /api/audit] Cooldown read failed:", cooldownErr);
+      // Fall through — the claim transaction below enforces authoritatively.
+    }
+
+    if (reuseCandidateId) {
+      const existing = await getAuditFromFirestore(reuseCandidateId).catch(() => null);
+      if (existing && isReportAccessible(existing, authCtx?.uid ?? null)) {
+        currentStage = "COMPLETE";
+        const res = NextResponse.json(
+          {
+            success: true,
+            reused: true,
+            auditId: reuseCandidateId,
+            domain: canonicalHostname,
+            report: existing.report,
+            analyzedAt: existing.createdAtMs ? new Date(existing.createdAtMs).toISOString() : null,
+            nextAllowedAt: reuseNextAllowedAtMs
+              ? new Date(reuseNextAllowedAtMs).toISOString()
+              : null,
+            message: "This website was analyzed recently. Opening the existing report.",
+          },
+          { status: 200 }
+        );
+        if (guestId) attachGuestCookie(res, guestId);
+        return res;
+      }
+      // Not accessible to THIS requester (another user's private report, an
+      // expired guest report, or a dangling/corrupt reference) → there is NO
+      // valid reusable report for this requester; proceed to a fresh audit.
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 4e. RATE LIMITS — only reached when a NEW analysis will be attempted */
+  /* ------------------------------------------------------------------ */
+  // In-process limiter = fast pre-check. When Firestore is available, a
+  // transactional counter provides the globally consistent production limit.
+  const ipCheck = antiAbuse.checkIpLimit(clientIp);
+  if (!ipCheck.allowed) {
+    return NextResponse.json(
+      {
+        success: false,
+        stage: "VALIDATING",
+        error: "RATE_LIMITED",
+        message: "You've reached the current audit limit (5 audits per hour). Please try again later.",
+        retryAfter: ipCheck.retryAfterSeconds,
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": ipCheck.retryAfterSeconds.toString() },
+      }
+    );
+  }
+
+  // DISTRIBUTED IDENTITY-AWARE RATE LIMITS (server-authoritative across all
+  // Vercel instances — in-memory Maps alone cannot enforce this).
   //   Guests:        5 audits / IP / hour
   //                  + 3 guest audits / IP / 24h (anti cookie-clearing; §4)
   //   Authenticated: 12 audits / UID / hour + 20 audits / IP / hour guard
@@ -259,104 +334,35 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 5. Strict 7-Day Server-Side Domain Cooldown Enforcement
-  // SINGLE AUTHORITY: Firestore domains/{hostname} when configured; the legacy
-  // in-process store is consulted only in local dev without Firebase.
-  // Returning an EXISTING public report is never a new audit — allowed for everyone.
-  let domainCheck = db
-    ? { allowed: true, cooldownActive: false, cooldownRemainingSeconds: 0 }
-    : await antiAbuse.checkDomainCooldown(canonicalHostname);
-  if (db) {
-    const fsCooldown = await getDomainCooldown(canonicalHostname).catch(() => null);
-    const nowMs = Date.now();
-    if (fsCooldown && fsCooldown.latestAuditId && fsCooldown.lastAuditAtMs > 0) {
-      const elapsed = nowMs - fsCooldown.lastAuditAtMs;
-      if (elapsed < 7 * 24 * 60 * 60 * 1000) {
-        const remainingSec = Math.ceil((7 * 24 * 60 * 60 * 1000 - elapsed) / 1000);
-        domainCheck = {
-          allowed: false,
-          cooldownActive: true,
-          existingAuditId: fsCooldown.latestAuditId,
-          cooldownRemainingSeconds: remainingSec,
-          nextAllowedDate: new Date(fsCooldown.nextAllowedAtMs).toLocaleDateString("en-US", {
-            month: "long",
-            day: "numeric",
-            year: "numeric",
-          }),
-        };
-      } else {
-        domainCheck = { allowed: true, cooldownActive: false, cooldownRemainingSeconds: 0 };
-      }
-    }
-  }
-
-  if (!domainCheck.allowed && domainCheck.existingAuditId) {
-    // SAME-DOMAIN REUSE (cheap path): resolve the existing report from the
-    // AUTHORITATIVE store only — never re-fetch the website, re-parse, re-run
-    // Gemini, or create a second audit. The guest free-audit slot is untouched
-    // because this branch returns before any claim is made.
-    if (db) {
-      const fsReport = await getAuditFromFirestore(domainCheck.existingAuditId).catch(() => null);
-      const viewable =
-        fsReport !== null &&
-        (fsReport.visibility !== "private" || fsReport.userId === authCtx?.uid);
-
-      if (fsReport && viewable) {
-        // Option A semantics: a legitimately accessible existing report is a
-        // NORMAL successful response — the frontend navigates directly.
+  // 5. Legacy LOCAL-DEV cooldown (no Firestore configured). Production reuse
+  // is decided ABOVE by Firestore; the legacy in-process store is consulted
+  // only in local development where Firebase is intentionally absent.
+  if (!db) {
+    const domainCheck = await antiAbuse.checkDomainCooldown(canonicalHostname);
+    if (!domainCheck.allowed && domainCheck.existingAuditId) {
+      const legacyReport = await auditStore.get(domainCheck.existingAuditId).catch(() => null);
+      if (legacyReport) {
         const res = NextResponse.json(
           {
             success: true,
             reused: true,
             auditId: domainCheck.existingAuditId,
             domain: canonicalHostname,
-            createdAt: fsReport.createdAtMs ? new Date(fsReport.createdAtMs).toISOString() : null,
-            message: `This website was analyzed recently. Opening the existing report.`,
+            analyzedAt: null,
+            nextAllowedAt: null,
+            message: "This website was analyzed recently. Opening the existing report.",
           },
           { status: 200 }
         );
         if (guestId) attachGuestCookie(res, guestId);
         return res;
       }
-
-      // Not viewable by THIS requester (another user's private report, or an
-      // expired guest report): generic cooldown response — no ID leaked.
-      const res = NextResponse.json(
-        {
-          success: false,
-          stage: "DOMAIN_COOLDOWN",
-          error: "DOMAIN_COOLDOWN",
-          message: `This website was analyzed recently and can be analyzed again on ${domainCheck.nextAllowedDate || "its next allowed date"}.`,
-          domain: canonicalHostname,
-          nextAllowedDate: domainCheck.nextAllowedDate,
-          cooldownRemainingSeconds: domainCheck.cooldownRemainingSeconds,
-        },
-        { status: 409 }
-      );
-      if (guestId) attachGuestCookie(res, guestId);
-      return res;
-    }
-
-    // Legacy local-dev store (no Firebase configured).
-    const legacyReport = await auditStore.get(domainCheck.existingAuditId).catch(() => null);
-    if (legacyReport) {
-      const res = NextResponse.json(
-        {
-          success: true,
-          reused: true,
-          auditId: domainCheck.existingAuditId,
-          domain: canonicalHostname,
-          createdAt: null,
-          message: "This website was analyzed recently. Opening the existing report.",
-        },
-        { status: 200 }
-      );
-      if (guestId) attachGuestCookie(res, guestId);
-      return res;
+      // Cooldown active but the referenced local-dev report is gone — fall
+      // through so the claim below recovers the stale entry.
     }
   }
 
-  // 5. Server Concurrency Throttling
+  // Server Concurrency Throttling
   if (!antiAbuse.acquireConcurrency()) {
     return NextResponse.json(
       {
@@ -371,11 +377,15 @@ export async function POST(req: NextRequest) {
 
   // Atomic 7-day cooldown claim (Firestore transaction). Closes the
   // check-then-write race where two simultaneous requests could both pass a
-  // plain read and generate two audits for the same hostname.
+  // plain read and generate two audits for the same hostname. Reusability of
+  // any existing audit is re-validated INSIDE the transaction for THIS
+  // requester, so "no valid reusable report" always proceeds to a fresh one.
   let cooldownClaim: Awaited<ReturnType<typeof tryClaimDomainCooldown>> | null = null;
   if (db) {
     try {
-      cooldownClaim = await tryClaimDomainCooldown(canonicalHostname);
+      cooldownClaim = await tryClaimDomainCooldown(canonicalHostname, {
+        viewerUid: authCtx?.uid ?? null,
+      });
     } catch (claimErr) {
       console.error("[POST /api/audit] Cooldown claim failed:", claimErr);
       const failRes = NextResponse.json(
@@ -395,28 +405,43 @@ export async function POST(req: NextRequest) {
     if (!cooldownClaim.claimed) {
       antiAbuse.releaseConcurrency();
       if (cooldownClaim.existingAuditId) {
+        // Race fallback: a completed audit appeared between our fast-path read
+        // and this claim. Serve it when accessible; otherwise a generic 409
+        // without leaking any identifier.
         const fsReport = await getAuditFromFirestore(cooldownClaim.existingAuditId).catch(() => null);
-        const visible =
-          fsReport && (fsReport.visibility !== "private" || fsReport.userId === authCtx?.uid)
-            ? fsReport.report
-            : null;
+        if (fsReport && isReportAccessible(fsReport, authCtx?.uid ?? null)) {
+          currentStage = "COMPLETE";
+          const res = NextResponse.json(
+            {
+              success: true,
+              reused: true,
+              auditId: cooldownClaim.existingAuditId,
+              domain: canonicalHostname,
+              report: fsReport.report,
+              analyzedAt: fsReport.createdAtMs ? new Date(fsReport.createdAtMs).toISOString() : null,
+              nextAllowedAt: null,
+              message: "This website was analyzed recently. Opening the existing report.",
+            },
+            { status: 200 }
+          );
+          if (guestId) attachGuestCookie(res, guestId);
+          return res;
+        }
         const res = NextResponse.json(
           {
-            success: true,
+            success: false,
             stage: "DOMAIN_COOLDOWN",
             error: "DOMAIN_COOLDOWN",
             message: `This website was recently analyzed. ${canonicalHostname} can be analyzed again in 7 days.`,
             domain: canonicalHostname,
-            existingAuditId: cooldownClaim.existingAuditId,
-            auditId: cooldownClaim.existingAuditId,
-            ...(visible ? { report: visible } : {}),
           },
           { status: 409 }
         );
         if (guestId) attachGuestCookie(res, guestId);
         return res;
       }
-      // Pending claim from a concurrent request — no report yet.
+      // Pending claim from a concurrent request — an actual in-progress
+      // conflict; 409 is reserved for exactly this situation.
       const busyRes = NextResponse.json(
         {
           success: false,
@@ -488,6 +513,9 @@ export async function POST(req: NextRequest) {
     try {
       const claim = await tryClaimGuestAudit(guestId);
       if (!claim.claimed) {
+        // The IP daily slot was consumed before the claim; the guest cannot
+        // proceed, so restore it — a blocked attempt must never burn quota.
+        void refundRateLimit(guestIpKey);
         antiAbuse.releaseConcurrency();
         const res = NextResponse.json(
           {
@@ -506,6 +534,7 @@ export async function POST(req: NextRequest) {
       guestClaimed = true;
     } catch (claimErr) {
       console.error("[POST /api/audit] Guest claim failed:", claimErr);
+      void refundRateLimit(guestIpKey); // claim failed → restore the per-IP daily slot
       antiAbuse.releaseConcurrency();
       const failRes = NextResponse.json(
         {
@@ -774,11 +803,34 @@ export async function POST(req: NextRequest) {
       return verifyRes;
     }
 
-    // 16. Success — only NOW convert the pending guest claim into real usage.
+    // 16. Success — only NOW convert the pending guest claim into real usage,
+    // VERIFIED by read-back. A failed finalization must never be reported as a
+    // silent success (authoritative consumption state would be uncertain) and
+    // must never release the claim or refund quota (that mints a free-audit
+    // bypass). The persisted report is NOT deleted: it stays reachable, and
+    // same-domain reuse serves it while guest state converges. The response is
+    // a recoverable failure that carries the auditId.
     if (guestClaimed && guestId && db) {
-      await finalizeGuestAudit(guestId, auditId).catch((e) =>
-        console.error("[POST /api/audit] Guest claim finalization failed:", e)
-      );
+      const finalized = await finalizeGuestAudit(guestId, auditId);
+      if (!finalized) {
+        console.error(
+          `[POST /api/audit] Guest finalization could not be verified for guests/${guestId} · audit ${auditId} (report persisted)`
+        );
+        const finRes = NextResponse.json(
+          {
+            success: false,
+            stage: "SAVING_REPORT",
+            error: "GUEST_FINALIZATION_FAILED",
+            reportPersisted: true,
+            auditId,
+            message:
+              "Your report was saved, but Rankly couldn't confirm your free-report status. You can open your report directly — no need to analyze again.",
+          },
+          { status: 503 }
+        );
+        attachGuestCookie(finRes, guestId);
+        return finRes;
+      }
     }
 
     currentStage = "COMPLETE";
@@ -795,13 +847,15 @@ export async function POST(req: NextRequest) {
     return successRes;
   } catch (err: unknown) {
     console.error(`[POST /api/audit] Failure at stage ${currentStage}:`, err);
-    // Release BOTH claims — failed audits must not consume the domain's
-    // cooldown slot or the guest's free attempt.
+    // Release ALL claims — failed audits must not permanently burn the
+    // domain's cooldown slot, the guest's free attempt, or the guest's
+    // per-IP daily allowance.
     if (cooldownClaim?.claimed && db) {
       void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
     }
     if (guestClaimed && guestId) {
       void releaseGuestClaim(guestId);
+      void refundRateLimit(guestIpKey); // failed audit → restore the per-IP daily slot
     }
 
     if (err instanceof FetchError) {

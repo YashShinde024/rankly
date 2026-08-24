@@ -50,22 +50,28 @@ export async function POST(req: NextRequest) {
   if (auth === "unavailable") {
     return jsonError(503, "FIREBASE_ADMIN_UNAVAILABLE", "Rankly's authentication service is temporarily unavailable.");
   }
-  if (!auth) return jsonError(401, "UNAUTHENTICATED", "Sign in to update your profile photo.");
+  // PHOTO_AUTH_FAILURE: identity could not be established (no/invalid token).
+  if (!auth) return jsonError(401, "PHOTO_AUTH_FAILURE", "Sign in to update your profile photo.");
 
   const db = getAdminDb();
   if (isProductionDeployment() && !db) {
+    console.error("[photo] stage=CONFIG production deployment without Firestore configuration");
     return jsonError(503, "FIRESTORE_NOT_CONFIGURED", "Rankly's profile storage isn't configured on this deployment.");
   }
-  if (!db) return jsonError(503, "FIRESTORE_UNAVAILABLE", "Rankly's profile storage isn't available right now.");
+  if (!db) {
+    console.error("[photo] stage=CONFIG Firestore unavailable locally");
+    return jsonError(503, "FIRESTORE_UNAVAILABLE", "Rankly's profile storage isn't available right now.");
+  }
 
   const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
   if (!blobToken) {
     // Explicit, diagnosable configuration failure — never fall back to
-    // storing image binaries in Firestore.
-    console.error("[photo] stage=CONFIG missing BLOB_READ_WRITE_TOKEN");
+    // storing image binaries in Firestore. Only the stage is logged; the
+    // token value itself is NEVER logged.
+    console.error("[photo] stage=CONFIG missing BLOB_READ_WRITE_TOKEN (configured=", Boolean(process.env.BLOB_READ_WRITE_TOKEN), ")");
     return jsonError(
       503,
-      "PHOTO_STORAGE_UNAVAILABLE",
+      "PHOTO_STORAGE_NOT_CONFIGURED",
       "Photo uploads aren't available right now. You can continue without a photo."
     );
   }
@@ -133,9 +139,11 @@ export async function POST(req: NextRequest) {
       blobUrl = blob.url;
       blobPathname = path;
     } catch (putErr) {
-      console.error("[photo] stage=BLOB_PUT failed:", putErr instanceof Error ? putErr.message : putErr);
+      // PHOTO_BLOB_UPLOAD_FAILED: the object store rejected/failed the write.
+      // Only the error MESSAGE is logged — never credentials or image bytes.
+      console.error("[photo] stage=BLOB_PUT code=PHOTO_BLOB_UPLOAD_FAILED:", putErr instanceof Error ? putErr.message : putErr);
       return NextResponse.json(
-        { success: false, error: "PHOTO_UPLOAD_FAILED", message: "Couldn't save your photo right now. Please try again." },
+        { success: false, error: "PHOTO_BLOB_UPLOAD_FAILED", message: "Couldn't save your photo right now. Please try again." },
         { status: 502 }
       );
     }
@@ -144,15 +152,30 @@ export async function POST(req: NextRequest) {
       await setUserPhoto(auth.uid, { url: blobUrl, path: blobPathname });
     } catch (dbErr) {
       if (dbErr instanceof FirestoreUnavailableError) throw dbErr;
-      console.error("[photo] stage=FIRESTORE_WRITE failed:", dbErr instanceof Error ? dbErr.message : dbErr);
-      throw dbErr;
+      // PHOTO_PROFILE_WRITE_FAILED: Firestore rejected the profile update
+      // after the blob upload succeeded. The blob becomes an orphan until
+      // retention cleans it; the user's previous photo is untouched.
+      console.error("[photo] stage=FIRESTORE_WRITE code=PHOTO_PROFILE_WRITE_FAILED:", dbErr instanceof Error ? dbErr.message : dbErr);
+      return NextResponse.json(
+        { success: false, error: "PHOTO_PROFILE_WRITE_FAILED", message: "Couldn't save your photo right now. Please try again." },
+        { status: 500 }
+      );
     }
 
     // Read-back: confirm persistence before confirming success.
-    const saved = await getAdminDb()!.collection("users").doc(auth.uid).get();
-    if (saved.data()?.photoURL !== blobUrl) {
-      console.error("[photo] stage=READ_BACK failed for user doc");
-      throw new Error("PHOTO_READ_BACK_FAILED");
+    let readBackOk = false;
+    try {
+      const saved = await getAdminDb()!.collection("users").doc(auth.uid).get();
+      readBackOk = saved.data()?.photoURL === blobUrl;
+    } catch (readErr) {
+      console.error("[photo] stage=READ_BACK code=PHOTO_PROFILE_READBACK_FAILED:", readErr instanceof Error ? readErr.message : readErr);
+    }
+    if (!readBackOk) {
+      console.error("[photo] stage=READ_BACK code=PHOTO_PROFILE_READBACK_FAILED for users/", "doc mismatch");
+      return NextResponse.json(
+        { success: false, error: "PHOTO_PROFILE_READBACK_FAILED", message: "Your photo was uploaded but couldn't be confirmed. Please retry." },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({ success: true, photoURL: blobUrl }, { status: 200 });
@@ -160,7 +183,7 @@ export async function POST(req: NextRequest) {
     if (err instanceof FirestoreUnavailableError) {
       return jsonError(503, "FIRESTORE_UNAVAILABLE", "Rankly's profile storage isn't available right now.");
     }
-    console.error("[photo] upload failed:", err instanceof Error ? err.message : err);
+    console.error("[photo] upload failed (unexpected):", err instanceof Error ? err.message : err);
     return jsonError(500, "PHOTO_UPLOAD_FAILED", "Couldn't save your photo right now. Please try again.");
   }
 }
@@ -170,7 +193,7 @@ export async function DELETE(req: NextRequest) {
   if (auth === "unavailable") {
     return jsonError(503, "FIREBASE_ADMIN_UNAVAILABLE", "Rankly's authentication service is temporarily unavailable.");
   }
-  if (!auth) return jsonError(401, "UNAUTHENTICATED", "Sign in to update your profile photo.");
+  if (!auth) return jsonError(401, "PHOTO_AUTH_FAILURE", "Sign in to update your profile photo.");
 
   try {
     const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
