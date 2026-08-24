@@ -14,7 +14,7 @@ export default function AccountPage() {
     <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col justify-between">
       <div>
         <Navbar />
-        <main className="mx-auto w-full max-w-2xl px-4 sm:px-6 py-12 sm:py-16">
+        <main className="mx-auto w-full max-w-4xl px-4 sm:px-6 py-12 sm:py-16">
           <AccountView />
         </main>
       </div>

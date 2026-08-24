@@ -138,13 +138,8 @@ export function AuditReportClient({ auditId, variant }: Props) {
   }
 
   const { report } = data;
-  const analyzedLabel = data.createdAt
-    ? new Date(data.createdAt).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })
-    : null;
+  // The analyzed date is rendered once, authoritatively, inside AuditHeader
+  // (Firestore createdAt) — no competing timestamp lines below it.
 
   const chrome = (activeTab: "overview" | "details", children: React.ReactNode) => (
     <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col justify-between">
@@ -153,11 +148,6 @@ export function AuditReportClient({ auditId, variant }: Props) {
         <AuditHeader report={report} activeTab={activeTab} analyzedAt={data.createdAt ?? null} />
         {activeTab === "overview" && <AuditLocalNav />}
         <main className="mx-auto max-w-6xl px-6 py-12 space-y-10">
-          {analyzedLabel && (
-            <p className="font-mono text-[11px] uppercase tracking-widest text-[#66666E]" title={data.createdAt ?? undefined}>
-              Analyzed {analyzedLabel}
-            </p>
-          )}
           {children}
         </main>
       </div>

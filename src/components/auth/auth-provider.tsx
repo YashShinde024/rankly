@@ -57,6 +57,8 @@ export interface RanklyUser {
   displayName: string | null;
   photoURL: string | null;
   emailVerified: boolean;
+  /** Verified from Firebase providerData — never inferred from an avatar. */
+  isGoogleUser: boolean;
 }
 
 export interface RanklyProfile {
@@ -103,6 +105,7 @@ function toRanklyUser(u: User): RanklyUser {
     displayName: u.displayName,
     photoURL: u.photoURL,
     emailVerified: u.emailVerified,
+    isGoogleUser: Boolean(u.providerData?.some((p) => p.providerId === "google.com")),
   };
 }
 
