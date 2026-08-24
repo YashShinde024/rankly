@@ -27,6 +27,12 @@ service cloud.firestore {
     // A signed-in user may read ONLY their own profile. All writes are
     // server-managed (Admin SDK) — profile sync and onboarding completion run
     // exclusively through verified-token API routes.
+    //
+    // ACCOUNT LIFECYCLE: accountStatus, deactivatedAt, reactivatedAt and any
+    // deletion bookkeeping are SERVER-CONTROLLED state-machine fields. The
+    // deny-all write rule below guarantees clients can never forge, flip, or
+    // revert them — transitions happen only inside verified-token API routes
+    // (/api/account/*) with recent-login enforcement and rate limiting.
     match /users/{uid} {
       allow get, list: if request.auth != null && request.auth.uid == uid;
       allow write: if false;

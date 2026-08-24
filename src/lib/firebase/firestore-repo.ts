@@ -25,6 +25,19 @@ export const DOMAIN_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 export type AuditVisibility = "public" | "private";
 
 /**
+ * Server-managed account lifecycle state stored in users/{uid}.accountStatus.
+ * NEVER client-controlled: Firestore rules deny all client writes to users,
+ * and no API accepts this field from request input. Transitions:
+ *   active → deactivated            (POST /api/account/deactivate, reversible)
+ *   deactivated → active            (POST /api/account/reactivate)
+ *   active → [deleted]              (POST /api/account/delete, immediate +
+ *                                    irreversible in this implementation)
+ *   pending_deletion is reserved for a future scheduled-deletion model and is
+ *   never written by the current backend.
+ */
+export type AccountStatus = "active" | "deactivated" | "pending_deletion";
+
+/**
  * Thrown when Firestore itself is unavailable (Admin SDK not configured or the
  * app failed to initialize). Routes translate this into an explicit 503 — it
  * must NEVER be collapsed into an empty result (200 + [] / null profile).
@@ -43,8 +56,37 @@ function requireDb(): Firestore {
   return db;
 }
 
+/**
+ * RETENTION POLICY (single server-side switch — never client-influenced):
+ *
+ *   "guest-7d" (CURRENT DEFAULT) — only guest reports expire after 7 days;
+ *     authenticated reports are retained indefinitely.
+ *   "all-7d"                     — every report expires 7 days after creation.
+ *
+ * Application read-time expiry is ALWAYS authoritative: a report whose
+ * `expiresAt` has passed is blocked from reads, PDFs, My Reports, same-domain
+ * reuse, and guest linking, even before any asynchronous physical deletion.
+ * Physical deletion of expired guest documents may additionally be handled
+ * by a Firestore TTL policy on `expiresAt` (see FIREBASE-SETUP.md) — TTL
+ * deletes are best-effort/async and must never be relied upon for security.
+ */
+export const RETENTION_POLICY: "guest-7d" | "all-7d" = "guest-7d";
+
+/** Retention window applied when a report's policy includes an expiry. */
+export const RETENTION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 /** Guest reports expire 7 days after creation (see TTL note in FIREBASE-SETUP.md). */
-export const GUEST_REPORT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const GUEST_REPORT_TTL_MS = RETENTION_WINDOW_MS;
+
+/**
+ * Server-computed expiry timestamp for a new audit document. Returns null for
+ * reports that never expire under the active retention policy. The userId is
+ * server-derived; clients can never influence retention.
+ */
+export function reportExpiryFor(userId: string | null, now: Date): Date | null {
+  if (RETENTION_POLICY === "all-7d") return new Date(now.getTime() + RETENTION_WINDOW_MS);
+  return userId ? null : new Date(now.getTime() + GUEST_REPORT_TTL_MS);
+}
 
 export interface AuditIndexCard {
   hostname: string;
@@ -140,12 +182,15 @@ export async function saveAuditToFirestore(
     analysisType: opts.analysisType,
     websiteType: opts.websiteType,
 
-    // Guest reports are temporary: hard expiration is enforced at read time,
-    // while physical deletion is handled asynchronously by a Firestore TTL
-    // policy on this field (see FIREBASE-SETUP.md).
-    ...(opts.userId
-      ? {}
-      : { expiresAt: new Date(now.getTime() + GUEST_REPORT_TTL_MS), retention: "guest-7d" }),
+    // Expiry is written ONLY per the server-side retention policy
+    // (reportExpiryFor). With the default "guest-7d" policy only guest
+    // reports carry expiresAt; "all-7d" applies it to every report.
+    // Application read-time expiry is authoritative; a Firestore TTL policy
+    // on this field may physically delete asynchronously (see FIREBASE-SETUP.md).
+    ...((): { expiresAt?: Date; retention?: string } => {
+      const expiresAt = reportExpiryFor(opts.userId, now);
+      return expiresAt ? { expiresAt, retention: RETENTION_POLICY } : {};
+    })(),
   });
 }
 
@@ -201,21 +246,22 @@ export async function getAuditFromFirestore(idOrDomain: string): Promise<Fetched
   const data = snap.data() as Partial<AuditDoc> & { reportData?: SeoAuditReport };
   if (!data.reportData) return null;
 
-  // Guest reports hard-expire after 7 days — unavailable even before the
-  // asynchronous TTL policy physically removes the document.
-  const expiresMs = data.expiresAt instanceof Date ? data.expiresAt.getTime() : (data.expiresAt as unknown as { toMillis?: () => number })?.toMillis?.() ?? null;
-  if (!data.userId && expiresMs && expiresMs < Date.now()) {
+  // Read-time expiry is AUTHORITATIVE for every report that carries an
+  // expiresAt (guest-only under the default policy; all reports under
+  // "all-7d"). Expired reports are unavailable even before the asynchronous
+  // Firestore TTL policy physically removes the document.
+  const toMs = (v: unknown): number | null => {
+    if (v instanceof Date) return v.getTime();
+    const ms = (v as { toMillis?: () => number } | null | undefined)?.toMillis?.();
+    return typeof ms === "number" ? ms : null;
+  };
+  const expiresMs = toMs(data.expiresAt);
+  if (expiresMs !== null && expiresMs < Date.now()) {
     return null;
   }
 
-  const createdAtMs =
-    data.createdAt instanceof Date
-      ? data.createdAt.getTime()
-      : (data.createdAt as unknown as { toMillis?: () => number })?.toMillis?.() ?? 0;
-  const updatedAtMs =
-    data.updatedAt instanceof Date
-      ? data.updatedAt.getTime()
-      : (data.updatedAt as unknown as { toMillis?: () => number })?.toMillis?.() ?? createdAtMs;
+  const createdAtMs = toMs(data.createdAt) ?? 0;
+  const updatedAtMs = toMs(data.updatedAt) ?? createdAtMs;
 
   return {
     report: data.reportData,
@@ -252,6 +298,15 @@ export async function getUserAudits(uid: string): Promise<
 
     snapshot.forEach((doc) => {
       const d = doc.data();
+      // Read-time expiry is authoritative: an expired report must never be
+      // surfaced in My Reports, even before async TTL deletion removes it.
+      const toMs = (v: unknown): number | null => {
+        if (v instanceof Date) return v.getTime();
+        const ms = (v as { toMillis?: () => number } | null | undefined)?.toMillis?.();
+        return typeof ms === "number" ? ms : null;
+      };
+      const expiresMs = toMs(d.expiresAt);
+      if (expiresMs !== null && expiresMs < Date.now()) return;
       out.push({
         auditId: d.auditId ?? doc.id,
         hostname: d.hostname ?? d.card?.hostname ?? "",
@@ -388,22 +443,50 @@ export async function tryClaimGuestAudit(
   });
 }
 
-/** Finalize a pending guest claim — ONLY after verified persistence. */
-export async function finalizeGuestAudit(guestId: string, auditId: string): Promise<void> {
+/**
+ * Finalize a pending guest claim — ONLY after verified persistence.
+ *
+ * The write is VERIFIED by an immediate read-back (auditUsed=true AND
+ * pendingClaim=false AND auditId matches). Transient failures are retried a
+ * bounded number of times; if verification still fails, the caller MUST NOT
+ * report success (uncertain consumption state) and MUST NOT release the
+ * claim or refund quota (that would mint a free-audit bypass). The persisted
+ * report itself is never deleted because of a finalization failure — it
+ * stays reachable and same-domain reuse serves it while state converges.
+ *
+ * Returns true only when consumption is verifiably recorded.
+ */
+export async function finalizeGuestAudit(guestId: string, auditId: string): Promise<boolean> {
   const db = requireDb();
-  await db
-    .collection("guests")
-    .doc(guestId)
-    .set(
-      {
-        auditUsed: true,
-        pendingClaim: false,
-        auditId,
-        userId: null,
-        updatedAt: new Date(),
-      },
-      { merge: true }
-    );
+  const ref = db.collection("guests").doc(guestId);
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await ref.set(
+        {
+          auditUsed: true,
+          pendingClaim: false,
+          auditId,
+          userId: null,
+          updatedAt: new Date(),
+        },
+        { merge: true }
+      );
+      const snap = await ref.get();
+      const d = snap.data() as { auditUsed?: boolean; pendingClaim?: boolean; auditId?: string } | undefined;
+      if (snap.exists && d?.auditUsed === true && d?.pendingClaim === false && d?.auditId === auditId) {
+        return true;
+      }
+      console.error(`[firestore] finalizeGuestAudit verify mismatch (attempt ${attempt}/${maxAttempts}) for guests/${guestId}`);
+    } catch (err) {
+      console.error(
+        `[firestore] finalizeGuestAudit failed (attempt ${attempt}/${maxAttempts}) for guests/${guestId}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+    if (attempt < maxAttempts) await new Promise((r) => setTimeout(r, 150 * attempt));
+  }
+  return false;
 }
 
 /**
@@ -483,16 +566,25 @@ export async function recordDomainAuditInFirestore(
  * simultaneous requests could both pass a plain getDomainCooldown() read and
  * generate two audits for the same hostname inside the 7-day window.
  *
- * Runs as a Firestore transaction on domains/{hostname}:
- *   - if an unexpired cooldown exists → NOT claimed, existing audit returned;
- *   - otherwise the claim is written immediately (lastAuditAt = now).
+ * Runs as a Firestore transaction on domains/{hostname}. When an unexpired
+ * cooldown exists, the referenced audit is re-validated INSIDE the same
+ * transaction against THIS requester (`opts.viewerUid`):
+ *   - reusable (public/guest-valid, or private owned by the viewer)
+ *       → NOT claimed; existing audit returned;
+ *   - NOT reusable for this viewer (another user's private report, an
+ *     expired guest report, or a missing/corrupt document)
+ *       → the stale cooldown is overridden and a fresh claim is written, so
+ *         "no valid reusable report" always leads to a new analysis;
+ *   - a FRESH pending claim from a concurrent request → not claimed (in
+ *     progress); STALE claims (> safety window) are recovered.
  *
  * The caller MUST call releaseDomainClaim() with the returned snapshot if the
  * audit subsequently fails, restoring the previous state so a failed attempt
  * never burns the domain's cooldown slot.
  */
 export async function tryClaimDomainCooldown(
-  hostname: string
+  hostname: string,
+  opts?: { viewerUid?: string | null }
 ): Promise<
   | { claimed: true; previous: { latestAuditId: string | null; lastAuditAtMs: number } | null }
   | { claimed: false; existingAuditId: string | null }
@@ -513,15 +605,39 @@ export async function tryClaimDomainCooldown(
       Date.now() - lastAuditAtMs < DOMAIN_COOLDOWN_MS &&
       snap.exists
     ) {
-      // Completed audit inside the window → serve the existing report.
+      // Completed audit inside the window → reusable only if accessible to
+      // THIS requester. The audits/{id} read happens inside the transaction
+      // so visibility/expiry cannot change between decision and claim.
       if (typeof d?.latestAuditId === "string" && d.latestAuditId) {
-        return { claimed: false, existingAuditId: d.latestAuditId };
-      }
-      // Another request holds a PENDING claim — do not let a second concurrent
-      // request slip past the cooldown. BUT a crashed/timed-out invocation
-      // must not block the hostname forever: claims older than the safety
-      // window are provably dead and are recovered below.
-      if ((d as { pendingClaim?: boolean })?.pendingClaim === true) {
+        const auditSnap = await tx.get(db.collection("audits").doc(d.latestAuditId));
+        if (!auditSnap.exists || !auditSnap.data()?.reportData) {
+          // Missing/corrupt reference — dead cooldown entry; recover it.
+          console.warn(`[domains] Overriding dangling latestAuditId ${d.latestAuditId} for ${canonical}`);
+        } else {
+          const a = auditSnap.data() as Partial<AuditDoc> & { expiresAt?: unknown };
+          const isPrivate = a?.visibility === "private";
+          const ownedByViewer =
+            typeof opts?.viewerUid === "string" &&
+            opts.viewerUid.length > 0 &&
+            a?.userId === opts.viewerUid;
+          const toMs = (v: unknown): number | null => {
+            if (v instanceof Date) return v.getTime();
+            const ms = (v as { toMillis?: () => number } | null | undefined)?.toMillis?.();
+            return typeof ms === "number" ? ms : null;
+          };
+          const expiresMs = toMs(a?.expiresAt);
+          const expired = expiresMs !== null && expiresMs < Date.now();
+
+          if (!(isPrivate && !ownedByViewer) && !expired) {
+            return { claimed: false, existingAuditId: d.latestAuditId };
+          }
+          // Not reusable for THIS viewer → fall through and override.
+        }
+      } else if ((d as { pendingClaim?: boolean })?.pendingClaim === true) {
+        // Another request holds a PENDING claim — do not let a second concurrent
+        // request slip past the cooldown. BUT a crashed/timed-out invocation
+        // must not block the hostname forever: claims older than the safety
+        // window are provably dead and are recovered below.
         const pendingSinceMs =
           (d as { pendingSince?: { toMillis?: () => number } })?.pendingSince?.toMillis?.() ?? 0;
         const stale = Date.now() - pendingSinceMs > CLAIM_SAFETY_WINDOW_MS;
@@ -809,6 +925,7 @@ export async function ensureUserProfile(
       nickname,
       plan: "free",
       onboardingCompleted: false,
+      accountStatus: "active" as AccountStatus,
       createdAt: now,
       updatedAt: now,
       lastLoginAt: now,
@@ -818,13 +935,28 @@ export async function ensureUserProfile(
   } else {
     // Out-of-order protection: once a user's onboarding is COMPLETED, late
     // draft saves from older wizard requests can never regress the state.
+    //
+    // POST-ONBOARDING UPDATES REMAIN ALLOWED (bug fix): nickname, bio and
+    // links are normal profile fields and MUST persist after completion —
+    // only onboarding lifecycle state (onboardingCompleted / drafts / step)
+    // is frozen here. Identity/login metadata always applies.
     const alreadyCompleted = snap.data()?.onboardingCompleted === true;
     if (alreadyCompleted && !opts?.onboardingCompleted) {
-      // Only identity/login metadata still applies.
       const patch: Record<string, unknown> = { updatedAt: now };
       if (nickname) patch.nickname = nickname;
+      if (typeof opts?.bio === "string") {
+        if (opts.bio.length > 0) patch.bio = opts.bio;
+        else patch.bio = FieldValue.delete(); // empty string explicitly clears
+      }
+      if (opts?.links !== undefined) {
+        const entries = Object.entries(opts.links ?? {}).filter(
+          ([, v]) => typeof v === "string" && v.length > 0
+        );
+        if (entries.length > 0) patch.links = Object.fromEntries(entries);
+        else patch.links = FieldValue.delete(); // empty object explicitly clears
+      }
       if (opts?.markLogin) patch.lastLoginAt = now;
-      if (Object.keys(patch).length > 0) {
+      if (Object.keys(patch).length > 1) {
         await ref.set(patch, { merge: true });
       }
       return;
@@ -886,6 +1018,7 @@ export async function getUserProfileSubset(uid: string): Promise<{
   onboardingCompleted: boolean;
   onboardingStep: number;
   onboarding: { websiteType: string | null; goals: string | null };
+  accountStatus: AccountStatus;
 } | null> {
   // Throws (never returns a fake "no profile") when Firestore is unavailable;
   // null strictly means the users/{uid} document genuinely does not exist.
@@ -910,7 +1043,118 @@ export async function getUserProfileSubset(uid: string): Promise<{
     onboardingCompleted: Boolean(d.onboardingCompleted),
     onboardingStep: typeof d.onboardingStep === "number" ? d.onboardingStep : 1,
     onboarding: { websiteType: ob.websiteType ?? null, goals: ob.goals ?? null },
+    accountStatus:
+      d.accountStatus === "deactivated" || d.accountStatus === "pending_deletion"
+        ? d.accountStatus
+        : "active",
   };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Account lifecycle (server-controlled state machine)                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Reads the account lifecycle status. Returns null only when the users/{uid}
+ * document does not exist; Firestore unavailability still throws.
+ */
+export async function getAccountStatus(uid: string): Promise<AccountStatus | null> {
+  const db = requireDb();
+  const snap = await db.collection("users").doc(uid).get();
+  if (!snap.exists) return null;
+  const status = snap.data()?.accountStatus;
+  return status === "deactivated" || status === "pending_deletion" ? status : "active";
+}
+
+/**
+ * Reversible deactivation — hides the workspace without destroying anything.
+ * Transactional and idempotent: an already-deactivated account resolves to
+ * { changed:false }. Only flips active → deactivated; a pending_deletion
+ * account must NOT be deactivated (its path is cancel or delete).
+ */
+export async function deactivateAccount(uid: string): Promise<{ changed: boolean }> {
+  const db = requireDb();
+  const ref = db.collection("users").doc(uid);
+  let changed = false;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new Error("ACCOUNT_NOT_FOUND");
+    if ((snap.data()?.accountStatus as AccountStatus | undefined) === "deactivated") return; // idempotent
+    tx.set(ref, { accountStatus: "deactivated", deactivatedAt: new Date(), updatedAt: new Date() }, { merge: true });
+    changed = true;
+  });
+  return { changed };
+}
+
+/**
+ * Reactivation — restores accountStatus=active ONLY from deactivated,
+ * preserving every other field (nickname, bio, links, photo, reports,
+ * createdAt). Never recreates a missing profile. Idempotent.
+ */
+export async function reactivateAccount(uid: string): Promise<{ changed: boolean }> {
+  const db = requireDb();
+  const ref = db.collection("users").doc(uid);
+  let changed = false;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    // A missing document is never recreated here — reactivation restores
+    // state, it does not fabricate profiles.
+    if (!snap.exists) throw new Error("ACCOUNT_NOT_FOUND");
+    const current = snap.data()?.accountStatus as AccountStatus | undefined;
+    if (current === "active") return; // idempotent no-op
+    if (current === "pending_deletion") {
+      // Deletion scheduling is not implemented in this backend; refuse to
+      // silently resurrect a pending-deletion flag.
+      throw new Error("ACCOUNT_PENDING_DELETION");
+    }
+    tx.set(ref, { accountStatus: "active", reactivatedAt: new Date(), updatedAt: new Date() }, { merge: true });
+    changed = true;
+  });
+  return { changed };
+}
+
+/**
+ * Paginated deletion of ALL audits owned by uid. Never touches other users'
+ * documents or guest records. Batches stay small (no giant single batch);
+ * the loop is bounded so a runaway query can never loop forever.
+ *
+ * Returns { deleted, complete } — complete=false means more batches remain
+ * and the caller MUST NOT claim full deletion (retryable).
+ */
+export async function deleteOwnedAudits(
+  uid: string,
+  opts?: { batchSize?: number; maxBatches?: number }
+): Promise<{ deleted: number; complete: boolean }> {
+  const db = requireDb();
+  const batchSize = Math.min(Math.max(opts?.batchSize ?? 250, 10), 450);
+  const maxBatches = opts?.maxBatches ?? 200;
+
+  let deleted = 0;
+  for (let i = 0; i < maxBatches; i++) {
+    const snap = await db.collection("audits").where("userId", "==", uid).limit(batchSize).get();
+    if (snap.empty) return { deleted, complete: true };
+
+    const batch = db.batch();
+    let n = 0;
+    snap.forEach((doc) => {
+      batch.delete(doc.ref);
+      n++;
+    });
+    await batch.commit();
+    deleted += n;
+    if (n < batchSize) return { deleted, complete: true };
+  }
+  console.error(`[firestore] deleteOwnedAudits hit the batch cap for ${uid} — deletion incomplete`);
+  return { deleted, complete: false };
+}
+
+/**
+ * Remove the users/{uid} profile document itself (final step of permanent
+ * deletion, after audits + storage cleanup have succeeded).
+ */
+export async function deleteUserProfile(uid: string): Promise<void> {
+  const db = requireDb();
+  await db.collection("users").doc(uid).delete();
 }
 
 /**

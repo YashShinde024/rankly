@@ -8,6 +8,7 @@ import { LogOut, ShieldCheck, FileText } from "lucide-react";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { useAuth } from "@/components/auth/auth-provider";
 import { RanklyProfileSection } from "@/components/auth/rankly-profile-section";
+import { AccountLifecycleSection } from "@/components/auth/account-lifecycle";
 
 const PROVIDER_LABELS: Record<string, string> = {
   "google.com": "Google",
@@ -15,12 +16,20 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 export function AccountView() {
-  const { user, loading, profile, signOutUser } = useAuth();
+  const { user, loading, profile, profileLoading, signOutUser } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
     if (!loading && !user) router.replace("/login?next=/account");
   }, [loading, user, router]);
+
+  // Deactivated accounts never reach normal workspace pages: route to the
+  // dedicated recovery state (server-managed status — not localStorage).
+  useEffect(() => {
+    if (!profileLoading && user && profile && profile.accountStatus === "deactivated") {
+      router.replace("/account/reactivate");
+    }
+  }, [profileLoading, user, profile, router]);
 
   // Key the profile editor on a content signature of the server profile:
   // incoming changes remount it (fresh state) without setState-in-effect.
@@ -139,6 +148,10 @@ export function AccountView() {
       {/* Optional Rankly workspace profile — photo, nickname, bio, links.
           Reuses /api/users/sync + /api/me/photo; identity is server-verified. */}
       <RanklyProfileSection key={profileSignature} />
+
+      {/* Lower-risk area: reversible deactivation + permanent deletion,
+          each behind explicit confirmation and server-side verification. */}
+      <AccountLifecycleSection />
 
       <p className="text-[11px] text-[#B9B9B4] leading-relaxed">
         Account data is stored securely in Firebase and governed by our{" "}

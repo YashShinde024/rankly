@@ -150,7 +150,7 @@ export function AuditReportClient({ auditId, variant }: Props) {
     <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col justify-between">
       <div>
         <Navbar />
-        <AuditHeader report={report} activeTab={activeTab} />
+        <AuditHeader report={report} activeTab={activeTab} analyzedAt={data.createdAt ?? null} />
         {activeTab === "overview" && <AuditLocalNav />}
         <main className="mx-auto max-w-6xl px-6 py-12 space-y-10">
           {analyzedLabel && (
