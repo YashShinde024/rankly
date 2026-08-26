@@ -8,7 +8,7 @@ export const DEMO_AUDIT: SeoAuditReport = {
   domain: "example.com",
   title: "Example Domain - High Performance Web Application",
   pageType: "Product / SaaS",
-  timestamp: "Scanned just now",
+  timestamp: "2026-08-19T09:02:00.000Z", // demo fixture — ISO, never a display phrase
   formattedDate: "Aug 19, 2026 · 14:32 IST",
   overallScore: 78,
   scoreInterpretation: "Good, but important gaps remain",
@@ -572,7 +572,7 @@ export function generateAuditForUrl(inputUrl: string): SeoAuditReport {
     url: `https://${cleanDomain}`,
     domain: cleanDomain,
     title: `${cleanDomain.charAt(0).toUpperCase() + cleanDomain.slice(1)} — Search & AI Visibility Intelligence`,
-    timestamp: "Scanned just now",
+    timestamp: new Date().toISOString(), // legacy field — Firestore/demo createdAt stays authoritative
     formattedDate:
       new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) +
       " · " +

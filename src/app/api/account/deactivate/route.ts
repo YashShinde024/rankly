@@ -57,6 +57,21 @@ export async function POST(req: NextRequest) {
       // No profile document — nothing to deactivate; treat as satisfied.
       return NextResponse.json({ success: true, accountStatus: "deactivated", alreadyDeactivated: true }, { status: 200 });
     }
+    if (msg.includes("ACCOUNT_DELETING")) {
+      // STATE-MACHINE GUARD: an account mid-deletion can never be quietly
+      // reactivated as "deactivated" — that would unlock product access while
+      // irreversible destruction is in progress.
+      return NextResponse.json(
+        { success: false, error: "ACCOUNT_DELETING", message: "This account is currently being deleted and cannot be deactivated." },
+        { status: 409 }
+      );
+    }
+    if (msg.includes("ACCOUNT_PENDING_DELETION")) {
+      return NextResponse.json(
+        { success: false, error: "ACCOUNT_PENDING_DELETION", message: "This account has deletion pending." },
+        { status: 409 }
+      );
+    }
     console.error("[POST /api/account/deactivate] Failed:", err instanceof Error ? err.message : err);
     return NextResponse.json(
       { success: false, error: "DEACTIVATE_FAILED", message: "Couldn't deactivate your account right now. Please try again." },

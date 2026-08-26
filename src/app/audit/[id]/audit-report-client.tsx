@@ -17,6 +17,7 @@ import { AuditNotFound } from "@/components/audit/audit-not-found";
 import {
   ConfidenceBadge,
   CouldntVerifySection,
+  PageIntelligenceSection,
   PillarBreakdownTable,
   QuickWinsDeepFixesSection,
   ScoreCeilingBanner,
@@ -222,6 +223,9 @@ export function AuditReportClient({ auditId, variant }: Props) {
 
       {/* 5. Page Health Snapshot */}
       <PageSnapshotSection snapshot={report.snapshot} />
+
+      {/* 05·B. Page intelligence — deterministic measurable facts */}
+      <PageIntelligenceSection intel={report.pageIntelligence} />
 
       {/* 06. Evidence — comprehensive expandable findings table */}
       <DetailedChecksTable checks={report.checks} />

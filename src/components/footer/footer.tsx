@@ -8,10 +8,20 @@ import {
   HeartSupportIcon,
 } from "@/components/ui/social-icons";
 
+const ANALYZER_LINKS = [
+  { href: "/website-analyzer", label: "Website Analyzer" },
+  { href: "/seo-analyzer", label: "SEO Analyzer" },
+  { href: "/aeo-analyzer", label: "AEO Analyzer" },
+  { href: "/geo-analyzer", label: "GEO Analyzer" },
+  { href: "/ai-visibility", label: "AI Visibility" },
+];
+
 const PRODUCT_LINKS = [
   { href: "/how-it-works", label: "How it works" },
   { href: "/resources", label: "Resources" },
-  { href: "/", label: "Analyze website" },
+  { href: "/seo-audit", label: "SEO Audit" },
+  { href: "/aeo-audit", label: "AEO Audit" },
+  { href: "/geo-audit", label: "GEO Audit" },
 ];
 
 const COMPANY_LINKS = [
@@ -98,8 +108,28 @@ export function Footer() {
         {/* Link columns */}
         <nav
           aria-label="Footer"
-          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-8 gap-y-10"
+          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-8 gap-y-10"
         >
+          <FooterColumn title="Analyzers">
+            {ANALYZER_LINKS.map((link) => (
+              <li key={link.href}>
+                <Link href={link.href} className="hover:text-[#121214] transition-colors min-h-[32px] inline-flex items-center">
+                  {link.label}
+                </Link>
+              </li>
+            ))}
+          </FooterColumn>
+
+          <FooterColumn title="Audits & Guides">
+            {PRODUCT_LINKS.map((link) => (
+              <li key={link.href}>
+                <Link href={link.href} className="hover:text-[#121214] transition-colors min-h-[32px] inline-flex items-center">
+                  {link.label}
+                </Link>
+              </li>
+            ))}
+          </FooterColumn>
+
           <FooterColumn title="Products">
             <li className="pt-0.5">
               <span className="font-medium text-[#121214]">Rankly</span>
@@ -108,16 +138,6 @@ export function Footer() {
             {NYXEN_PRODUCTS.map((link) => (
               <li key={link.href}>
                 <ExternalLink href={link.href} label={link.label} />
-              </li>
-            ))}
-          </FooterColumn>
-
-          <FooterColumn title="Product">
-            {PRODUCT_LINKS.map((link) => (
-              <li key={link.href}>
-                <Link href={link.href} className="hover:text-[#121214] transition-colors min-h-[32px] inline-flex items-center">
-                  {link.label}
-                </Link>
               </li>
             ))}
           </FooterColumn>

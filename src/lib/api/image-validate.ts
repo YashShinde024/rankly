@@ -1,4 +1,9 @@
 import "server-only";
+import {
+  MAX_PHOTO_BYTES,
+  MAX_PHOTO_BYTES_LABEL,
+  MAX_PHOTO_DIMENSION,
+} from "@/lib/photo/constants";
 
 /**
  * Image upload validation (Phase 3 Step 2 §2).
@@ -10,10 +15,9 @@ import "server-only";
  * anything unrecognizable, oversized files, oversized dimensions.
  */
 
-export const MAX_PHOTO_BYTES = 10 * 1024 * 1024; // 10MB (single production limit)
+export { MAX_PHOTO_BYTES, MAX_PHOTO_DIMENSION };
 /** Human-readable size label kept in ONE place so messaging never drifts. */
-export const MAX_PHOTO_BYTES_MB = "10MB";
-export const MAX_PHOTO_DIMENSION = 4096;
+export const MAX_PHOTO_BYTES_MB = MAX_PHOTO_BYTES_LABEL;
 
 export interface DetectedImage {
   ext: "jpg" | "png" | "webp";

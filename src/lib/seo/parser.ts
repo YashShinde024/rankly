@@ -214,6 +214,58 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
   );
   const hasWebSiteSchema = typeList.includes("website") || typeList.includes("webpage");
   const sameAsCount = jsonLdBlocks.reduce((acc, b) => acc + collectSameAs(b), 0);
+  // ENTITY STRUCTURE FLAGS — breadcrumb & article coverage are tracked
+  // separately so the report can distinguish "schema present" per type
+  // instead of treating all schema equally.
+  const hasBreadcrumbSchema = typeList.some((t) => t.includes("breadcrumb"));
+  const hasArticleSchema = typeList.some(
+    (t) => ["article", "blogposting", "newsarticle"].includes(t)
+  );
+
+  // FRESHNESS from JSON-LD — trustworthy only when the page itself declares
+  // datePublished/dateModified. Meta article:* tags are checked first; JSON-LD
+  // is the fallback source, and `dateSource` records which one supplied values.
+  let publishedAt: string | undefined;
+  let modifiedAt: string | undefined;
+  let dateSource: "meta" | "jsonld" | undefined;
+  const metaPublished =
+    $('meta[property="article:published_time" i]').attr("content")?.trim() ||
+    $('meta[name="datePublished" i]').attr("content")?.trim() ||
+    $('meta[itemprop="datePublished" i]').attr("content")?.trim();
+  const metaModified =
+    $('meta[property="article:modified_time" i]').attr("content")?.trim() ||
+    $('meta[name="dateModified" i]').attr("content")?.trim() ||
+    $('meta[itemprop="dateModified" i]').attr("content")?.trim();
+  if (metaPublished || metaModified) {
+    if (metaPublished) publishedAt = metaPublished;
+    if (metaModified) modifiedAt = metaModified;
+    dateSource = "meta";
+  } else {
+    /** Depth-first search for a date-ish key inside JSON-LD (incl. @graph). */
+    const findJsonLdDate = (obj: unknown, key: string): string | undefined => {
+      if (!obj || typeof obj !== "object") return undefined;
+      const rec = obj as Record<string, unknown>;
+      if (typeof rec[key] === "string" && rec[key]) return rec[key] as string;
+      if (Array.isArray(rec["@graph"])) {
+        for (const g of rec["@graph"] as Record<string, unknown>[]) {
+          const found = findJsonLdDate(g, key);
+          if (found) return found;
+        }
+      }
+      return undefined;
+    };
+    for (const block of jsonLdBlocks) {
+      const jp = findJsonLdDate(block, "datePublished");
+      const jm = findJsonLdDate(block, "dateModified");
+      if (jp || jm) {
+        if (!publishedAt && jp) publishedAt = jp;
+        if (!modifiedAt && jm) modifiedAt = jm;
+        dateSource = "jsonld";
+        break;
+      }
+    }
+  }
+
 
   const faqDetected =
     faqSchemaDetected ||
@@ -233,6 +285,9 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
     undefined;
 
   // 9. Content Depth & Word Count
+  // Paragraph count is captured BEFORE decorative nodes are stripped so the
+  // content-density signal reflects the page as served.
+  const paragraphCount = $("p").length;
   $("script, style, noscript, nav, header, footer, svg").remove();
   const bodyText = $("body").text().replace(/\s+/g, " ").trim();
   const rawTextLength = bodyText.length;
@@ -306,5 +361,11 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
     hasWebSiteSchema,
     sameAsCount,
     siteName,
+    paragraphCount,
+    ...(publishedAt ? { publishedAt } : {}),
+    ...(modifiedAt ? { modifiedAt } : {}),
+    ...(dateSource ? { dateSource } : {}),
+    hasBreadcrumbSchema,
+    hasArticleSchema,
   };
 }

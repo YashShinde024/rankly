@@ -4,6 +4,7 @@ import { DEMO_AUDIT } from "@/lib/demo-data";
 import { getAdminDb, FirebaseAdminUnavailableError, verifyAuthToken } from "@/lib/firebase/admin";
 import { getAuditFromFirestore } from "@/lib/firebase/firestore-repo";
 import { normalizeAuditIdParam } from "@/lib/api/validate";
+import { enforceActiveStatus } from "@/lib/account/guard";
 
 export async function GET(
   req: NextRequest,
@@ -69,6 +70,19 @@ export async function GET(
         return NextResponse.json(
           { error: "Audit not found", message: "This audit report is private or does not exist." },
           { status: 404 }
+        );
+      }
+      // LIFECYCLE ENFORCEMENT (mirrors /api/audit/[id]/pdf): a deactivated or
+      // deleting owner can no longer read their private reports through this
+      // route. Public/guest reports are unaffected — they have no account.
+      try {
+        const blocked = await enforceActiveStatus(viewer.uid);
+        if (blocked) return blocked;
+      } catch (guardErr) {
+        console.error("[GET /api/audit/:id] Status guard failed:", guardErr);
+        return NextResponse.json(
+          { error: "Service unavailable", message: "Rankly's storage is temporarily unavailable." },
+          { status: 503 }
         );
       }
     }

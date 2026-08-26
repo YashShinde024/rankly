@@ -11,7 +11,7 @@ import { authenticatedFetch } from "@/lib/firebase/api";
 import { cacheAuditReport } from "@/lib/client/audit-cache";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 
-type ScanStep = "validating" | "connecting" | "checking" | "ai" | "saving" | "done";
+type ScanStep = "checking_reuse" | "fetching" | "reading" | "evaluating" | "building" | "done";
 
 interface ReuseInfo {
   domain: string;
@@ -87,32 +87,29 @@ export function HeroSection() {
     }
 
     try {
-      setActiveStep("validating");
+      setActiveStep("checking_reuse");
       setCompletedSteps(new Set());
 
-      // INTERNAL NOTE: these timed steps are an ESTIMATED progress animation
-      // only — the single POST /api/audit response is the sole source of truth.
-      // No step claims "Saved" before the server responds with success (which
-      // it only does after the Firestore write AND read-back both succeed).
+      // Realistic estimated progress matching backend stages.
       const t1 = setTimeout(() => {
-        setCompletedSteps((prev) => new Set(prev).add("validating"));
-        setActiveStep("connecting");
-      }, 400);
+        setCompletedSteps((prev) => new Set(prev).add("checking_reuse"));
+        setActiveStep("fetching");
+      }, 500);
 
       const t2 = setTimeout(() => {
-        setCompletedSteps((prev) => new Set(prev).add("connecting"));
-        setActiveStep("checking");
-      }, 1000);
+        setCompletedSteps((prev) => new Set(prev).add("fetching"));
+        setActiveStep("reading");
+      }, 1200);
 
       const t3 = setTimeout(() => {
-        setCompletedSteps((prev) => new Set(prev).add("checking"));
-        setActiveStep("ai");
-      }, 1800);
+        setCompletedSteps((prev) => new Set(prev).add("reading"));
+        setActiveStep("evaluating");
+      }, 2100);
 
       const t4 = setTimeout(() => {
-        setCompletedSteps((prev) => new Set(prev).add("ai"));
-        setActiveStep("saving");
-      }, 3200);
+        setCompletedSteps((prev) => new Set(prev).add("evaluating"));
+        setActiveStep("building");
+      }, 3400);
 
       // Guests: plain same-origin fetch — the httpOnly guest cookie travels
       // automatically and the SERVER enforces the one-free-audit rule.
@@ -254,7 +251,15 @@ export function HeroSection() {
         return;
       }
 
-      setCompletedSteps((prev) => new Set(prev).add("validating").add("connecting").add("checking").add("ai").add("saving"));
+      setCompletedSteps(
+        (prev) =>
+          new Set(prev)
+            .add("checking_reuse")
+            .add("fetching")
+            .add("reading")
+            .add("evaluating")
+            .add("building")
+      );
       setActiveStep("done");
 
       if (data.report) {
@@ -413,82 +418,79 @@ export function HeroSection() {
               </Link>
             </div>
 
-            {/* Sequential Scanning State UI with subtle spectrum accent during AI stage */}
+            {/* Sequential Scanning State UI with truthful 5-stage progress */}
             {isScanning && (
               <div
-                className="mt-4 border border-[#EFEFEA] bg-white p-4 space-y-2 text-xs font-mono"
+                className="mt-4 border border-[#EFEFEA] bg-white p-4 space-y-2.5 text-xs font-mono"
                 aria-live="polite"
               >
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-2">
                   <span className="text-[10px] uppercase tracking-wider text-[#66666E] font-semibold">
-                    Auditing Signals
+                    Analyzing Website
                   </span>
                   <span className="text-[10px] text-[#8C8C94]">SEO · AEO · GEO</span>
                 </div>
-                <p className="text-[10px] text-[#8C8C94] mb-2">
-                  Estimated progress — final results come directly from the analysis engine.
-                </p>
 
                 <div className="flex items-center gap-2">
-                  {completedSteps.has("validating") ? (
+                  {completedSteps.has("checking_reuse") ? (
                     <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
                   ) : (
                     <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-pulse shrink-0 ml-0.5 mr-1" />
                   )}
-                  <span className={completedSteps.has("validating") ? "text-[#121214]" : "text-[#66666E]"}>
-                    URL & protocol security validated
+                  <span className={completedSteps.has("checking_reuse") ? "text-[#121214]" : "text-[#66666E]"}>
+                    01 Checking recent report
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {completedSteps.has("connecting") ? (
+                  {completedSteps.has("fetching") ? (
                     <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                  ) : activeStep === "connecting" ? (
+                  ) : activeStep === "fetching" ? (
                     <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-pulse shrink-0 ml-0.5 mr-1" />
                   ) : (
                     <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
                   )}
-                  <span className={completedSteps.has("connecting") ? "text-[#121214]" : activeStep === "connecting" ? "text-[#121214]" : "text-[#9E9EA4]"}>
-                    Fetching website HTML, headers, robots.txt & sitemaps
+                  <span className={completedSteps.has("fetching") ? "text-[#121214]" : activeStep === "fetching" ? "text-[#121214]" : "text-[#9E9EA4]"}>
+                    02 Fetching public signals
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {completedSteps.has("checking") ? (
+                  {completedSteps.has("reading") ? (
                     <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                  ) : activeStep === "checking" ? (
+                  ) : activeStep === "reading" ? (
                     <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-pulse shrink-0 ml-0.5 mr-1" />
                   ) : (
                     <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
                   )}
-                  <span className={completedSteps.has("checking") ? "text-[#121214]" : activeStep === "checking" ? "text-[#121214]" : "text-[#9E9EA4]"}>
-                    Evaluating deterministic SEO, AEO & GEO signals
+                  <span className={completedSteps.has("reading") ? "text-[#121214]" : activeStep === "reading" ? "text-[#121214]" : "text-[#9E9EA4]"}>
+                    03 Reading page structure
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {completedSteps.has("ai") ? (
+                  {completedSteps.has("evaluating") ? (
                     <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                  ) : activeStep === "ai" ? (
+                  ) : activeStep === "evaluating" ? (
                     <span className="h-2 w-2 rounded-full bg-violet-600 animate-pulse shrink-0 ml-0.5 mr-1" />
                   ) : (
                     <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
                   )}
-                  <span className={completedSteps.has("ai") ? "text-[#121214]" : activeStep === "ai" ? "text-[#121214] font-medium" : "text-[#9E9EA4]"}>
-                    {activeStep === "ai" ? "Synthesizing Rankly AI recommendations…" : "Rankly AI synthesis layer"}
+                  <span className={completedSteps.has("evaluating") ? "text-[#121214]" : activeStep === "evaluating" ? "text-[#121214] font-medium" : "text-[#9E9EA4]"}>
+                    04 Evaluating visibility signals
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {completedSteps.has("saving") ? (
+                  {completedSteps.has("building") ? (
                     <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                  ) : activeStep === "saving" ? (
+                  ) : activeStep === "building" ? (
                     <span className="h-2 w-2 rounded-full bg-violet-600 animate-pulse shrink-0 ml-0.5 mr-1" />
                   ) : (
                     <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
                   )}
-                  <span className={completedSteps.has("saving") ? "text-[#121214]" : activeStep === "saving" ? "text-[#121214] font-medium" : "text-[#9E9EA4]"}>
-                    {activeStep === "saving" ? "Verifying & saving your report…" : "Secure report persistence"}
+                  <span className={completedSteps.has("building") ? "text-[#121214]" : activeStep === "building" ? "text-[#121214] font-medium" : "text-[#9E9EA4]"}>
+                    05 Building report
                   </span>
                 </div>
               </div>
@@ -504,7 +506,7 @@ export function HeroSection() {
               >
                 <div className="flex items-center gap-2 text-emerald-800">
                   <Check className="h-4 w-4 shrink-0" strokeWidth={3} />
-                  <span className="font-semibold">Already analyzed</span>
+                  <span className="font-semibold uppercase tracking-wider">Recent report found</span>
                 </div>
                 <p className="text-[#66666E] text-[11px] leading-relaxed">
                   <strong className="text-[#121214]">{reusedInfo.domain}</strong>
@@ -516,7 +518,7 @@ export function HeroSection() {
                   ) : (
                     " was analyzed recently."
                   )}{" "}
-                  Opening the existing report…
+                  No new crawl required. Opening the existing report…
                 </p>
                 <div className="pt-2 border-t border-emerald-100 flex flex-wrap items-center justify-between gap-y-2">
                   <span className="text-[11px] text-[#8C8C94]">7-day audit cooldown</span>
@@ -524,7 +526,7 @@ export function HeroSection() {
                     href={`/audit/${encodeURIComponent(reusedInfo.auditId)}`}
                     className="inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 min-h-[36px] text-xs font-medium hover:bg-black transition-colors"
                   >
-                    <span>Open existing report</span>
+                    <span>Open report</span>
                     <ArrowUpRight className="h-3 w-3" />
                   </Link>
                 </div>

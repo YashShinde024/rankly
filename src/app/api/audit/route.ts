@@ -37,6 +37,7 @@ import { readJsonBody } from "@/lib/api/validate";
 import type { AuthContext } from "@/lib/firebase/admin";
 import type { AuditVisibility } from "@/lib/firebase/firestore-repo";
 import { detectPageType } from "@/lib/seo/page-classifier";
+import { buildPageIntelligence } from "@/lib/seo/intelligence";
 import { SeoAuditReport } from "@/types/audit";
 
 /**
@@ -612,6 +613,10 @@ export async function POST(req: NextRequest) {
     currentStage = "ANALYZING_SIGNALS";
     const checks = analyzeSeo(fetchResult, parsedDoc, robotsTxt, sitemapXml, pageType);
 
+    // 10b. Deterministic page intelligence (measurable facts only — never
+    // touches scores; the AI layer cannot see or mutate this block).
+    const pageIntelligence = buildPageIntelligence(parsedDoc, fetchResult);
+
     // 11. Multi-Pillar Strict Scoring Engine — deductions, ceilings,
     // breakdown, confidence, priorities, signal matrix.
     const {
@@ -702,7 +707,7 @@ export async function POST(req: NextRequest) {
       domain: canonicalHostname,
       title: parsedDoc.title || `${canonicalHostname} — Search & AI Visibility Intelligence`,
       pageType,
-      timestamp: "Scanned just now",
+      timestamp: now.toISOString(), // legacy field; Firestore createdAt stays authoritative
       formattedDate,
       overallScore,
       scoreInterpretation,
@@ -772,6 +777,7 @@ export async function POST(req: NextRequest) {
       couldntVerify,
       quickWins,
       deepFixes,
+      pageIntelligence,
     };
 
     // 14. Persist to durable storage & record 7-day cooldown.

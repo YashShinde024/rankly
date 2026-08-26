@@ -6,6 +6,7 @@ import {
 } from "@/lib/firebase/admin";
 import {
   getUserPhotoPath,
+  recordCleanupTask,
   setUserPhoto,
   FirestoreUnavailableError,
 } from "@/lib/firebase/firestore-repo";
@@ -195,14 +196,32 @@ export async function DELETE(req: NextRequest) {
   try {
     const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
     const previousPath = await getUserPhotoPath(uid);
+    if (previousPath && !blobToken) {
+      return jsonError(503, "PHOTO_STORAGE_NOT_CONFIGURED", "Photo storage isn't configured, so your existing photo can't be removed yet.");
+    }
+    let blobCleanupPending = false;
     if (previousPath && blobToken) {
       const { del } = await import("@vercel/blob");
-      await del(previousPath, { token: blobToken }).catch((e) =>
-        console.warn("[DELETE /api/me/photo] Blob deletion failed:", e)
-      );
+      try {
+        await del(previousPath, { token: blobToken });
+      } catch (err) {
+        // The profile pointer can still be safely cleared, but retain a
+        // server-only reconciliation task for the orphaned object.
+        blobCleanupPending = true;
+        await recordCleanupTask(uid, {
+          type: "photo-blob",
+          blobPath: previousPath,
+          detail: err instanceof Error ? err.message : "blob deletion failed",
+        });
+      }
     }
     await setUserPhoto(uid, null);
-    return NextResponse.json({ success: true }, { status: 200 });
+    const saved = await getAdminDb()!.collection("users").doc(uid).get();
+    const data = saved.data() ?? {};
+    if (typeof data.photoURL === "string" || typeof data.photoPath === "string") {
+      return jsonError(500, "PHOTO_REMOVE_READBACK_FAILED", "Your photo removal could not be confirmed. Please try again.");
+    }
+    return NextResponse.json({ success: true, blobCleanupPending }, { status: 200 });
   } catch (err) {
     if (err instanceof FirestoreUnavailableError) {
       return jsonError(503, "FIRESTORE_UNAVAILABLE", "Rankly's profile storage isn't available right now.");

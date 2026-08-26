@@ -83,7 +83,7 @@ export async function enforceActiveStatus(
         "Your Rankly workspace isn't initialized yet. Please sign in again."
       );
     }
-    if (status === "deactivated" || status === "pending_deletion") {
+    if (status === "deactivated") {
       return jsonError(
         403,
         "ACCOUNT_DEACTIVATED",
@@ -118,7 +118,6 @@ export async function enforceActiveStatus(
  *
  *   · deactivated      → 403 ACCOUNT_DEACTIVATED (stable application error)
  *   · deleting         → 403 ACCOUNT_DELETING (deletion in progress)
- *   · pending_deletion → 403 ACCOUNT_DEACTIVATED
  *   · missing profile  → 404 PROFILE_NOT_FOUND (safe failure; never a bypass)
  *   · Firestore down   → 503 FIRESTORE_UNAVAILABLE (fail closed — an outage
  *                        must never silently disable lifecycle enforcement)

@@ -57,9 +57,9 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (msg.includes("ACCOUNT_PENDING_DELETION")) {
+    if (msg.includes("ACCOUNT_DELETING")) {
       return NextResponse.json(
-        { success: false, error: "ACCOUNT_PENDING_DELETION", message: "This account has deletion pending." },
+        { success: false, error: "ACCOUNT_DELETING", message: "This account is being deleted and cannot be reactivated." },
         { status: 409 }
       );
     }

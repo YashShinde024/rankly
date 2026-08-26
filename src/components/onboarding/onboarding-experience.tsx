@@ -28,6 +28,8 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { authenticatedFetch } from "@/lib/firebase/api";
 import { cacheAuditReport } from "@/lib/client/audit-cache";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
+import { PhotoCropDialog } from "@/components/auth/photo-crop-dialog";
+import { MAX_PHOTO_BYTES } from "@/lib/photo/constants";
 
 /* ------------------------------------------------------------------ */
 /*  Canonical step model                                               */
@@ -203,6 +205,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
   const [photoUrl, setPhotoUrl] = useState(initial?.photoURL ?? "");
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoToCrop, setPhotoToCrop] = useState<File | null>(null);
   const [bio, setBio] = useState(initial?.bio ?? "");
   const [linksOpen, setLinksOpen] = useState(false);
   const [linksSaving, setLinksSaving] = useState(false);
@@ -322,8 +325,6 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
 
   /* --------------------- optional profile layer ---------------------- */
 
-  const PHOTO_MAX_BYTES = 10 * 1024 * 1024; // single production limit (server enforces the same)
-
   const pickPhoto = async (file: File | undefined) => {
     if (!file) return;
     setPhotoError(null);
@@ -331,7 +332,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
       setPhotoError("Use a JPEG, PNG or WebP image.");
       return;
     }
-    if (file.size > PHOTO_MAX_BYTES) {
+    if (file.size > MAX_PHOTO_BYTES) {
       setPhotoError("Photos must be 10MB or smaller.");
       return;
     }
@@ -835,7 +836,12 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
                         accept="image/jpeg,image/png,image/webp"
                         className="sr-only"
                         onChange={(e) => {
-                          void pickPhoto(e.target.files?.[0]);
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) setPhotoError("Use a JPEG, PNG or WebP image.");
+                            else if (file.size > MAX_PHOTO_BYTES) setPhotoError("Photos must be 10MB or smaller.");
+                            else { setPhotoError(null); setPhotoToCrop(file); }
+                          }
                           e.target.value = "";
                         }}
                         disabled={photoUploading || isWorking}
@@ -880,7 +886,12 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
                     accept="image/jpeg,image/png,image/webp"
                     className="sr-only"
                     onChange={(e) => {
-                      void pickPhoto(e.target.files?.[0]);
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) setPhotoError("Use a JPEG, PNG or WebP image.");
+                        else if (file.size > MAX_PHOTO_BYTES) setPhotoError("Photos must be 10MB or smaller.");
+                        else { setPhotoError(null); setPhotoToCrop(file); }
+                      }
                       e.target.value = "";
                     }}
                     disabled={photoUploading || isWorking}
@@ -1632,6 +1643,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
           {actionArea}
         </section>
       </div>
+      <PhotoCropDialog file={photoToCrop} onCancel={() => setPhotoToCrop(null)} onSave={pickPhoto} />
     </div>
   );
 }

@@ -70,7 +70,7 @@ export interface RanklyProfile {
   onboardingStep: number;
   onboarding: { websiteType: string | null; goals: string | null };
   /** Server-managed lifecycle state — never a localStorage value. */
-  accountStatus: "active" | "deactivated" | "pending_deletion";
+  accountStatus: "active" | "deactivated" | "deleting";
 }
 
 interface AuthContextValue {
@@ -210,7 +210,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           onboardingCompleted: false,
           onboardingStep: 1,
           onboarding: { websiteType: null, goals: null },
-          accountStatus: data?.error === "ACCOUNT_DELETING" ? "pending_deletion" : "deactivated",
+          accountStatus: data?.error === "ACCOUNT_DELETING" ? "deleting" : "deactivated",
         });
         setProfileError(false);
         return;
@@ -233,7 +233,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             goals: p.onboarding?.goals ?? null,
           },
           accountStatus:
-            p.accountStatus === "deactivated" || p.accountStatus === "pending_deletion"
+            p.accountStatus === "deactivated" || p.accountStatus === "deleting"
               ? p.accountStatus
               : "active",
         });
