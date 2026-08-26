@@ -30,11 +30,23 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     const cleanUrl = url.trim();
-    if (!cleanUrl) return;
+    if (!cleanUrl) {
+      setError("Enter a valid public website URL.");
+      return;
+    }
+    if (!cleanUrl.includes(".") || cleanUrl.length < 4) {
+      setError("That doesn't look like a valid website URL.");
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
     try {
       sessionStorage.setItem("rankly_prefill_url", cleanUrl);
     } catch {}
@@ -145,9 +157,13 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
                       type="text"
                       inputMode="url"
                       value={url}
-                      onChange={(e) => setUrl(e.target.value)}
+                      onChange={(e) => {
+                        setUrl(e.target.value);
+                        if (error) setError(null);
+                      }}
                       placeholder="yourwebsite.com"
                       className="w-full min-w-0 bg-transparent text-sm font-mono text-[#121214] placeholder:text-[#B9B9B4] focus:outline-hidden"
+                      disabled={submitting}
                       autoComplete="url"
                       autoCapitalize="none"
                       spellCheck={false}
@@ -155,12 +171,32 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
                   </div>
                   <button
                     type="submit"
-                    className="command-submit group inline-flex items-center justify-center gap-1.5 bg-[#121214] px-6 py-3.5 min-h-[52px] text-xs font-medium text-white hover:bg-black active:bg-black transition-colors shrink-0 cursor-pointer"
+                    disabled={submitting}
+                    aria-label={submitting ? "Checking website" : page.ctaLabel}
+                    className="command-submit group inline-flex items-center justify-center gap-2 bg-[#121214] px-6 py-3.5 min-h-[52px] text-xs font-medium text-white hover:bg-black active:bg-black transition-all shrink-0 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
                   >
-                    <span>{page.ctaLabel}</span>
-                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                    {submitting ? (
+                      <>
+                        <span
+                          className="h-2 w-2 rounded-full bg-gradient-to-r from-blue-400 via-violet-400 to-pink-400 animate-pulse shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>Checking…</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>{page.ctaLabel}</span>
+                        <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                      </>
+                    )}
                   </button>
                 </form>
+
+                {error && (
+                  <p role="alert" className="mt-2 text-xs text-rose-700 font-mono">
+                    {error}
+                  </p>
+                )}
 
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-[#8C8C94]">
                   <span>No signup required</span>
