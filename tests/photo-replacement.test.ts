@@ -1,0 +1,171 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+/**
+ * PHOTO REPLACEMENT SAFETY (Phase 19) — the old blob must only be deleted
+ * AFTER the new upload + Firestore write + read-back verification succeed.
+ *
+ *   P1  upload failure          → old photo untouched, no metadata change
+ *   P2  Firestore write failure → NEW blob cleaned up, old photo intact
+ *   P3  read-back mismatch      → NEW blob cleaned up, old photo intact
+ *   P4  full success            → old blob deleted LAST, new path persisted
+ */
+
+vi.mock("@/lib/firebase/admin", () => ({
+  getAdminDb: () => ({
+    collection: () => ({
+      doc: () => ({
+        get: async () => ({
+          exists: true,
+          data: () => ({
+            // Read-back can be forced to diverge via __readbackOverride.
+            photoURL: (globalThis as { __readbackOverride?: string }).__readbackOverride ?? globalThis.__blobUrl,
+            photoPath: globalThis.__blobPath,
+          }),
+        }),
+      }),
+    }),
+  }),
+  isProductionDeployment: () => false,
+  isAdminConfigured: () => true,
+  FirebaseAdminUnavailableError: class extends Error {},
+  verifyAuthToken: vi.fn(),
+}));
+
+const state: {
+  photoPath: string | null;
+  setUserPhotoCalls: Array<{ url?: string; path?: string } | null>;
+  __failSetUserPhoto?: boolean;
+} = {
+  photoPath: "avatars/user-uid/old.png",
+  setUserPhotoCalls: [],
+};
+
+vi.mock("@/lib/firebase/firestore-repo", () => ({
+  FirestoreUnavailableError: class extends Error {},
+  getAccountStatus: vi.fn(async () => "active"),
+  getUserPhotoPath: vi.fn(async () => state.photoPath),
+  setUserPhoto: vi.fn(async (_uid: string, photo: { url: string; path: string } | null) => {
+    state.setUserPhotoCalls.push(photo);
+    if (state.__failSetUserPhoto) throw new Error("firestore write failed");
+    if (photo) { globalThis.__blobUrl = photo.url; globalThis.__blobPath = photo.path; }
+  }),
+}));
+
+const blobMock = vi.hoisted(() => ({
+  put: vi.fn(),
+  del: vi.fn(),
+}));
+vi.mock("@vercel/blob", () => blobMock);
+
+import { POST as photoPOST, DELETE as photoDELETE } from "../src/app/api/me/photo/route";
+import { verifyAuthToken } from "@/lib/firebase/admin";
+import { MAX_PHOTO_BYTES } from "@/lib/api/image-validate";
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  var __blobUrl: string | undefined;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  var __blobPath: string | undefined;
+}
+
+function pngRequest(): NextRequest {
+  // Minimal valid PNG header (magic + IHDR dims).
+  const bytes = Buffer.alloc(24);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  bytes.writeUInt32BE(16, 8); bytes.write("IHDR", 12, "ascii");
+  bytes.writeUInt32BE(64, 16); bytes.writeUInt32BE(64, 20);
+  const form = new FormData();
+  form.append("photo", new File([new Uint8Array(bytes)], "a.png", { type: "image/png" }));
+  return new NextRequest("http://localhost:3000/api/me/photo", {
+    method: "POST",
+    headers: { authorization: "Bearer t" },
+    body: form,
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.photoPath = "avatars/user-uid/old.png";
+  state.setUserPhotoCalls = [];
+  delete (state as unknown as { __failSetUserPhoto?: boolean }).__failSetUserPhoto;
+  globalThis.__blobUrl = undefined;
+  globalThis.__blobPath = undefined;
+  process.env.BLOB_READ_WRITE_TOKEN = "test-blob-token";
+  vi.mocked(verifyAuthToken).mockResolvedValue({
+    uid: "user-uid", email: null, name: null, picture: null,
+    provider: "password", authTime: Date.now() - 1000,
+  });
+  blobMock.put.mockResolvedValue({ url: "https://blob.test/new.png" });
+  blobMock.del.mockResolvedValue({});
+});
+
+describe("photo replacement safety", () => {
+  it("P1: blob upload failure leaves the previous photo completely untouched", async () => {
+    blobMock.put.mockRejectedValue(new Error("storage down"));
+    const res = await photoPOST(pngRequest());
+    expect(res.status).toBe(502);
+    // Old blob NOT deleted; metadata write never attempted.
+    expect(blobMock.del).not.toHaveBeenCalled();
+    expect(state.setUserPhotoCalls).toHaveLength(0);
+  });
+
+  it("P2: firestore write failure cleans up the NEW blob and keeps the old one", async () => {
+    (state as unknown as { __failSetUserPhoto?: boolean }).__failSetUserPhoto = true;
+    const res = await photoPOST(pngRequest());
+    expect(res.status).toBe(500);
+    const deletedPaths = blobMock.del.mock.calls.map((c) => c[0] as string);
+    // The NEW blob was cleaned up…
+    expect(deletedPaths.some((p) => p !== "avatars/user-uid/old.png")).toBe(true);
+    // …and the OLD blob was never touched.
+    expect(deletedPaths).not.toContain("avatars/user-uid/old.png");
+  });
+
+  it("P3: a read-back mismatch rolls the new blob back instead of orphaning it", async () => {
+    // Force the read-back to return a DIFFERENT url than what was written.
+    (globalThis as { __readbackOverride?: string }).__readbackOverride = "https://blob.test/wrong";
+    const res = await photoPOST(pngRequest());
+    expect(res.status).toBe(500);
+    const deletedPaths = blobMock.del.mock.calls.map((c) => c[0] as string);
+    // New blob cleaned up, old blob untouched.
+    expect(deletedPaths.some((p) => p !== "avatars/user-uid/old.png")).toBe(true);
+    expect(deletedPaths).not.toContain("avatars/user-uid/old.png");
+    delete (globalThis as { __readbackOverride?: string }).__readbackOverride;
+  });
+
+  it("P4: success deletes the OLD blob only after verified persistence", async () => {
+    const res = await photoPOST(pngRequest());
+    expect(res.status).toBe(200);
+    const deletedPaths = blobMock.del.mock.calls.map((c) => c[0] as string);
+    expect(deletedPaths).toEqual(["avatars/user-uid/old.png"]);
+    // Metadata write happened exactly once with the new location.
+    expect(state.setUserPhotoCalls).toHaveLength(1);
+    expect(state.setUserPhotoCalls[0]).toMatchObject({ path: expect.stringContaining("avatars/user-uid/") });
+  });
+
+  it("DELETE removes the stored object and clears the pointer", async () => {
+    const req = new NextRequest("http://localhost:3000/api/me/photo", {
+      method: "DELETE",
+      headers: { authorization: "Bearer t" },
+    });
+    const res = await photoDELETE(req);
+    expect(res.status).toBe(200);
+    expect(blobMock.del).toHaveBeenCalledWith("avatars/user-uid/old.png", expect.anything());
+    expect(state.setUserPhotoCalls.at(-1)).toBeNull();
+  });
+
+  it("the single production byte ceiling is 10MB and enforced server-side", async () => {
+    expect(MAX_PHOTO_BYTES).toBe(10 * 1024 * 1024);
+    const big = Buffer.alloc(MAX_PHOTO_BYTES + 1, 0xff);
+    big[0] = 0x89; big[1] = 0x50; big[2] = 0x4e; big[3] = 0x47;
+    const form = new FormData();
+    form.append("photo", new File([new Uint8Array(big)], "big.png"));
+    const req = new NextRequest("http://localhost:3000/api/me/photo", {
+      method: "POST",
+      headers: { authorization: "Bearer t" },
+      body: form,
+    });
+    const res = await photoPOST(req);
+    expect(res.status).toBe(413);
+  });
+});

@@ -1,12 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  FirebaseAdminUnavailableError,
-  getAdminDb,
-  isProductionDeployment,
-  verifyAuthToken,
-  type AuthContext,
-} from "@/lib/firebase/admin";
+import { getAdminDb, isProductionDeployment } from "@/lib/firebase/admin";
 import { FirestoreUnavailableError, markOnboardingComplete } from "@/lib/firebase/firestore-repo";
+import { requireActiveUser } from "@/lib/account/guard";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +14,7 @@ export const dynamic = "force-dynamic";
  *
  * This guarantees onboardingCompleted=true can never precede a successful
  * analysis: a failed or interrupted audit leaves the profile resumable at
- * the Review step (onboardingStep=5, onboardingCompleted=false).
+ * the Review step (onboardingStep=6, onboardingCompleted=false).
  *
  * INPUT CONTRACT (Phase 2 Step 5 §4): this endpoint deliberately accepts NO
  * body and reads NO client-controlled state. Completion is a server-side
@@ -27,30 +22,9 @@ export const dynamic = "force-dynamic";
  * body is ignored.
  */
 export async function POST(req: NextRequest) {
-  let authCtx: AuthContext | null = null;
-  try {
-    authCtx = await verifyAuthToken(req.headers.get("authorization"));
-  } catch (err) {
-    if (err instanceof FirebaseAdminUnavailableError) {
-      console.error("[auth] Admin unavailable:", err.message);
-      return NextResponse.json(
-        {
-          success: false,
-          error: "FIREBASE_ADMIN_UNAVAILABLE",
-          message: "Rankly's authentication service is temporarily unavailable. Please try again shortly.",
-        },
-        { status: 503 }
-      );
-    }
-    throw err;
-  }
-
-  if (!authCtx) {
-    return NextResponse.json(
-      { success: false, error: "UNAUTHENTICATED", message: "Sign in to finish setting up." },
-      { status: 401 }
-    );
-  }
+  const auth = await requireActiveUser(req);
+  if ("res" in auth) return auth.res;
+  const uid = auth.ctx.uid;
 
   // Production: Firestore must be available — silently succeeding here would
   // strand the user in an unfinished workspace forever.
@@ -69,7 +43,7 @@ export async function POST(req: NextRequest) {
   try {
     // markOnboardingComplete performs its own read-back: success here means
     // onboardingCompleted=true is verifiably persisted.
-    await markOnboardingComplete(authCtx.uid);
+    await markOnboardingComplete(uid);
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (err) {
     if (err instanceof FirestoreUnavailableError) {

@@ -52,13 +52,27 @@ Google sign-in and email verification links only work on authorized domains.
 
 | Collection        | Purpose | Written by |
 |-------------------|---------|------------|
-| `users/{uid}`     | Profile: uid, email, nickname, photoURL, provider, `onboardingCompleted`, `onboardingStep`, `onboarding {websiteType, goals}`, createdAt/updatedAt/lastLoginAt | Admin SDK (create), owner (limited field updates) |
-| `audits/{auditId}`| Full report + index card + scores + ownership (`userId`) + visibility (`public`/`private`) + `analysisType`, `websiteType`, `nextAllowedAt`; guest docs add `expiresAt` (+7 days) | Admin SDK only |
+| `users/{uid}`     | Profile: uid, email, nickname, photoURL, provider, `onboardingCompleted`, `onboardingStep` (canonical 6-step model), `onboarding {websiteType, goals}`, `accountStatus` (`active`/`deactivated`/`deleting`), createdAt/updatedAt/lastLoginAt | Admin SDK (create), owner (limited field updates) |
+| `audits/{auditId}`| Full report + index card + scores + comparison-ready `scoreSummary` + finding fingerprints + ownership (`userId`) + visibility (`public`/`private`) + `analysisType`, `websiteType`, `nextAllowedAt`; guest docs add `expiresAt` (+7 days) | Admin SDK only |
 | `domains/{hostname}` | 7-day canonical-domain cooldown source of truth (`latestAuditId`, `lastAuditAt`, `nextAllowedAt`) | Admin SDK only |
 | `guests/{guestId}`   | Guest free-analysis consumption flag (signed httpOnly cookie identity; legacy backstop — UI now requires auth before analysis) | Admin SDK only |
+| `cleanupQueue/{uid:type}` | Recoverable cleanup tasks (e.g. orphaned profile-photo blobs after account deletion). Server-internal; reconciled by retry/operator. Never exposed to clients | Admin SDK only |
 
 Document ID for audits is the public report code (`RKL-XXXXXX`), so report URLs are stable:
 `/audit/RKL-A1B2C3`.
+
+### Composite index (My Reports)
+
+`GET /api/me/reports` queries
+`audits.where(userId == uid).orderBy(createdAt desc).limit(100)` — this needs a
+composite index. It is declared in `firestore.indexes.json` and deployed with:
+
+```bash
+firebase deploy --only firestore:indexes
+```
+
+(or create it manually: collection `audits`, fields `userId` ASC + `createdAt`
+DESC.)
 
 ## 5. Deploy security rules
 

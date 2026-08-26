@@ -30,9 +30,12 @@ export function runTechnicalChecks(
       status: "error",
       severity: "critical",
       value: "Insecure (HTTP)",
+      expected: "Page served over HTTPS with a valid certificate",
+      actual: `Served over plain HTTP (${fetchResult.finalUrl})`,
       details: "The website is loaded over insecure HTTP. Search engines treat HTTPS as a core ranking signal and flag insecure sites in browser address bars.",
       recommendation: "Install an SSL/TLS certificate and configure an automatic 301 redirect from HTTP to HTTPS.",
       impact: "high",
+      effort: "medium",
     });
   }
 
@@ -58,9 +61,12 @@ export function runTechnicalChecks(
       status: "warning",
       severity: "medium",
       value: `HTTP ${fetchResult.status}`,
+      expected: "Direct HTTP 200 response for the analyzed URL",
+      actual: `Redirect chain of ${fetchResult.redirectCount} hop(s), final status ${fetchResult.status}`,
       details: `Target URL returned redirect status ${fetchResult.status}. Multiple redirects increase crawl latency.`,
       recommendation: "Point direct links to the final canonical destination URL.",
       impact: "medium",
+      effort: "low",
     });
   } else {
     checks.push({
@@ -71,26 +77,76 @@ export function runTechnicalChecks(
       status: "error",
       severity: "critical",
       value: `HTTP ${fetchResult.status}`,
+      expected: "HTTP 200 OK",
+      actual: `${fetchResult.status} ${fetchResult.statusText}`,
       details: `Server returned an error status (${fetchResult.status} ${fetchResult.statusText}).`,
       recommendation: "Fix server configuration errors so the page returns a clean 200 OK status.",
       impact: "high",
+      effort: "medium",
     });
   }
 
-  // 3. Canonical Tag
+  // 3. Canonical Tag (+ host-consistency forensics)
   if (parsedDoc.canonicalUrl) {
-    checks.push({
-      id: "tech-canonical",
-      category: "technical",
-      title: "Canonical Link Tag",
-      description: "Verifies the canonical URL to prevent duplicate content indexing penalties.",
-      status: "pass",
-      severity: "info",
-      value: parsedDoc.canonicalUrl,
-      codeSnippet: `<link rel="canonical" href="${parsedDoc.canonicalUrl}" />`,
-      details: "A valid canonical link tag is present in the HTML head.",
-      impact: "high",
-    });
+    let canonicalHost = "";
+    let finalHost = "";
+    try {
+      canonicalHost = new URL(parsedDoc.canonicalUrl).hostname.toLowerCase();
+      finalHost = new URL(fetchResult.finalUrl).hostname.toLowerCase().replace(/^www\./, "");
+    } catch {
+      // malformed canonical falls through to the mismatch branch below
+    }
+    const normalizedCanonical = canonicalHost.replace(/^www\./, "");
+    const crossHost = Boolean(normalizedCanonical) && normalizedCanonical !== finalHost;
+    if (!canonicalHost) {
+      checks.push({
+        id: "tech-canonical",
+        category: "technical",
+        title: "Canonical Link Tag",
+        description: "Verifies the canonical URL resolves consistently.",
+        status: "error",
+        severity: "high",
+        value: parsedDoc.canonicalUrl,
+        expected: "A resolvable canonical URL on the analyzed hostname",
+        actual: `Unparseable canonical value: ${parsedDoc.canonicalUrl}`,
+        codeSnippet: `<link rel="canonical" href="${parsedDoc.canonicalUrl}" />`,
+        details: "A rel='canonical' tag is present but its href cannot be resolved to a valid absolute URL.",
+        recommendation: "Point the canonical tag at an absolute https:// URL of this page.",
+        impact: "high",
+        effort: "low",
+      });
+    } else if (crossHost && !finalHost.endsWith(`.${normalizedCanonical}`)) {
+      checks.push({
+        id: "tech-canonical",
+        category: "technical",
+        title: "Canonical Host Consistency",
+        description: "Verifies the canonical URL points at the analyzed hostname.",
+        status: "error",
+        severity: "critical",
+        value: parsedDoc.canonicalUrl,
+        expected: `Canonical resolving consistently to ${finalHost}`,
+        actual: `Canonical points to another host (${normalizedCanonical})`,
+        codeSnippet: `<link rel="canonical" href="${parsedDoc.canonicalUrl}" />`,
+        details:
+          "A cross-host canonical tells search engines the authoritative copy of this page lives on a DIFFERENT domain. This page will likely never rank and may be excluded from indexing entirely.",
+        recommendation: `Update the canonical tag to reference ${fetchResult.finalUrl} unless consolidation to another domain is intentional.`,
+        impact: "high",
+        effort: "low",
+      });
+    } else {
+      checks.push({
+        id: "tech-canonical",
+        category: "technical",
+        title: "Canonical Link Tag",
+        description: "Verifies the canonical URL to prevent duplicate content indexing penalties.",
+        status: "pass",
+        severity: "info",
+        value: parsedDoc.canonicalUrl,
+        codeSnippet: `<link rel="canonical" href="${parsedDoc.canonicalUrl}" />`,
+        details: "A valid canonical link tag is present and resolves to the analyzed host.",
+        impact: "high",
+      });
+    }
   } else {
     checks.push({
       id: "tech-canonical",
@@ -101,9 +157,11 @@ export function runTechnicalChecks(
       severity: "medium",
       value: "Missing",
       expected: `<link rel="canonical" href="${fetchResult.url}" />`,
+      actual: "No rel=canonical element found in the document head",
       details: "No rel='canonical' tag found. Search engines may index duplicate variations (e.g. trailing slashes, query parameters).",
       recommendation: `Add a canonical tag to the <head>: <link rel="canonical" href="${fetchResult.finalUrl}" />`,
       impact: "high",
+      effort: "low",
     });
   }
 
@@ -137,9 +195,11 @@ export function runTechnicalChecks(
       severity: "high",
       value: "Missing",
       expected: '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+      actual: "No viewport meta element present",
       details: "Page lacks a viewport meta tag, causing mobile search engines to render the page with desktop scaling.",
       recommendation: 'Add <meta name="viewport" content="width=device-width, initial-scale=1.0" /> to your <head>.',
       impact: "high",
+      effort: "low",
     });
   }
 
@@ -155,10 +215,13 @@ export function runTechnicalChecks(
       status: "error",
       severity: "critical",
       value: `Blocked: ${parsedDoc.robotsMeta}`,
+      expected: "No noindex directive on an indexable page",
+      actual: `<meta name="robots" content="${parsedDoc.robotsMeta}" />`,
       codeSnippet: `<meta name="robots" content="${parsedDoc.robotsMeta}" />`,
       details: "A 'noindex' directive was detected. This prevents Google and search engines from indexing this page in search results.",
       recommendation: "Remove the 'noindex' directive from your robots meta tag or HTTP response headers if this page should rank.",
       impact: "high",
+      effort: "low",
     });
   } else {
     checks.push({
@@ -197,13 +260,16 @@ export function runTechnicalChecks(
       status: "warning",
       severity: "low",
       value: "Not detected or unreachable",
+      expected: "A reachable /robots.txt with crawl directives",
+      actual: `GET ${robotsTxt.url} returned no usable response`,
       details: "robots.txt was not found at standard /robots.txt path. While not strictly fatal, having one helps manage crawler crawl budgets.",
       recommendation: "Create a robots.txt file at the root of your domain specifying sitemap location and crawl directives.",
       impact: "medium",
+      effort: "low",
     });
   }
 
-  // 7. Sitemap.xml Availability
+  // 7b. Sitemap — distinguish "absent" from "could not verify".
   if (sitemapXml.exists) {
     checks.push({
       id: "tech-sitemap",
@@ -216,6 +282,20 @@ export function runTechnicalChecks(
       details: "XML Sitemap located and reachable at standard /sitemap.xml path.",
       impact: "medium",
     });
+  } else if (sitemapXml.status === 0) {
+    // Probe itself failed (network/timeout) — never scored as the site's fault.
+    checks.push({
+      id: "tech-sitemap",
+      category: "technical",
+      title: "XML Sitemap",
+      description: "Detects accessible XML sitemap for search engine URL discovery.",
+      status: "warning",
+      severity: "low",
+      value: "Could not be verified",
+      notVerified: true,
+      details: "Rankly could not reach /sitemap.xml during this audit, so sitemap presence could not be confirmed. No points were awarded or deducted for this signal.",
+      impact: "medium",
+    });
   } else {
     checks.push({
       id: "tech-sitemap",
@@ -225,8 +305,91 @@ export function runTechnicalChecks(
       status: "warning",
       severity: "medium",
       value: "Not found at /sitemap.xml",
+      expected: "An XML sitemap reachable at a standard path",
+      actual: "No sitemap responded at /sitemap.xml",
       details: "No XML sitemap responded at /sitemap.xml. Sitemaps allow crawlers to discover all your indexable URLs quickly.",
       recommendation: "Generate an XML sitemap and reference it in your robots.txt or submit it in Google Search Console.",
+      impact: "medium",
+      effort: "medium",
+    });
+  }
+
+  // 8. Response Time Performance
+  const rt = fetchResult.responseTimeMs;
+  if (rt > 2500) {
+    checks.push({
+      id: "tech-response-time",
+      category: "technical",
+      title: "Server Response Time",
+      description: "Measures time-to-first-byte latency of the analyzed page.",
+      status: "error",
+      severity: "high",
+      value: `${rt}ms`,
+      expected: "< 1500ms first response",
+      actual: `${rt}ms`,
+      details: `The server took ${rt}ms to respond. Slow responses degrade crawl efficiency and Core Web Vitals.`,
+      recommendation: "Investigate server performance, caching layers, and CDN configuration to bring first response under 1.5s.",
+      impact: "high",
+      effort: "high",
+    });
+  } else if (rt > 1200) {
+    checks.push({
+      id: "tech-response-time",
+      category: "technical",
+      title: "Server Response Time",
+      description: "Measures time-to-first-byte latency of the analyzed page.",
+      status: "warning",
+      severity: "medium",
+      value: `${rt}ms`,
+      expected: "< 1200ms first response",
+      actual: `${rt}ms`,
+      details: `First response took ${rt}ms — acceptable but leaves little headroom for traffic spikes.`,
+      recommendation: "Consider edge caching or a CDN to reduce server response time.",
+      impact: "medium",
+      effort: "medium",
+    });
+  } else {
+    checks.push({
+      id: "tech-response-time",
+      category: "technical",
+      title: "Server Response Time",
+      description: "Measures time-to-first-byte latency of the analyzed page.",
+      status: "pass",
+      severity: "info",
+      value: `${rt}ms`,
+      details: `Healthy first response in ${rt}ms.`,
+      impact: "medium",
+    });
+  }
+
+  // 9. Content-Type Sanity
+  const isHtml = /^text\/html/i.test(fetchResult.contentType);
+  if (!isHtml) {
+    checks.push({
+      id: "tech-content-type",
+      category: "technical",
+      title: "HTML Content Type",
+      description: "Confirms the analyzed resource is served as HTML.",
+      status: "warning",
+      severity: "medium",
+      value: fetchResult.contentType || "Unknown",
+      expected: "text/html; charset=utf-8",
+      actual: fetchResult.contentType || "(no content-type header)",
+      details: "The URL did not respond as text/html, which limits how search engines render and index the page.",
+      recommendation: "Ensure the audited page is served with a text/html Content-Type header including charset.",
+      impact: "medium",
+      effort: "low",
+    });
+  } else {
+    checks.push({
+      id: "tech-content-type",
+      category: "technical",
+      title: "HTML Content Type",
+      description: "Confirms the analyzed resource is served as HTML.",
+      status: "pass",
+      severity: "info",
+      value: fetchResult.contentType,
+      details: "Resource served as HTML.",
       impact: "medium",
     });
   }

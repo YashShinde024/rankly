@@ -21,7 +21,7 @@ type Phase = "idle" | "processing" | "reauth" | "failure";
  */
 export function ReactivateView() {
   const router = useRouter();
-  const { user, loading: authLoading, profile, refreshProfile } = useAuth();
+  const { user, loading: authLoading, profile, refreshProfile, signOutUser } = useAuth();
   const [phase, setPhase] = useState<Phase>("idle");
   const [message, setMessage] = useState<string | null>(null);
 
@@ -103,15 +103,15 @@ export function ReactivateView() {
     <div className="space-y-6">
       <span className="font-mono text-[10px] uppercase tracking-widest text-[#66666E] inline-flex items-center gap-2">
         <span className="spectral-dot" aria-hidden="true" />
-        Account recovery
+        Workspace deactivated
       </span>
       <h1 className="text-2xl sm:text-3xl font-light tracking-tight">
-        Your Rankly account is <SpectralEnding>deactivated.</SpectralEnding>
+        Your Rankly workspace is <SpectralEnding>currently disabled.</SpectralEnding>
       </h1>
       <p className="text-sm text-[#66666E] leading-relaxed">
-        Your workspace has been temporarily hidden and you are signed out of its private areas.
-        Nothing has been deleted — your reports are retained under the normal retention policy
-        and will be right here after reactivation.
+        Nothing has been deleted — your reports, profile, and settings are retained
+        under the normal retention policy and will be right here after reactivation.
+        Reactivate to restore full access.
       </p>
 
       {phase === "reauth" && (
@@ -157,6 +157,15 @@ export function ReactivateView() {
         >
           Use a different account
         </Link>
+        {user && (
+          <button
+            type="button"
+            onClick={() => void signOutUser().then(() => router.replace("/account/reactivate"))}
+            className="inline-flex items-center justify-center min-h-[44px] px-6 py-3 text-xs font-mono text-[#8C8C94] hover:text-[#121214] transition-colors cursor-pointer"
+          >
+            Sign out
+          </button>
+        )}
       </div>
     </div>
   );

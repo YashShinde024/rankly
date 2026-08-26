@@ -132,9 +132,14 @@ export function AccountLifecycleSection() {
         );
         return;
       }
-      // Reversible — workspace hidden; reports retained per policy.
+      // Reversible — workspace hidden; reports retained per policy. Revoke the
+      // client session and mark local auth state unavailable, then land on the
+      // DEDICATED deactivated state (never back into an active workspace).
+      try {
+        sessionStorage.setItem("rankly_workspace_deactivated", "1");
+      } catch {}
       await signOutUser();
-      router.replace("/");
+      router.replace("/account/reactivate");
     } catch {
       setDeactivatePhase("failure");
       setError("Network issue — please check your connection and try again.");
@@ -239,9 +244,9 @@ export function AccountLifecycleSection() {
       {deactivatePhase !== "idle" && (
         <LifecycleDialog title="Temporarily hide your Rankly workspace?" labelledBy="dlg-deactivate-title" onClose={closeAll}>
           <p id="dlg-deactivate-title-desc" className="text-xs text-[#66666E] leading-relaxed">
-            Your account becomes inactive and you will be signed out. Private workspace access is disabled.
-            Your reports are <strong className="text-[#121214]">not deleted</strong> — they are kept under the
-            normal retention policy. You can restore everything by signing in again and reactivating.
+            Your <strong className="text-[#121214]">reports remain stored</strong> under the normal retention policy.
+            Your <strong className="text-[#121214]">workspace will be disabled</strong> and you&apos;ll be signed out.
+            You <strong className="text-[#121214]">can reactivate later</strong> by signing in — nothing is deleted.
           </p>
           {error && (
             <p role="alert" className="text-xs text-rose-800 bg-rose-50 border border-rose-200 p-2.5">{error}</p>

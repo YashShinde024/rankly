@@ -80,8 +80,58 @@ class AntiAbuseManager {
   }
 
   /**
-   * IP Rate Limit: 5 audits per IP per hour
+   * NON-CONSUMING IP limit preview. Used for fast-fail UX before any claims
+   * are made — a rejected request must never burn quota, so consumption is
+   * deferred until the audit is actually allowed to start (see consumeIpLimit).
    */
+  public peekIpLimit(ip: string): {
+    allowed: boolean;
+    remaining: number;
+    retryAfterSeconds: number;
+  } {
+    const now = Date.now();
+    const windowStart = now - this.ipWindowMs;
+    const record = this.ipStore.get(ip);
+    const used = record
+      ? record.timestamps.filter((ts) => ts > windowStart).length
+      : 0;
+    if (used >= this.maxRequestsPerIp) {
+      const oldest = record!.timestamps.filter((ts) => ts > windowStart)[0] || now;
+      return {
+        allowed: false,
+        remaining: 0,
+        retryAfterSeconds: Math.max(1, Math.ceil((oldest + this.ipWindowMs - now) / 1000)),
+      };
+    }
+    return { allowed: true, remaining: this.maxRequestsPerIp - used, retryAfterSeconds: 0 };
+  }
+
+  /**
+   * CONSUMING IP limit check — call ONLY once the request is definitely
+   * starting a new audit (after all claims succeeded). Pairs with
+   * refundIpLimit so failed audits never permanently burn local-dev slots.
+   */
+  public consumeIpLimit(ip: string): { allowed: boolean; retryAfterSeconds: number } {
+    const preview = this.peekIpLimit(ip);
+    if (!preview.allowed) return { allowed: false, retryAfterSeconds: preview.retryAfterSeconds };
+    let record = this.ipStore.get(ip);
+    if (!record) {
+      record = { timestamps: [] };
+      this.ipStore.set(ip, record);
+    }
+    record.timestamps = record.timestamps.filter((ts) => ts > Date.now() - this.ipWindowMs);
+    record.timestamps.push(Date.now());
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  /** Restore one consumed slot after a failed/aborted audit (best-effort). */
+  public refundIpLimit(ip: string): void {
+    const record = this.ipStore.get(ip);
+    if (!record || record.timestamps.length === 0) return;
+    record.timestamps.pop();
+  }
+
+  /** @deprecated legacy consuming pre-check — kept for compatibility; prefer peek/consume pair. */
   public checkIpLimit(ip: string): {
     allowed: boolean;
     remaining: number;

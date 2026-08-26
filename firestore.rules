@@ -72,6 +72,12 @@ service cloud.firestore {
     match /rateLimits/{key} {
       allow read, write: if false;
     }
+
+    // Recoverable cleanup tasks (orphaned photo blobs after deletion).
+    // Server-internal bookkeeping — fully opaque to clients.
+    match /cleanupQueue/{docId} {
+      allow read, write: if false;
+    }
     match /auditIpLimits/{ipHash} {
       allow read, write: if false;
     }

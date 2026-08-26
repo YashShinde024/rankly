@@ -27,6 +27,14 @@ describe("Strict SEO, AEO & GEO Scoring Engine", () => {
           "applicationCategory": "BusinessApplication"
         }
         </script>
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@type": "Corporation",
+          "name": "Rankly",
+          "sameAs": ["https://x.com/rankly", "https://github.com/rankly"]
+        }
+        </script>
       </head>
       <body>
         <h1>Understand how your website is seen by search & AI systems</h1>

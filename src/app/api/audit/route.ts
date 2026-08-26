@@ -26,11 +26,13 @@ import {
   finalizeGuestAudit,
   releaseGuestClaim,
   refundRateLimit,
-  consumeRateLimit,
+  peekRateLimit,
+  reserveRateLimits,
   rateLimitKey,
   getUserProfileSubset,
 } from "@/lib/firebase/firestore-repo";
 import { attachGuestCookie, readGuestId, createGuestId } from "@/lib/auth/guest";
+import { enforceActiveStatus } from "@/lib/account/guard";
 import { readJsonBody } from "@/lib/api/validate";
 import type { AuthContext } from "@/lib/firebase/admin";
 import type { AuditVisibility } from "@/lib/firebase/firestore-repo";
@@ -208,6 +210,14 @@ export async function POST(req: NextRequest) {
     guestId = readGuestId(req) ?? createGuestId();
   }
 
+  // ACCOUNT LIFECYCLE ENFORCEMENT: authenticated callers must hold an ACTIVE
+  // account. Guests skip this check (no account exists). Deactivated /
+  // deleting accounts are rejected BEFORE any reuse read or quota decision.
+  if (authCtx) {
+    const blocked = await enforceActiveStatus(authCtx.uid);
+    if (blocked) return blocked;
+  }
+
   const clientIp = antiAbuse.extractClientIp(req);
 
   /* ------------------------------------------------------------------ */
@@ -268,70 +278,71 @@ export async function POST(req: NextRequest) {
   }
 
   /* ------------------------------------------------------------------ */
-  /* 4e. RATE LIMITS — only reached when a NEW analysis will be attempted */
+  /* 4e. RATE LIMIT PREVIEW — NON-CONSUMING                              */
+  /*                                                                     */
+  /* QUOTA SAFETY INVARIANT: a request that does not START a new audit   */
+  /* must never consume audit quota. Ordering below:                     */
+  /*   1. validate → 2. auth → 3. reusable-report read (no side effects) */
+  /*   4. NON-consuming previews (in-process + distributed)              */
+  /*   5. atomic domain claim                                            */
+  /*   6. atomic guest claim                                             */
+  /*   7. ATOMIC multi-window reservation (rollback on partial failure)  */
+  /*   8. start audit                                                    */
+  /* Domain conflicts, guest conflicts, and limiter failures therefore   */
+  /* never burn any window; and if one window rejects during final       */
+  /* reservation, every earlier window is refunded automatically.        */
   /* ------------------------------------------------------------------ */
-  // In-process limiter = fast pre-check. When Firestore is available, a
-  // transactional counter provides the globally consistent production limit.
-  const ipCheck = antiAbuse.checkIpLimit(clientIp);
-  if (!ipCheck.allowed) {
+  const ipPeek = antiAbuse.peekIpLimit(clientIp);
+  if (!ipPeek.allowed) {
     return NextResponse.json(
       {
         success: false,
         stage: "VALIDATING",
         error: "RATE_LIMITED",
         message: "You've reached the current audit limit (5 audits per hour). Please try again later.",
-        retryAfter: ipCheck.retryAfterSeconds,
+        retryAfter: ipPeek.retryAfterSeconds,
       },
       {
         status: 429,
-        headers: { "Retry-After": ipCheck.retryAfterSeconds.toString() },
+        headers: { "Retry-After": ipPeek.retryAfterSeconds.toString() },
       }
     );
   }
 
-  // DISTRIBUTED IDENTITY-AWARE RATE LIMITS (server-authoritative across all
-  // Vercel instances — in-memory Maps alone cannot enforce this).
-  //   Guests:        5 audits / IP / hour
-  //                  + 3 guest audits / IP / 24h (anti cookie-clearing; §4)
-  //   Authenticated: 12 audits / UID / hour + 20 audits / IP / hour guard
-  //
-  // FAILURE POLICY (§12, explicit): the limiter shares Firestore with report
-  // persistence. If it is unavailable, audits cannot be persisted either, so
-  // we FAIL CLOSED (503) rather than silently disabling protection.
+  const limitWindows: Array<{ key: string; max: number; windowMs: number }> = authCtx
+    ? [
+        { key: rateLimitKey("audit-uid", authCtx.uid), max: 12, windowMs: 60 * 60 * 1000 },
+        { key: rateLimitKey("audit-ip", clientIp), max: 20, windowMs: 60 * 60 * 1000 },
+      ]
+    : [{ key: rateLimitKey("audit-ip", clientIp), max: 5, windowMs: 60 * 60 * 1000 }];
+  const guestIpKey = rateLimitKey("guest-audit-ip", clientIp);
+  if (!authCtx && db) {
+    limitWindows.push({ key: guestIpKey, max: 3, windowMs: 24 * 60 * 60 * 1000 });
+  }
+
+  // Read-only distributed previews. A definitive rejection answers 429 here;
+  // an infrastructure failure defers to the fail-closed reservation below.
+  let previewLimited: { retryAfterSeconds: number } | null = null;
   if (db) {
-    const windows: Array<{ key: string; max: number }> = authCtx
-      ? [
-          { key: rateLimitKey("audit-uid", authCtx.uid), max: 12 },
-          { key: rateLimitKey("audit-ip", clientIp), max: 20 },
-        ]
-      : [{ key: rateLimitKey("audit-ip", clientIp), max: 5 }];
-    for (const w of windows) {
-      const result = await consumeRateLimit(w.key, w.max, 60 * 60 * 1000);
-      if (result === null) {
-        console.error("[POST /api/audit] Distributed limiter unavailable — failing closed.");
-        return NextResponse.json(
-          {
-            success: false,
-            stage: "VALIDATING",
-            error: "RATE_LIMITER_UNAVAILABLE",
-            message: "Rankly can't process new audits right now. Please try again shortly.",
-          },
-          { status: 503 }
-        );
-      }
-      if (!result.allowed) {
-        return NextResponse.json(
-          {
-            success: false,
-            stage: "VALIDATING",
-            error: "RATE_LIMITED",
-            message: "You've reached the current audit limit. Please try again later.",
-            retryAfter: result.retryAfterSeconds,
-          },
-          { status: 429, headers: { "Retry-After": String(result.retryAfterSeconds) } }
-        );
+    for (const w of limitWindows) {
+      const peek = await peekRateLimit(w.key, w.max, w.windowMs);
+      if (peek && !peek.allowed) {
+        previewLimited = { retryAfterSeconds: peek.retryAfterSeconds };
+        break;
       }
     }
+  }
+  if (previewLimited) {
+    return NextResponse.json(
+      {
+        success: false,
+        stage: "VALIDATING",
+        error: "RATE_LIMITED",
+        message: "You've reached the current audit limit. Please try again later.",
+        retryAfter: previewLimited.retryAfterSeconds,
+      },
+      { status: 429, headers: { "Retry-After": String(previewLimited.retryAfterSeconds) } }
+    );
   }
 
   // 5. Legacy LOCAL-DEV cooldown (no Firestore configured). Production reuse
@@ -375,11 +386,23 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Atomic 7-day cooldown claim (Firestore transaction). Closes the
-  // check-then-write race where two simultaneous requests could both pass a
-  // plain read and generate two audits for the same hostname. Reusability of
-  // any existing audit is re-validated INSIDE the transaction for THIS
-  // requester, so "no valid reusable report" always proceeds to a fresh one.
+  /** Release every claim/reservation taken so far (failure path helper). */
+  const rollbackAll = async () => {
+    if (reservedWindows.length > 0) {
+      for (const w of reservedWindows) await refundRateLimit(w.key);
+      reservedWindows = [];
+    }
+    if (guestClaimed) {
+      void releaseGuestClaim(guestId!);
+      guestClaimed = false;
+    }
+    if (cooldownClaim?.claimed) {
+      void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+      cooldownClaim = null;
+    }
+  };
+
+  // Atomic 7-day cooldown claim (Firestore transaction).
   let cooldownClaim: Awaited<ReturnType<typeof tryClaimDomainCooldown>> | null = null;
   if (db) {
     try {
@@ -388,6 +411,7 @@ export async function POST(req: NextRequest) {
       });
     } catch (claimErr) {
       console.error("[POST /api/audit] Cooldown claim failed:", claimErr);
+      antiAbuse.releaseConcurrency();
       const failRes = NextResponse.json(
         {
           success: false,
@@ -398,7 +422,6 @@ export async function POST(req: NextRequest) {
         { status: 503 }
       );
       if (guestId) attachGuestCookie(failRes, guestId);
-      antiAbuse.releaseConcurrency();
       return failRes;
     }
 
@@ -456,67 +479,19 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 6. Guest usage limit — exactly ONE successful audit per guest, claimed
-  // ATOMICALLY (Firestore transaction on guests/{guestId}) AFTER the cooldown
-  // gate, so a DOMAIN_COOLDOWN response never consumes the free attempt.
-  // Two simultaneous first requests can never both pass: the second sees the
-  // in-flight claim or the finalized usage. The claim is PENDING — converted
-  // to real consumption only after fetch + analysis + save + read-back ALL
-  // succeed, and released on any failure so failed attempts stay free.
-  //
-  // ANTI COOKIE-CLEARING (§4): each successful guest audit also consumes one
-  // slot from a distributed 3-per-IP-per-24h window keyed on the TRUSTED
-  // platform client IP. Clearing cookies/storage therefore cannot mint fresh
-  // free audits indefinitely; failed audits are refunded (§2).
+  // 6. Guest free-attempt claim — ATOMIC and taken BEFORE any quota is
+  // consumed, so a blocked guest (already used / concurrent) never burns a
+  // single rate-limit window.
   let guestClaimed = false;
-  const guestIpKey = rateLimitKey("guest-audit-ip", clientIp);
   if (!authCtx && guestId && db) {
-    try {
-      const perIp = await consumeRateLimit(guestIpKey, 3, 24 * 60 * 60 * 1000);
-      if (perIp === null) {
-        console.error("[POST /api/audit] Guest limiter unavailable — failing closed.");
-        antiAbuse.releaseConcurrency();
-        return NextResponse.json(
-          {
-            success: false,
-            stage: "VALIDATING",
-            error: "RATE_LIMITER_UNAVAILABLE",
-            message: "Rankly can't process new audits right now. Please try again shortly.",
-          },
-          { status: 503 }
-        );
-      }
-      if (!perIp.allowed) {
-        antiAbuse.releaseConcurrency();
-        const res = NextResponse.json(
-          {
-            success: false,
-            stage: "AUTH_REQUIRED",
-            error: "GUEST_LIMIT_REACHED",
-            message:
-              "This network has used its free reports. Create a free Rankly account to continue analyzing websites.",
-          },
-          { status: 403 }
-        );
-        attachGuestCookie(res, guestId);
-        return res;
-      }
-    } catch (ipErr) {
-      console.error("[POST /api/audit] Guest IP limit check failed:", ipErr);
-      antiAbuse.releaseConcurrency();
-      return NextResponse.json(
-        { success: false, error: "FIRESTORE_ERROR", message: "Please try again shortly." },
-        { status: 503 }
-      );
-    }
-
     try {
       const claim = await tryClaimGuestAudit(guestId);
       if (!claim.claimed) {
-        // The IP daily slot was consumed before the claim; the guest cannot
-        // proceed, so restore it — a blocked attempt must never burn quota.
-        void refundRateLimit(guestIpKey);
         antiAbuse.releaseConcurrency();
+        if (cooldownClaim?.claimed) {
+          void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+          cooldownClaim = null;
+        }
         const res = NextResponse.json(
           {
             success: false,
@@ -534,8 +509,11 @@ export async function POST(req: NextRequest) {
       guestClaimed = true;
     } catch (claimErr) {
       console.error("[POST /api/audit] Guest claim failed:", claimErr);
-      void refundRateLimit(guestIpKey); // claim failed → restore the per-IP daily slot
       antiAbuse.releaseConcurrency();
+      if (cooldownClaim?.claimed) {
+        void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+        cooldownClaim = null;
+      }
       const failRes = NextResponse.json(
         {
           success: false,
@@ -547,6 +525,65 @@ export async function POST(req: NextRequest) {
       );
       attachGuestCookie(failRes, guestId);
       return failRes;
+    }
+  }
+
+  // 7. FINAL ATOMIC RESERVATION of all distributed rate-limit windows.
+  // Reached ONLY when the audit will actually start. Any rejection or
+  // infrastructure failure here rolls back every previously reserved window,
+  // releases the guest + domain claims, and consumes nothing.
+  let reservedWindows: Array<{ key: string; max: number; windowMs: number }> = [];
+  if (db) {
+    const reservation = await reserveRateLimits(limitWindows);
+    if (!reservation.ok) {
+      await rollbackAll();
+      antiAbuse.releaseConcurrency();
+      if (reservation.kind === "infra") {
+        console.error("[POST /api/audit] Distributed limiter unavailable — failing closed.");
+        const res = NextResponse.json(
+          {
+            success: false,
+            stage: "VALIDATING",
+            error: "RATE_LIMITER_UNAVAILABLE",
+            message: "Rankly can't process new audits right now. Please try again shortly.",
+          },
+          { status: 503 }
+        );
+        if (guestId) attachGuestCookie(res, guestId);
+        return res;
+      }
+      const res = NextResponse.json(
+        {
+          success: false,
+          stage: "VALIDATING",
+          error: "RATE_LIMITED",
+          message: "You've reached the current audit limit. Please try again later.",
+          retryAfter: reservation.retryAfterSeconds,
+        },
+        { status: 429, headers: { "Retry-After": String(reservation.retryAfterSeconds) } }
+      );
+      if (guestId) attachGuestCookie(res, guestId);
+      return res;
+    }
+    reservedWindows = reservation.reserved;
+
+    // Local-dev in-process IP slot is consumed only now (after claims).
+    const consumed = antiAbuse.consumeIpLimit(clientIp);
+    if (!consumed.allowed) {
+      await rollbackAll();
+      antiAbuse.releaseConcurrency();
+      const res = NextResponse.json(
+        {
+          success: false,
+          stage: "VALIDATING",
+          error: "RATE_LIMITED",
+          message: "You've reached the current audit limit (5 audits per hour). Please try again later.",
+          retryAfter: consumed.retryAfterSeconds,
+        },
+        { status: 429, headers: { "Retry-After": String(consumed.retryAfterSeconds) } }
+      );
+      if (guestId) attachGuestCookie(res, guestId);
+      return res;
     }
   }
 
@@ -575,7 +612,8 @@ export async function POST(req: NextRequest) {
     currentStage = "ANALYZING_SIGNALS";
     const checks = analyzeSeo(fetchResult, parsedDoc, robotsTxt, sitemapXml, pageType);
 
-    // 11. Multi-Pillar Strict Scoring Engine with Deductions & Mathematical Breakdown
+    // 11. Multi-Pillar Strict Scoring Engine — deductions, ceilings,
+    // breakdown, confidence, priorities, signal matrix.
     const {
       overallScore,
       scoreInterpretation,
@@ -589,7 +627,25 @@ export async function POST(req: NextRequest) {
       visibilityRadar,
       summary,
       nextSteps,
-    } = calculateIntelligenceScores(checks, parsedDoc, pageType);
+      rawPillarScores,
+      scoreCeilings,
+      pillarBreakdown,
+      auditConfidence,
+      whyNotHigher,
+      signalMatrix,
+      couldntVerify,
+      quickWins,
+      deepFixes,
+    } = calculateIntelligenceScores(
+      checks,
+      parsedDoc,
+      pageType,
+      {
+        htmlFetched: true, // a FetchError would have thrown before scoring
+        robotsVerified: robotsTxt.exists || robotsTxt.status >= 400,
+        sitemapVerified: sitemapXml.exists || sitemapXml.status >= 400,
+      }
+    );
 
     // 12. AI Layer (Gemini with Resilient Fallback + hard budget).
     // The AI call can never consume the whole Vercel runtime: a bounded
@@ -706,6 +762,16 @@ export async function POST(req: NextRequest) {
         viewport: parsedDoc.viewport,
         robotsMeta: parsedDoc.robotsMeta || "index, follow",
       },
+      /* v2 report intelligence */
+      rawPillarScores,
+      scoreCeilings,
+      pillarBreakdown,
+      auditConfidence,
+      whyNotHigher,
+      signalMatrix,
+      couldntVerify,
+      quickWins,
+      deepFixes,
     };
 
     // 14. Persist to durable storage & record 7-day cooldown.
@@ -749,15 +815,10 @@ export async function POST(req: NextRequest) {
       }
     } catch (persistErr) {
       console.error(`[POST /api/audit] Durable persistence failed for ${auditId}:`, persistErr);
-      // Release BOTH claims so neither the domain's 7-day slot nor the
-      // guest's free attempt is burned by a persistence failure.
-      if (cooldownClaim?.claimed) {
-        void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
-      }
-      if (guestClaimed) {
-        void releaseGuestClaim(guestId!);
-        void refundRateLimit(guestIpKey); // failed audit ? restore the per-IP daily slot
-      }
+      // Release EVERY claim and refund EVERY reserved window — a persistence
+      // failure must not burn the domain slot, guest attempt, or any
+      // rate-limit window.
+      await rollbackAll();
       const failRes = NextResponse.json(
         {
           success: false,
@@ -782,13 +843,7 @@ export async function POST(req: NextRequest) {
     }
     if (!saved || saved.overallScore !== report.overallScore) {
       console.error(`[POST /api/audit] Persistence verification failed for ${auditId}`);
-      if (cooldownClaim?.claimed) {
-        void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
-      }
-      if (guestClaimed) {
-        void releaseGuestClaim(guestId!);
-        void refundRateLimit(guestIpKey); // failed audit ? restore the per-IP daily slot
-      }
+      await rollbackAll();
       const verifyRes = NextResponse.json(
         {
           success: false,
@@ -847,16 +902,10 @@ export async function POST(req: NextRequest) {
     return successRes;
   } catch (err: unknown) {
     console.error(`[POST /api/audit] Failure at stage ${currentStage}:`, err);
-    // Release ALL claims — failed audits must not permanently burn the
-    // domain's cooldown slot, the guest's free attempt, or the guest's
-    // per-IP daily allowance.
-    if (cooldownClaim?.claimed && db) {
-      void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
-    }
-    if (guestClaimed && guestId) {
-      void releaseGuestClaim(guestId);
-      void refundRateLimit(guestIpKey); // failed audit → restore the per-IP daily slot
-    }
+    // Release ALL claims and refund ALL reserved windows — failed audits must
+    // not permanently burn the domain's cooldown slot, the guest's free
+    // attempt, or any rate-limit window.
+    await rollbackAll();
 
     if (err instanceof FetchError) {
       // internalCode gives production logs a stable, searchable category
@@ -924,6 +973,12 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: "FIREBASE_ADMIN_UNAVAILABLE" }, { status: 503 });
     }
     throw err;
+  }
+
+  // Deactivated/deleting accounts cannot probe reuse either.
+  if (authCtx) {
+    const blocked = await enforceActiveStatus(authCtx.uid);
+    if (blocked) return blocked;
   }
 
   try {

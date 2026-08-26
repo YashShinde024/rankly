@@ -101,7 +101,7 @@ describe("detectImage — magic-byte validation (TEST 9/10)", () => {
     expect(d).toBeNull();
   });
 
-  it("the hard byte ceiling stays at 2MB", () => {
-    expect(MAX_PHOTO_BYTES).toBe(2 * 1024 * 1024);
+  it("the hard byte ceiling stays at 10MB", () => {
+    expect(MAX_PHOTO_BYTES).toBe(10 * 1024 * 1024);
   });
 });

@@ -12,6 +12,16 @@ type DocRef = {
   delete: () => Promise<void>;
 };
 
+/** Emulate Firestore's storage encoding: Dates become Timestamp-like values. */
+function fsEncode(v: unknown): unknown {
+  if (v instanceof Date) return { toMillis: () => v.getTime() };
+  if (Array.isArray(v)) return v.map(fsEncode);
+  if (v && typeof v === "object" && v.constructor === Object) {
+    return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, fsEncode(x)]));
+  }
+  return v;
+}
+
 export function makeFakeFirestore() {
   const store = new Map<string, DocRec>();
   let failNextSets = 0;
@@ -26,13 +36,14 @@ export function makeFakeFirestore() {
         throw new Error("simulated firestore failure");
       }
       const rec = store.get(key)!;
-      rec.data = opts?.merge === false ? { ...d } : { ...(rec.data ?? {}), ...d };
+      const encoded = fsEncode(d) as Record<string, unknown>;
+      rec.data = opts?.merge === false ? { ...encoded } : { ...(rec.data ?? {}), ...encoded };
       rec.exists = true;
     },
     update: async (d) => {
       if (failAllSets) throw new Error("simulated firestore failure");
       const rec = store.get(key)!;
-      rec.data = { ...(rec.data ?? {}), ...d };
+      rec.data = { ...(rec.data ?? {}), ...(fsEncode(d) as Record<string, unknown>) };
       rec.exists = true;
     },
     delete: async () => {
@@ -57,8 +68,7 @@ export function makeFakeFirestore() {
           throw new Error(`unsupported query operator: ${op}`);
         };
         const runQuery = async (max?: number) => {
-          const docs = [...store.entries()]
-            .filter(([k, v]) => k.startsWith(`${name}/`) && v.exists && matches(v))
+          const docs = [...store.entries()]            .filter(([k, v]) => k.startsWith(`${name}/`) && v.exists && matches(v))
             .slice(0, max ?? Number.POSITIVE_INFINITY)
             .map(([k, v]) => ({ id: k, data: () => v.data, ref: docRef(k) }));
           return {
@@ -67,19 +77,55 @@ export function makeFakeFirestore() {
             forEach: (cb: (d: (typeof docs)[number]) => void) => docs.forEach(cb),
           };
         };
-        return {
+        const chain = {
           get: () => runQuery(),
           limit: (n: number) => ({ get: () => runQuery(n) }),
+          orderBy: (field: string, dir: "asc" | "desc" = "asc") => ({
+            limit: (n: number) => ({
+              get: async () => {
+                const res = await runQuery();
+                const key = (d: { data: () => Record<string, unknown> | undefined }) => {
+                  const v = d.data()?.[field] as { getTime?: () => number } | number | undefined;
+                  const ms = typeof v === "number" ? v : (v?.getTime?.() ?? 0);
+                  return ms;
+                };
+                res.docs.sort((a, b) => (dir === "desc" ? key(b) - key(a) : key(a) - key(b)));
+                res.docs = res.docs.slice(0, n);
+                return res;
+              },
+            }),
+          }),
         };
+        return chain;
       },
     }),
     async runTransaction(fn: (tx: unknown) => Promise<unknown>) {
-      return fn({
+      // Firestore semantics: writes are BUFFERED inside the transaction and
+      // applied atomically at COMMIT time. A failing write surfaces as a
+      // rejected transaction — even though tx.set() itself never awaited.
+      const ops: Array<["set" | "update" | "delete", DocRef, Record<string, unknown>?, { merge?: boolean }?]> = [];
+      const result = await fn({
         get: async (ref: DocRef) => ref.get(),
-        set: (ref: DocRef, d: Record<string, unknown>, o?: { merge?: boolean }) => ref.set(d, o),
-        update: (ref: DocRef, d: Record<string, unknown>) => ref.update(d),
-        delete: (ref: DocRef) => ref.delete(),
+        set: (ref: DocRef, d: Record<string, unknown>, o?: { merge?: boolean }) => {
+          ops.push(["set", ref, d, o]);
+        },
+        update: (ref: DocRef, d: Record<string, unknown>) => {
+          ops.push(["update", ref, d]);
+        },
+        delete: (ref: DocRef) => {
+          ops.push(["delete", ref]);
+        },
       });
+      for (const [op, ref, d, o] of ops) {
+        if (failAllSets || failNextSets > 0) {
+          if (failNextSets > 0) failNextSets--;
+          throw new Error("simulated firestore failure");
+        }
+        if (op === "set") await ref.set(d!, o);
+        else if (op === "update") await ref.update(d!);
+        else await ref.delete();
+      }
+      return result;
     },
     batch: () => ({
       update: (ref: DocRef, d: Record<string, unknown>) => void ref.update(d),

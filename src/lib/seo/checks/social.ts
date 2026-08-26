@@ -1,6 +1,6 @@
 import { AuditCheck, ParsedSeoDoc } from "@/types/audit";
 
-export function runSocialChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
+export function runSocialChecks(parsedDoc: ParsedSeoDoc, baseUrl?: string): AuditCheck[] {
   const checks: AuditCheck[] = [];
 
   // 1. Open Graph Title
@@ -113,9 +113,45 @@ export function runSocialChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       status: "warning",
       severity: "low",
       value: "Missing",
+      expected: '<meta name="twitter:card" content="summary_large_image">',
+      actual: "No twitter:card element found",
       details: "No twitter:card tag found. Twitter/X defaults to small summary cards unless summary_large_image is defined.",
       recommendation: 'Add <meta name="twitter:card" content="summary_large_image" />.',
       impact: "medium",
+      effort: "low",
+    });
+  }
+
+  // 5. og:url host consistency — social shares should resolve to the same
+  // identity the page declares. Only flagged when BOTH hosts are parseable.
+  if (parsedDoc.ogUrl && baseUrl) {
+    let ogHost = "";
+    let baseHost = "";
+    try {
+      ogHost = new URL(parsedDoc.ogUrl).hostname.toLowerCase().replace(/^www\./, "");
+      baseHost = new URL(baseUrl).hostname.toLowerCase().replace(/^www\./, "");
+    } catch {
+      // unparseable og:url → treat as inconsistent only if clearly not absolute
+    }
+    const consistent = Boolean(ogHost) && Boolean(baseHost)
+      ? ogHost === baseHost || baseHost.endsWith(`.${ogHost}`) || ogHost.endsWith(`.${baseHost}`)
+      : true; // cannot verify deterministically → do not penalize
+    checks.push({
+      id: "social-og-url-consistency",
+      category: "social",
+      title: "Open Graph URL Consistency",
+      description: "Verifies og:url resolves to the analyzed hostname for coherent share identity.",
+      status: consistent ? "pass" : "warning",
+      severity: consistent ? "info" : "medium",
+      value: parsedDoc.ogUrl,
+      expected: `og:url on ${baseHost || "the analyzed host"}`,
+      actual: `og:url points at ${ogHost || "(unparseable value)"}`,
+      details: consistent
+        ? "og:url matches the analyzed hostname."
+        : "og:url points at a different host than the analyzed page. Social platforms may attribute shared links to the wrong site identity.",
+      recommendation: consistent ? undefined : `Set <meta property="og:url"> to the canonical URL on ${baseHost}.`,
+      impact: "low",
+      effort: "low",
     });
   }
 

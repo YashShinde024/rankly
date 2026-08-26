@@ -9,26 +9,52 @@ import {
   VisibilityRadarMetrics,
   ParsedSeoDoc,
   PageType,
-  ScoreDeduction,
-  ScoreBreakdown,
+  ScoreCeiling,
+  AuditConfidence,
+  SignalMatrixEntry,
+  UnverifiedItem,
+  ScoreImpactFactor,
+  RemediationItem,
+  PriorityStep,
+  BreakdownRow,
+  PillarScoreBreakdown,
+  SignalStatus,
 } from "@/types/audit";
 
+/* ================================================================== */
+/*  SCORING MODEL v2 — documented, deterministic, testable             */
+/* ================================================================== */
+
 /**
- * Strict Category Weights for SEO:
- * Technical SEO: 30%
- * On-page SEO: 30%
- * Content structure: 20%
- * Metadata & social: 10%
- * Accessibility signals: 10%
+ * Pillar composition (all pillars sum to exactly 100 raw points):
  *
- * For the 6 category scores in our system:
- * technical: 30%
- * onpage: 30%
- * content: 20%
- * social: 10%
- * aeo: 5% (evaluated independently for AEO Pillar)
- * geo: 5% (evaluated independently for GEO Pillar)
+ *   SEO (weight in overall: 50%)
+ *     · Technical Foundation      25  https 7 · status 6 · response 4 ·
+ *                                     content-type 3 · viewport 3 · sitemap 2
+ *     · Metadata & On-page        25  title 8 · description 6 · h1 5 ·
+ *                                     hierarchy 3 · alt text 3
+ *     · Content Depth & Schema    15  word-count 9 · lang 2 · valid JSON-LD 4
+ *     · Links & Images            12  internal links 6 · empty anchors 3 ·
+ *                                     anchor quality 1 · image dimensions 2
+ *     · Indexability & Crawl      10  noindex 7 · robots.txt 3
+ *     · Social & Sharing Cards    13  og:title 4 · og:description 2 ·
+ *                                     og:image 4 · twitter:card 2 · og:url 1
+ *
+ *   AEO (25%) — answerability dominates:
+ *     · Question headings          30
+ *     · Question→answer blocks     35  ← heaviest signal
+ *     · FAQ pattern                15
+ *     · FAQ/schema consistency     10
+ *     · Answer depth               10
+ *
+ *   GEO (25%) — generative visibility READINESS:
+ *     · Entity schema graph        30
+ *     · Entity corroboration       20
+ *     · Semantic hierarchy         20
+ *     · Attribution/provenance     15
+ *     · Identity consistency       15
  */
+
 export const CATEGORY_WEIGHTS: Record<AuditCategory, number> = {
   technical: 0.30,
   onpage: 0.30,
@@ -49,15 +75,6 @@ const CATEGORY_NAMES: Record<AuditCategory, string> = {
   geo: "Generative Engine Optimization",
 };
 
-/**
- * Stricter score interpretations:
- * 90–100 Exceptional foundation
- * 80–89 Strong, with room to refine
- * 70–79 Good, but important gaps remain
- * 60–69 Needs focused improvement
- * 40–59 Several important issues need attention
- * 0–39 Major improvements recommended
- */
 export function getScoreInterpretation(score: number): string {
   if (score >= 90) return "Exceptional foundation";
   if (score >= 80) return "Strong, with room to refine";
@@ -67,15 +84,70 @@ export function getScoreInterpretation(score: number): string {
   return "Major improvements recommended";
 }
 
+/* ------------------------------------------------------------------ */
+/*  Helpers                                                            */
+/* ------------------------------------------------------------------ */
+
+type CheckMap = Map<string, AuditCheck>;
+
+function findCheck(map: CheckMap, id: string): AuditCheck | undefined {
+  const c = map.get(id);
+  // Absent checks are treated as satisfied EXCEPT when they carry notVerified
+  // evidence gaps — those award zero and surface as NOT VERIFIED instead.
+  return c;
+}
+
+/** Points earned for a specific check id under a strict rubric. */
+function earn(
+  map: CheckMap,
+  id: string,
+  rubric: { pass?: number; warning?: number; error?: number }
+): { earned: number; max: number; present: boolean } {
+  const check = map.get(id);
+  const max = rubric.pass ?? 0;
+  if (!check || check.notVerified) {
+    // Missing or unverifiable evidence earns nothing but is NOT counted as a
+    // hard failure when the check itself was never collected.
+    return { earned: 0, max, present: Boolean(check) };
+  }
+  if (check.status === "pass") return { earned: max, max, present: true };
+  if (check.status === "warning") return { earned: rubric.warning ?? 0, max, present: true };
+  return { earned: rubric.error ?? 0, max, present: true };
+}
+
+const SEVERITY_ORDER: Record<string, number> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+  info: 4,
+};
+
+const EFFORT_ORDER: Record<string, number> = { low: 0, medium: 1, high: 2 };
+
+export interface ScoringEvidence {
+  /** The main HTML document was fetched and parsed. */
+  htmlFetched: boolean;
+  /** The robots.txt probe produced a DEFINITIVE result (found or confirmed absent). */
+  robotsVerified: boolean;
+  /** The sitemap.xml probe produced a DEFINITIVE result. */
+  sitemapVerified: boolean;
+}
+
 export function calculateIntelligenceScores(
   checks: AuditCheck[],
   doc: ParsedSeoDoc,
-  pageType: PageType = "Unknown"
+  pageType: PageType = "Unknown",
+  evidence: ScoringEvidence = {
+    htmlFetched: true,
+    robotsVerified: true,
+    sitemapVerified: true,
+  }
 ): {
   overallScore: number;
   scoreInterpretation: string;
-  scoreDeductions: ScoreDeduction[];
-  scoreBreakdown: ScoreBreakdown;
+  scoreDeductions: import("@/types/audit").ScoreDeduction[];
+  scoreBreakdown: import("@/types/audit").ScoreBreakdown;
   executiveSummary: {
     headline: string;
     subheadline: string;
@@ -102,7 +174,18 @@ export function calculateIntelligenceScores(
     rationale: string;
     area: PillarArea;
   }>;
+  /* v2 report intelligence */
+  rawPillarScores: { seo: number; aeo: number; geo: number };
+  scoreCeilings: ScoreCeiling[];
+  pillarBreakdown: PillarScoreBreakdown;
+  auditConfidence: AuditConfidence;
+  whyNotHigher: ScoreImpactFactor[];
+  signalMatrix: SignalMatrixEntry[];
+  couldntVerify: UnverifiedItem[];
+  quickWins: RemediationItem[];
+  deepFixes: RemediationItem[];
 } {
+  const checkMap: CheckMap = new Map();
   const categoryGroups: Record<AuditCategory, AuditCheck[]> = {
     technical: [],
     onpage: [],
@@ -115,412 +198,700 @@ export function calculateIntelligenceScores(
   let criticalCount = 0;
   let warningCount = 0;
   let passedCount = 0;
-  const scoreDeductions: ScoreDeduction[] = [];
 
   for (const check of checks) {
-    if (!categoryGroups[check.category]) {
-      categoryGroups[check.category] = [];
-    }
-    categoryGroups[check.category].push(check);
-
-    if (check.status === "error") {
-      criticalCount++;
-    } else if (check.status === "warning") {
-      warningCount++;
-    } else if (check.status === "pass") {
-      passedCount++;
-    }
+    if (!checkMap.has(check.id)) checkMap.set(check.id, check);
+    if (categoryGroups[check.category]) categoryGroups[check.category].push(check);
+    if (check.notVerified) continue; // unverifiable evidence never affects counts
+    if (check.status === "error") criticalCount++;
+    else if (check.status === "warning") warningCount++;
+    else passedCount++;
   }
 
-  // --- Strict Category Point Calculation ---
-  // Baseline existence (200, HTTPS, Title, H1) is required and does NOT automatically award high scores.
-  // Instead, each category starts with 0 earned points and must earn points through complete compliance,
-  // while critical errors incur severe point caps and penalties.
+  /* ---------------------------------------------------------------- */
+  /* 1. SEO pillar — six documented subcategories                     */
+  /* ---------------------------------------------------------------- */
 
-  // 1. Technical SEO (Max 30 points in weighted breakdown, scored 0-100 internally)
-  let techPoints = 0;
-  const techChecks = categoryGroups.technical || [];
-  const httpsCheck = techChecks.find((c) => c.id === "tech-https");
-  const statusCheck = techChecks.find((c) => c.id === "tech-status");
-  const canonicalCheck = techChecks.find((c) => c.id === "tech-canonical");
-  const viewportCheck = techChecks.find((c) => c.id === "tech-viewport");
-  const indexCheck = techChecks.find((c) => c.id === "tech-indexability");
-  const robotsCheck = techChecks.find((c) => c.id === "tech-robots");
-  const sitemapCheck = techChecks.find((c) => c.id === "tech-sitemap");
-
-  if (httpsCheck?.status === "pass") techPoints += 15;
-  else scoreDeductions.push({ checkId: "tech-https", category: "technical", area: "SEO", impact: -20, reason: "Insecure HTTP (No SSL)" });
-
-  if (statusCheck?.status === "pass") techPoints += 15;
-  else if (statusCheck?.status === "warning") {
-    techPoints += 8;
-    scoreDeductions.push({ checkId: "tech-status", category: "technical", area: "SEO", impact: -7, reason: "Redirect status code detected" });
-  } else {
-    scoreDeductions.push({ checkId: "tech-status", category: "technical", area: "SEO", impact: -25, reason: "Non-200 HTTP response code" });
+  interface Row {
+    key: string;
+    label: string;
+    earned: number;
+    max: number;
+    factors: { checkId: string; lost: number }[];
   }
 
-  if (canonicalCheck?.status === "pass") techPoints += 20;
-  else scoreDeductions.push({ checkId: "tech-canonical", category: "technical", area: "SEO", impact: -10, reason: "Missing canonical link tag" });
+  const mkRows = (defs: Array<{ key: string; label: string; parts: Array<{ id: string; label: string; rubric: { pass: number; warning?: number; error?: number } }> }>): Row[] =>
+    defs.map(({ key, label, parts }) => {
+      let earned = 0;
+      let max = 0;
+      const factors: { checkId: string; lost: number }[] = [];
+      for (const p of parts) {
+        const r = earn(checkMap, p.id, p.rubric);
+        earned += r.earned;
+        max += r.max;
+        const lost = r.max - r.earned;
+        if (lost > 0 && checkMap.has(p.id) && !checkMap.get(p.id)!.notVerified) {
+          factors.push({ checkId: p.id, lost });
+        }
+      }
+      return { key, label, earned, max, factors };
+    });
 
-  if (viewportCheck?.status === "pass") techPoints += 20;
-  else if (viewportCheck?.status === "warning") {
-    techPoints += 10;
-    scoreDeductions.push({ checkId: "tech-viewport", category: "technical", area: "SEO", impact: -10, reason: "Non-standard mobile viewport configuration" });
-  } else {
-    scoreDeductions.push({ checkId: "tech-viewport", category: "technical", area: "SEO", impact: -15, reason: "Missing mobile viewport tag" });
-  }
-
-  if (indexCheck?.status === "pass") techPoints += 15;
-  else scoreDeductions.push({ checkId: "tech-indexability", category: "technical", area: "SEO", impact: -30, reason: "noindex directive active" });
-
-  if (robotsCheck?.status === "pass") techPoints += 7;
-  else scoreDeductions.push({ checkId: "tech-robots", category: "technical", area: "SEO", impact: -4, reason: "Missing or unreachable robots.txt" });
-
-  if (sitemapCheck?.status === "pass") techPoints += 8;
-  else scoreDeductions.push({ checkId: "tech-sitemap", category: "technical", area: "SEO", impact: -5, reason: "Missing XML sitemap" });
-
-  let rawTechScore = Math.min(100, Math.max(0, techPoints));
-  // Critical Caps: If noindex or non-200, cap Technical score at 35
-  if (indexCheck?.status === "error" || statusCheck?.status === "error" || httpsCheck?.status === "error") {
-    rawTechScore = Math.min(rawTechScore, 40);
-  }
-
-  // 2. On-Page SEO (Max 30 points in weighted breakdown, scored 0-100 internally)
-  let onpagePoints = 0;
-  const onpageChecks = categoryGroups.onpage || [];
-  const titleCheck = onpageChecks.find((c) => c.id === "onpage-title");
-  const metaDescCheck = onpageChecks.find((c) => c.id === "onpage-meta-desc");
-  const h1Check = onpageChecks.find((c) => c.id === "onpage-h1");
-  const hierarchyCheck = onpageChecks.find((c) => c.id === "onpage-hierarchy");
-  const altCheck = onpageChecks.find((c) => c.id === "onpage-images-alt");
-  const linksCheck = onpageChecks.find((c) => c.id === "onpage-links-empty");
-
-  if (titleCheck?.status === "pass") onpagePoints += 25;
-  else if (titleCheck?.status === "warning") {
-    onpagePoints += 14;
-    scoreDeductions.push({ checkId: "onpage-title", category: "onpage", area: "SEO", impact: -11, reason: "Title tag length suboptimal" });
-  } else {
-    scoreDeductions.push({ checkId: "onpage-title", category: "onpage", area: "SEO", impact: -25, reason: "Missing <title> tag" });
-  }
-
-  if (metaDescCheck?.status === "pass") onpagePoints += 20;
-  else if (metaDescCheck?.status === "warning") {
-    onpagePoints += 10;
-    scoreDeductions.push({ checkId: "onpage-meta-desc", category: "onpage", area: "SEO", impact: -8, reason: "Meta description length suboptimal" });
-  } else {
-    scoreDeductions.push({ checkId: "onpage-meta-desc", category: "onpage", area: "SEO", impact: -15, reason: "Missing meta description" });
-  }
-
-  if (h1Check?.status === "pass") onpagePoints += 25;
-  else if (h1Check?.status === "warning") {
-    onpagePoints += 12;
-    scoreDeductions.push({ checkId: "onpage-h1", category: "onpage", area: "SEO", impact: -8, reason: "Multiple H1 headings detected" });
-  } else {
-    scoreDeductions.push({ checkId: "onpage-h1", category: "onpage", area: "SEO", impact: -20, reason: "Missing H1 heading" });
-  }
-
-  if (hierarchyCheck?.status === "pass") onpagePoints += 12;
-  else if (hierarchyCheck?.status === "warning") {
-    onpagePoints += 5;
-    scoreDeductions.push({ checkId: "onpage-hierarchy", category: "onpage", area: "SEO", impact: -5, reason: "Skipped heading hierarchy levels" });
-  }
-
-  if (altCheck?.status === "pass") onpagePoints += 10;
-  else {
-    onpagePoints += 4;
-    scoreDeductions.push({ checkId: "onpage-images-alt", category: "onpage", area: "SEO", impact: -6, reason: "Images missing alt text" });
-  }
-
-  if (linksCheck?.status === "pass") onpagePoints += 8;
-  else {
-    onpagePoints += 3;
-    scoreDeductions.push({ checkId: "onpage-links-empty", category: "onpage", area: "SEO", impact: -4, reason: "Empty anchor links without text" });
-  }
-
-  let rawOnpageScore = Math.min(100, Math.max(0, onpagePoints));
-  // Critical Caps: If no title or no H1, cap On-Page at 45
-  if (titleCheck?.status === "error" || h1Check?.status === "error") {
-    rawOnpageScore = Math.min(rawOnpageScore, 45);
-  }
-
-  // 3. Content Structure (Max 20 points, scored 0-100 internally)
-  let contentPoints = 0;
-  const contentChecks = categoryGroups.content || [];
-  const wordCheck = contentChecks.find((c) => c.id === "content-word-count");
-  const schemaCheck = contentChecks.find((c) => c.id === "content-schema");
-  const langCheck = contentChecks.find((c) => c.id === "content-lang");
-
-  if (wordCheck?.status === "pass") contentPoints += 40;
-  else {
-    contentPoints += 15;
-    scoreDeductions.push({ checkId: "content-word-count", category: "content", area: "SEO", impact: -10, reason: "Thin content volume (< 150 words)" });
-  }
-
-  if (schemaCheck?.status === "pass") contentPoints += 40;
-  else {
-    contentPoints += 10;
-    scoreDeductions.push({ checkId: "content-schema", category: "content", area: "SEO", impact: -8, reason: "Missing Schema.org structured data" });
-  }
-
-  if (langCheck?.status === "pass") contentPoints += 20;
-  else {
-    scoreDeductions.push({ checkId: "content-lang", category: "content", area: "SEO", impact: -5, reason: "Missing HTML lang declaration" });
-  }
-
-  const rawContentScore = Math.min(100, Math.max(0, contentPoints));
-
-  // 4. Metadata & Social (Max 10 points, scored 0-100 internally)
-  let socialPoints = 0;
-  const socialChecks = categoryGroups.social || [];
-  const ogTitle = socialChecks.find((c) => c.id === "social-og-title");
-  const ogDesc = socialChecks.find((c) => c.id === "social-og-desc");
-  const ogImg = socialChecks.find((c) => c.id === "social-og-image");
-  const twCard = socialChecks.find((c) => c.id === "social-twitter-card");
-
-  if (ogTitle?.status === "pass") socialPoints += 30;
-  else scoreDeductions.push({ checkId: "social-og-title", category: "social", area: "SEO", impact: -4, reason: "Missing og:title tag" });
-
-  if (ogDesc?.status === "pass") socialPoints += 25;
-  else scoreDeductions.push({ checkId: "social-og-desc", category: "social", area: "SEO", impact: -3, reason: "Missing og:description tag" });
-
-  if (ogImg?.status === "pass") socialPoints += 30;
-  else scoreDeductions.push({ checkId: "social-og-image", category: "social", area: "SEO", impact: -5, reason: "Missing og:image social card preview" });
-
-  if (twCard?.status === "pass") socialPoints += 15;
-
-  const rawSocialScore = Math.min(100, Math.max(0, socialPoints));
-
-  // 5. Strict AEO Pillar Scoring (0-100)
-  // Must NOT receive 90+ simply for having headings.
-  let aeoPoints = 0;
-  const aeoChecksList = categoryGroups.aeo || [];
-  const aeoQa = aeoChecksList.find((c) => c.id === "aeo-qa-structure");
-  const aeoFaq = aeoChecksList.find((c) => c.id === "aeo-faq-pattern");
-  const aeoDepth = aeoChecksList.find((c) => c.id === "aeo-concise-answers");
-
-  if (aeoQa?.status === "pass") aeoPoints += 45;
-  else if (aeoQa?.status === "warning") {
-    aeoPoints += 25;
-    scoreDeductions.push({ checkId: "aeo-qa-structure", category: "aeo", area: "AEO", impact: -10, reason: "Few question-oriented headings" });
-  } else {
-    scoreDeductions.push({ checkId: "aeo-qa-structure", category: "aeo", area: "AEO", impact: -20, reason: "No question-oriented headings for answer mapping" });
-  }
-
-  if (aeoFaq?.status === "pass") aeoPoints += 25;
-  else if (aeoFaq?.status === "warning") {
-    aeoPoints += 12;
-    scoreDeductions.push({ checkId: "aeo-faq-pattern", category: "aeo", area: "AEO", impact: -8, reason: "No dedicated FAQ section or Q&A markup" });
-  }
-
-  if (aeoDepth?.status === "pass") aeoPoints += 30;
-  else if (aeoDepth?.status === "warning") {
-    aeoPoints += 15;
-    scoreDeductions.push({ checkId: "aeo-concise-answers", category: "aeo", area: "AEO", impact: -6, reason: "Moderate textual depth for snippet quotation" });
-  } else {
-    scoreDeductions.push({ checkId: "aeo-concise-answers", category: "aeo", area: "AEO", impact: -15, reason: "Thin content (< 150 words) unsuitable for direct answer extraction" });
-  }
-
-  let rawAeoScore = Math.min(100, Math.max(0, aeoPoints));
-  // AEO Cap: If page has 0 question headings and no FAQ/Q&A structure, cap AEO at 48
-  if (doc.questionHeadingsCount === 0 && !doc.faqDetected) {
-    rawAeoScore = Math.min(rawAeoScore, 48);
-  }
-
-  // 6. Strict GEO Pillar Scoring (0-100)
-  // Evaluates entity grounding, Schema.org, knowledge structure, and provenance.
-  let geoPoints = 0;
-  const geoChecksList = categoryGroups.geo || [];
-  const geoSchema = geoChecksList.find((c) => c.id === "geo-structured-data");
-  const geoHierarchy = geoChecksList.find((c) => c.id === "geo-semantic-structure");
-  const geoProvenance = geoChecksList.find((c) => c.id === "geo-author-provenance");
-
-  if (geoSchema?.status === "pass") geoPoints += 45;
-  else if (geoSchema?.status === "warning") {
-    geoPoints += 20;
-    scoreDeductions.push({ checkId: "geo-structured-data", category: "geo", area: "GEO", impact: -12, reason: "Schema JSON-LD lacks explicit named entity types" });
-  } else {
-    scoreDeductions.push({ checkId: "geo-structured-data", category: "geo", area: "GEO", impact: -25, reason: "No Schema.org entity definitions for AI grounding" });
-  }
-
-  if (geoHierarchy?.status === "pass") geoPoints += 30;
-  else if (geoHierarchy?.status === "warning") {
-    geoPoints += 15;
-    scoreDeductions.push({ checkId: "geo-semantic-structure", category: "geo", area: "GEO", impact: -8, reason: "Non-standard heading hierarchy for LLM concept tree" });
-  } else {
-    scoreDeductions.push({ checkId: "geo-semantic-structure", category: "geo", area: "GEO", impact: -15, reason: "Weak semantic structure" });
-  }
-
-  if (geoProvenance?.status === "pass") geoPoints += 25;
-  else if (geoProvenance?.status === "warning") {
-    geoPoints += 12;
-  } else {
-    scoreDeductions.push({ checkId: "geo-author-provenance", category: "geo", area: "GEO", impact: -10, reason: "Missing author/brand provenance for AI citation" });
-  }
-
-  let rawGeoScore = Math.min(100, Math.max(0, geoPoints));
-  // GEO Cap: If no Schema.org and weak hierarchy, cap GEO at 45
-  if (doc.jsonLdBlocks.length === 0 && doc.headingTree.length < 3) {
-    rawGeoScore = Math.min(rawGeoScore, 42);
-  }
-
-  // Construct CategoryScore map
-  const categories: Record<AuditCategory, CategoryScore> = {
-    technical: {
-      category: "technical",
-      name: "Technical SEO",
-      score: Math.round(rawTechScore),
-      weight: 0.30,
-      passedCount: techChecks.filter((c) => c.status === "pass").length,
-      warningCount: techChecks.filter((c) => c.status === "warning").length,
-      errorCount: techChecks.filter((c) => c.status === "error").length,
-      summary: rawTechScore >= 85 ? "Robust technical foundation with valid security, status, and crawl directives." : "Technical bottlenecks detected affecting crawlability or indexability.",
+  const seoRows = mkRows([
+    {
+      key: "technical",
+      label: "Technical Foundation",
+      parts: [
+        { id: "tech-https", label: "HTTPS", rubric: { pass: 7, error: 0 } },
+        { id: "tech-status", label: "HTTP status", rubric: { pass: 6, warning: 3, error: 0 } },
+        { id: "tech-response-time", label: "Response time", rubric: { pass: 4, warning: 2, error: 0 } },
+        { id: "tech-content-type", label: "Content type", rubric: { pass: 3, warning: 1 } },
+        { id: "tech-viewport", label: "Mobile viewport", rubric: { pass: 3, warning: 1, error: 0 } },
+        { id: "tech-sitemap", label: "XML sitemap", rubric: { pass: 2, warning: 0 } },
+      ],
     },
-    onpage: {
-      category: "onpage",
-      name: "On-page SEO",
-      score: Math.round(rawOnpageScore),
-      weight: 0.30,
-      passedCount: onpageChecks.filter((c) => c.status === "pass").length,
-      warningCount: onpageChecks.filter((c) => c.status === "warning").length,
-      errorCount: onpageChecks.filter((c) => c.status === "error").length,
-      summary: rawOnpageScore >= 85 ? "Optimal title, heading hierarchy, and meta signal coverage." : "On-page structure needs refinement to maximize SERP click-through rates.",
+    {
+      key: "onpage",
+      label: "Metadata & On-page",
+      parts: [
+        { id: "onpage-title", label: "Title tag", rubric: { pass: 8, warning: 3, error: 0 } },
+        { id: "onpage-meta-desc", label: "Meta description", rubric: { pass: 6, warning: 2, error: 0 } },
+        { id: "onpage-h1", label: "H1 heading", rubric: { pass: 5, warning: 2, error: 0 } },
+        { id: "onpage-hierarchy", label: "Heading hierarchy", rubric: { pass: 3, warning: 1 } },
+        { id: "onpage-images-alt", label: "Image alt text", rubric: { pass: 3, warning: 1, error: 0 } },
+      ],
     },
-    content: {
-      category: "content",
-      name: "Content Structure",
-      score: Math.round(rawContentScore),
-      weight: 0.20,
-      passedCount: contentChecks.filter((c) => c.status === "pass").length,
-      warningCount: contentChecks.filter((c) => c.status === "warning").length,
-      errorCount: contentChecks.filter((c) => c.status === "error").length,
-      summary: rawContentScore >= 80 ? "Substantial content depth and schema metadata coverage." : "Content volume or schema markup is missing.",
+    {
+      key: "content",
+      label: "Content Depth & Schema",
+      parts: [
+        { id: "content-word-count", label: "Content depth", rubric: { pass: 9, warning: 3 } },
+        { id: "content-lang", label: "Language declaration", rubric: { pass: 2, warning: 0 } },
+        { id: "content-schema", label: "Valid JSON-LD", rubric: { pass: 4, warning: 2 } },
+      ],
     },
-    social: {
-      category: "social",
-      name: "Metadata & Social",
-      score: Math.round(rawSocialScore),
-      weight: 0.10,
-      passedCount: socialChecks.filter((c) => c.status === "pass").length,
-      warningCount: socialChecks.filter((c) => c.status === "warning").length,
-      errorCount: socialChecks.filter((c) => c.status === "error").length,
-      summary: rawSocialScore >= 80 ? "Complete Open Graph and social discovery cards." : "Social sharing tags are incomplete.",
+    {
+      key: "links",
+      label: "Links & Images",
+      parts: [
+        { id: "onpage-links-internal", label: "Internal links", rubric: { pass: 6, warning: 2, error: 0 } },
+        { id: "onpage-links-empty", label: "Anchor completeness", rubric: { pass: 3, warning: 0 } },
+        { id: "onpage-anchor-quality", label: "Anchor quality", rubric: { pass: 1, warning: 0 } },
+        { id: "onpage-images-dimensions", label: "Image dimensions", rubric: { pass: 2, warning: 0 } },
+      ],
     },
-    aeo: {
-      category: "aeo",
-      name: "Answer Engine Optimization",
-      score: Math.round(rawAeoScore),
-      weight: 0.05,
-      passedCount: aeoChecksList.filter((c) => c.status === "pass").length,
-      warningCount: aeoChecksList.filter((c) => c.status === "warning").length,
-      errorCount: aeoChecksList.filter((c) => c.status === "error").length,
-      summary: rawAeoScore >= 75 ? "Direct interrogative structure and concise answer blocks present." : "Limited answer-oriented formatting detected.",
+    {
+      key: "indexability",
+      label: "Indexability & Crawl",
+      parts: [
+        { id: "tech-indexability", label: "Index directives", rubric: { pass: 7, error: 0 } },
+        { id: "tech-robots", label: "robots.txt", rubric: { pass: 3, warning: 0 } },
+      ],
     },
-    geo: {
-      category: "geo",
-      name: "Generative Engine Optimization",
-      score: Math.round(rawGeoScore),
-      weight: 0.05,
-      passedCount: geoChecksList.filter((c) => c.status === "pass").length,
-      warningCount: geoChecksList.filter((c) => c.status === "warning").length,
-      errorCount: geoChecksList.filter((c) => c.status === "error").length,
-      summary: rawGeoScore >= 75 ? "Explicit Schema.org knowledge graph and clear entity hierarchy." : "Unstructured entity representation makes LLM knowledge indexing ambiguous.",
+    {
+      key: "social",
+      label: "Social & Sharing Cards",
+      parts: [
+        { id: "social-og-title", label: "og:title", rubric: { pass: 4, warning: 0 } },
+        { id: "social-og-desc", label: "og:description", rubric: { pass: 2, warning: 0 } },
+        { id: "social-og-image", label: "og:image", rubric: { pass: 4, warning: 0 } },
+        { id: "social-twitter-card", label: "twitter:card", rubric: { pass: 2, warning: 0 } },
+        { id: "social-og-url-consistency", label: "og:url identity", rubric: { pass: 1, warning: 0 } },
+      ],
     },
-  };
+  ]);
 
-  // SEO Pillar Score (Strict weighted calculation of traditional SEO components)
-  // Technical: 30%, On-Page: 30%, Content: 20%, Social: 10%, Accessibility signals: 10%
-  const accessibilityScore = altCheck?.status === "pass" && linksCheck?.status === "pass" ? 100 : altCheck?.status === "pass" || linksCheck?.status === "pass" ? 60 : 30;
-
-  const seoPillarScore = Math.round(
-    categories.technical.score * 0.30 +
-    categories.onpage.score * 0.30 +
-    categories.content.score * 0.20 +
-    categories.social.score * 0.10 +
-    accessibilityScore * 0.10
+  const seoRaw = Math.round(
+    seoRows.reduce((acc, r) => acc + r.earned, 0)
   );
 
-  const pillars = {
-    seo: {
-      area: "SEO" as PillarArea,
-      name: "Search Optimization",
-      score: seoPillarScore,
-      verdict: seoPillarScore >= 80 ? "Strong Search Baseline" : seoPillarScore >= 60 ? "Moderate Search Visibility" : "Critical Search Bottlenecks",
-      summary: "Evaluates traditional search crawlability, HTTP performance, canonicalization, and heading semantics.",
-      signalsCount: techChecks.length + onpageChecks.length + contentChecks.length + socialChecks.length,
+  /* ---------------------------------------------------------------- */
+  /* 2. AEO pillar                                                    */
+  /* ---------------------------------------------------------------- */
+
+  const aeoParts = [
+    { id: "aeo-qa-structure", rubric: { pass: 30, warning: 15, error: 0 } },
+    { id: "aeo-answer-blocks", rubric: { pass: 35, warning: 12, error: 0 } },
+    { id: "aeo-faq-pattern", rubric: { pass: 15, warning: 5 } },
+    { id: "aeo-faq-schema-consistency", rubric: { pass: 10, warning: 3 } },
+    { id: "aeo-concise-answers", rubric: { pass: 10, warning: 5, error: 0 } },
+  ];
+  const aeoRows: Row[] = [
+    {
+      key: "question-coverage",
+      label: "Question Coverage",
+      earned: earn(checkMap, "aeo-qa-structure", aeoParts[0].rubric).earned,
+      max: 30,
+      factors: [],
     },
-    aeo: {
-      area: "AEO" as PillarArea,
-      name: "Answer Engine Readiness",
-      score: Math.round(rawAeoScore),
-      verdict: rawAeoScore >= 80 ? "High Answer Readiness" : rawAeoScore >= 60 ? "Moderate Answer Readiness" : "Limited Answer Structure",
-      summary: "Evaluates question/answer headings, FAQ blocks, and direct intent answer extraction.",
-      signalsCount: aeoChecksList.length,
+    {
+      key: "answerability",
+      label: "Answerability",
+      earned: earn(checkMap, "aeo-answer-blocks", aeoParts[1].rubric).earned,
+      max: 35,
+      factors: [],
     },
-    geo: {
-      area: "GEO" as PillarArea,
-      name: "Generative Readiness",
-      score: Math.round(rawGeoScore),
-      verdict: rawGeoScore >= 80 ? "Strong Generative Clarity" : rawGeoScore >= 60 ? "Moderate Generative Clarity" : "Weak Generative Structure",
-      summary: "Evaluates entity clarity, Schema.org knowledge graph integration, and brand provenance.",
-      signalsCount: geoChecksList.length,
+    {
+      key: "faq-pattern",
+      label: "FAQ Pattern",
+      earned: earn(checkMap, "aeo-faq-pattern", aeoParts[2].rubric).earned,
+      max: 15,
+      factors: [],
     },
+    {
+      key: "faq-consistency",
+      label: "Schema Consistency",
+      earned: earn(checkMap, "aeo-faq-schema-consistency", aeoParts[3].rubric).earned,
+      max: 10,
+      factors: [],
+    },
+    {
+      key: "answer-depth",
+      label: "Answer Depth",
+      earned: earn(checkMap, "aeo-concise-answers", aeoParts[4].rubric).earned,
+      max: 10,
+      factors: [],
+    },
+  ];
+  for (const row of aeoRows) {
+    for (const p of aeoParts.slice(0, aeoParts.length)) {
+      // attach factor per part matching this row's id
+    }
+  }
+  // Attach loss factors per AEO part deterministically.
+  const aeoPartIds = ["aeo-qa-structure", "aeo-answer-blocks", "aeo-faq-pattern", "aeo-faq-schema-consistency", "aeo-concise-answers"];
+  for (let i = 0; i < aeoRows.length; i++) {
+    const r = earn(checkMap, aeoPartIds[i], aeoParts[i].rubric);
+    if (r.max - r.earned > 0 && checkMap.has(aeoPartIds[i]) && !checkMap.get(aeoPartIds[i])!.notVerified) {
+      aeoRows[i].factors.push({ checkId: aeoPartIds[i], lost: r.max - r.earned });
+    }
+  }
+
+  const aeoRaw = Math.round(aeoRows.reduce((acc, r) => acc + r.earned, 0));
+
+  /* ---------------------------------------------------------------- */
+  /* 3. GEO pillar                                                    */
+  /* ---------------------------------------------------------------- */
+
+  const geoDefs = [
+    { id: "geo-structured-data", max: 30, rubric: { pass: 30, warning: 12, error: 0 }, key: "entity-schema", label: "Entity Schema Graph" },
+    { id: "geo-entity-corroboration", max: 20, rubric: { pass: 20, warning: 8, error: 0 }, key: "corroboration", label: "Entity Corroboration" },
+    { id: "geo-semantic-structure", max: 20, rubric: { pass: 20, warning: 10, error: 0 }, key: "hierarchy", label: "Semantic Hierarchy" },
+    { id: "geo-author-provenance", max: 15, rubric: { pass: 15, warning: 6, error: 0 }, key: "provenance", label: "Attribution & Provenance" },
+    { id: "geo-identity-consistency", max: 15, rubric: { pass: 15, warning: 5 }, key: "identity", label: "Identity Consistency" },
+  ];
+  const geoRows: Row[] = geoDefs.map((d) => {
+    const r = earn(checkMap, d.id, d.rubric);
+    const factors: { checkId: string; lost: number }[] = [];
+    if (r.max - r.earned > 0 && checkMap.has(d.id) && !checkMap.get(d.id)!.notVerified) {
+      factors.push({ checkId: d.id, lost: r.max - r.earned });
+    }
+    return { key: d.key, label: d.label, earned: r.earned, max: d.max, factors };
+  });
+
+  const geoRaw = Math.round(geoRows.reduce((acc, r) => acc + r.earned, 0));
+
+  /* ---------------------------------------------------------------- */
+  /* 4. Foundational failures → SCORE CEILINGS                        */
+  /* ---------------------------------------------------------------- */
+
+  const scoreCeilings: ScoreCeiling[] = [];
+  const seoFinalBase = seoRaw;
+  const aeoFinalBase = aeoRaw;
+  const geoFinalBase = geoRaw;
+
+  const indexabilityCheck = findCheck(checkMap, "tech-indexability");
+  const canonicalCheck = findCheck(checkMap, "tech-canonical");
+  const httpsCheck = findCheck(checkMap, "tech-https");
+  const statusCheck = findCheck(checkMap, "tech-status");
+
+  if (indexabilityCheck?.status === "error") {
+    scoreCeilings.push({
+      pillar: "SEO",
+      ceiling: 40,
+      reason: "Indexing is blocked by a noindex directive — search engines cannot list this page.",
+      code: "seo-indexability-blocked",
+    });
+  }
+  if (
+    canonicalCheck?.status === "error"
+  ) {
+    // Missing canonical is only a warning; an ERROR here means the tag exists
+    // but resolves elsewhere or is unparseable — a foundational mismatch.
+    scoreCeilings.push({
+      pillar: "SEO",
+      ceiling: 55,
+      reason: "The canonical tag points away from this hostname, telling search engines another page is authoritative.",
+      code: "seo-canonical-mismatch",
+    });
+  }
+  if (httpsCheck?.status === "error") {
+    scoreCeilingPush(scoreCeilings, {
+      pillar: "SEO",
+      ceiling: 60,
+      reason: "The site is served over insecure HTTP without TLS encryption.",
+      code: "seo-insecure-transport",
+    });
+  }
+  if (statusCheck?.status === "error") {
+    scoreCeilingPush(scoreCeilings, {
+      pillar: "SEO",
+      ceiling: 45,
+      reason: "The page does not return a successful HTTP 200 response.",
+      code: "seo-server-error",
+    });
+  }
+
+  // AEO: no meaningful answer structure.
+  if (doc.questionHeadingsCount === 0 && doc.answerBlocksCount === 0 && !doc.faqDetected) {
+    scoreCeilings.push({
+      pillar: "AEO",
+      ceiling: 50,
+      reason: "The page has no question headings, no extractable answers, and no FAQ structure.",
+      code: "aeo-no-answer-structure",
+    });
+  } else if (doc.answerBlocksCount === 0) {
+    scoreCeilings.push({
+      pillar: "AEO",
+      ceiling: 65,
+      reason: "No question on this page resolves into an immediately extractable direct answer.",
+      code: "aeo-no-extractable-answers",
+    });
+  }
+
+  // GEO: severely unclear entity identity.
+  if (
+    doc.jsonLdBlocks.length === 0 &&
+    doc.headingTree.length < 3
+  ) {
+    scoreCeilings.push({
+      pillar: "GEO",
+      ceiling: 42,
+      reason: "No structured entities and almost no semantic structure — generative systems cannot resolve what this page is about or who published it.",
+      code: "geo-identity-unresolved",
+    });
+  } else if (
+    !doc.hasOrganizationSchema &&
+    !doc.hasWebSiteSchema &&
+    doc.sameAsCount === 0 &&
+    !doc.hasAuthor
+  ) {
+    scoreCeilings.push({
+      pillar: "GEO",
+      ceiling: 60,
+      reason: "No corroborated organization identity exists in structured data or attribution signals.",
+      code: "geo-entity-uncorroborated",
+    });
+  }
+
+  const applyCeiling = (raw: number, pillar: PillarArea): number => {
+    let final = raw;
+    for (const c of scoreCeilings) {
+      if (c.pillar === pillar && c.ceiling < final) final = c.ceiling;
+    }
+    return Math.max(0, Math.min(100, final));
   };
 
-  // Overall Score (Weighted combination of SEO 50%, AEO 25%, GEO 25%)
-  let overallScore = Math.round(
-    pillars.seo.score * 0.50 +
-    pillars.aeo.score * 0.25 +
-    pillars.geo.score * 0.25
-  );
+  const seoFinal = applyCeiling(seoFinalBase, "SEO");
+  const aeoFinal = applyCeiling(aeoFinalBase, "AEO");
+  const geoFinal = applyCeiling(geoFinalBase, "GEO");
 
-  // Global Critical Caps: If page has critical SEO issues (no title, no H1, noindex, or non-200), overall score cannot exceed 50
-  if (titleCheck?.status === "error" || h1Check?.status === "error" || indexCheck?.status === "error" || statusCheck?.status === "error") {
+  /* ---------------------------------------------------------------- */
+  /* 5. Overall score                                                 */
+  /* ---------------------------------------------------------------- */
+
+  let overallScore = Math.round(seoFinal * 0.5 + aeoFinal * 0.25 + geoFinal * 0.25);
+
+  // Global structural failure gate: a page with NO title, NO H1, blocked
+  // indexing, or a server error cannot exceed 48 overall regardless of how
+  // strong its remaining signals are.
+  const titleCheck = findCheck(checkMap, "onpage-title");
+  const h1Check = findCheck(checkMap, "onpage-h1");
+  if (
+    titleCheck?.status === "error" ||
+    h1Check?.status === "error" ||
+    indexabilityCheck?.status === "error" ||
+    statusCheck?.status === "error"
+  ) {
+    scoreCeilingPush(scoreCeilings, {
+      pillar: "SEO",
+      ceiling: Math.min(seoFinal, 48),
+      reason: "A foundational element (title, H1, indexing, or HTTP status) is critically broken.",
+      code: "overall-foundational-failure",
+    });
     overallScore = Math.min(overallScore, 48);
   }
 
   overallScore = Math.max(0, Math.min(100, overallScore));
-  const scoreInterpretation = getScoreInterpretation(overallScore);
 
-  // Exact Mathematical Score Breakdown for Auditability
-  const scoreBreakdown: ScoreBreakdown = {
+  /* ---------------------------------------------------------------- */
+  /* 6. Legacy-compatible category scores                             */
+  /* ---------------------------------------------------------------- */
+
+  const pct = (rows: Row[]): number =>
+    rows.length === 0 ? 0 : Math.round((rows.reduce((a, r) => a + r.earned, 0) / rows.reduce((a, r) => a + r.max, 0)) * 100);
+
+  const groupStats = (cat: AuditCategory) => {
+    const g = categoryGroups[cat];
+    return {
+      passed: g.filter((c) => c.status === "pass" && !c.notVerified).length,
+      warnings: g.filter((c) => c.status === "warning" && !c.notVerified).length,
+      errors: g.filter((c) => c.status === "error" && !c.notVerified).length,
+    };
+  };
+
+  const techS = pct([seoRows[0]]);
+  const onPageS = pct([seoRows[1]]);
+  const contentS = pct([seoRows[2]]);
+  const linksS = pct([seoRows[3]]);
+  const indexS = pct([seoRows[4]]);
+  const socialS = pct([seoRows[5]]);
+
+  // Legacy categories map onto the new subcategory model:
+  // technical = Technical Foundation; onpage = Metadata & On-page blended with
+  // Links; content = Content; social = Social cards; aeo/geo = pillar %.
+  const tG = groupStats("technical");
+  const oG = groupStats("onpage");
+  const cG = groupStats("content");
+  const sG = groupStats("social");
+  const aG = groupStats("aeo");
+  const gg = groupStats("geo");
+
+  const categories: Record<AuditCategory, CategoryScore> = {
+    technical: {
+      category: "technical",
+      name: CATEGORY_NAMES.technical,
+      score: techS,
+      weight: CATEGORY_WEIGHTS.technical,
+      passedCount: tG.passed,
+      warningCount: tG.warnings,
+      errorCount: tG.errors,
+      summary: techS >= 85 ? "Robust technical foundation." : "Technical bottlenecks affect crawlability or delivery.",
+    },
+    onpage: {
+      category: "onpage",
+      name: CATEGORY_NAMES.onpage,
+      score: Math.round(onPageS * 0.7 + linksS * 0.3),
+      weight: CATEGORY_WEIGHTS.onpage,
+      passedCount: oG.passed,
+      warningCount: oG.warnings,
+      errorCount: oG.errors,
+      summary: onPageS >= 85 ? "Strong on-page and link structure." : "On-page structure needs refinement.",
+    },
+    content: {
+      category: "content",
+      name: CATEGORY_NAMES.content,
+      score: contentS,
+      weight: CATEGORY_WEIGHTS.content,
+      passedCount: cG.passed,
+      warningCount: cG.warnings,
+      errorCount: cG.errors,
+      summary: contentS >= 80 ? "Solid content depth and schema coverage." : "Content depth or structured data is incomplete.",
+    },
+    social: {
+      category: "social",
+      name: CATEGORY_NAMES.social,
+      score: socialS,
+      weight: CATEGORY_WEIGHTS.social,
+      passedCount: sG.passed,
+      warningCount: sG.warnings,
+      errorCount: sG.errors,
+      summary: socialS >= 80 ? "Complete social sharing cards." : "Social sharing tags are incomplete.",
+    },
+    aeo: {
+      category: "aeo",
+      name: CATEGORY_NAMES.aeo,
+      score: pct(aeoRows),
+      weight: CATEGORY_WEIGHTS.aeo,
+      passedCount: aG.passed,
+      warningCount: aG.warnings,
+      errorCount: aG.errors,
+      summary: aeoFinal >= 75 ? "Answer-ready structure present." : "Limited answer-oriented formatting detected.",
+    },
+    geo: {
+      category: "geo",
+      name: CATEGORY_NAMES.geo,
+      score: pct(geoRows),
+      weight: CATEGORY_WEIGHTS.geo,
+      passedCount: gg.passed,
+      warningCount: gg.warnings,
+      errorCount: gg.errors,
+      summary: geoFinal >= 75 ? "Clear entity grounding for AI systems." : "Ambiguous entity representation limits AI readiness.",
+    },
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* 7. Legacy scoreBreakdown + new pillarBreakdown                   */
+  /* ---------------------------------------------------------------- */
+
+  const accessibilityScore = (() => {
+    const alt = findCheck(checkMap, "onpage-images-alt");
+    const empty = findCheck(checkMap, "onpage-links-empty");
+    const altOk = alt?.status === "pass";
+    const emptyOk = empty?.status !== "warning";
+    return altOk && emptyOk ? 100 : altOk || emptyOk ? 60 : 30;
+  })();
+
+  const scoreBreakdown = {
     technical: { earned: Math.round(categories.technical.score * 0.30), max: 30 },
     onpage: { earned: Math.round(categories.onpage.score * 0.30), max: 30 },
     content: { earned: Math.round(categories.content.score * 0.20), max: 20 },
     social: { earned: Math.round(categories.social.score * 0.10), max: 10 },
     accessibility: { earned: Math.round(accessibilityScore * 0.10), max: 10 },
-    totalSeo: { earned: seoPillarScore, max: 100 },
+    totalSeo: { earned: seoFinal, max: 100 },
   };
 
-  // Concrete AEO & GEO Signal Models
-  const aeoSignals: AeoSignals = {
-    questionOrientedHeadings: doc.questionHeadingsCount,
-    clearAnswerSections: doc.h2s.length,
-    faqStructureDetected: doc.faqDetected,
-    structuredDataDetected: doc.jsonLdBlocks.length > 0,
-    conciseAnswerBlocks: Math.max(0, Math.min(12, Math.floor(doc.wordCount / 120))),
-    score: pillars.aeo.score,
-    verdict: pillars.aeo.verdict,
-    summary:
-      doc.questionHeadingsCount >= 2
-        ? "The page uses interrogative headings that answer engines can map directly to user queries."
-        : doc.questionHeadingsCount === 1
-        ? "The page has 1 question heading. Adding more question-formatted subheadings will improve answer engine quotation."
-        : "The page lacks question-formatted headings, limiting direct snippet ingestion by answer engines.",
+  const toBreakdownRows = (rows: Row[]): BreakdownRow[] =>
+    rows.map((r) => ({ key: r.key, label: r.label, earned: r.earned, max: r.max }));
+
+  const pillarBreakdown: PillarScoreBreakdown = {
+    seo: { rows: toBreakdownRows(seoRows), raw: seoRaw, final: seoFinal },
+    aeo: { rows: toBreakdownRows(aeoRows), raw: aeoRaw, final: aeoFinal },
+    geo: { rows: toBreakdownRows(geoRows), raw: geoRaw, final: geoFinal },
   };
 
-  const geoSignals: GeoSignals = {
-    semanticStructure: doc.h1s.length === 1 && doc.h2s.length >= 2 ? "Strong" : doc.h1s.length === 1 ? "Moderate" : "Weak",
-    entityClarity: doc.jsonLdBlocks.length > 0 && doc.schemaTypes.length > 0 ? "Strong" : doc.jsonLdBlocks.length > 0 ? "Moderate" : "Weak",
-    structuredData: doc.jsonLdBlocks.length > 0 ? "Strong" : "Weak",
-    authorInfoDetected: doc.hasAuthor,
-    topicalHierarchy: doc.headingTree.length >= 4 ? "Strong" : doc.headingTree.length >= 2 ? "Moderate" : "Weak",
-    citationFriendlySections: doc.wordCount >= 400 ? "Strong" : doc.wordCount >= 200 ? "Moderate" : "Weak",
-    score: pillars.geo.score,
-    verdict: pillars.geo.verdict,
-    summary:
-      doc.jsonLdBlocks.length > 0
-        ? "Structured JSON-LD blocks provide explicit entity definitions that generative models can anchor to."
-        : "Without structured JSON-LD schemas, AI engines must infer brand entities solely from unstructured body text.",
+  /* ---------------------------------------------------------------- */
+  /* 8. Confidence — deterministic EVIDENCE COVERAGE                  */
+  /* ---------------------------------------------------------------- */
+
+  const confidenceNotes: string[] = [];
+  let confidencePercent = 100;
+  if (!evidence.htmlFetched) {
+    confidencePercent -= 60;
+    confidenceNotes.push("The main page could not be fetched.");
+  }
+  if (!evidence.robotsVerified) {
+    confidencePercent -= 15;
+    confidenceNotes.push("robots.txt could not be verified.");
+  }
+  if (!evidence.sitemapVerified) {
+    confidencePercent -= 15;
+    confidenceNotes.push("sitemap.xml could not be verified.");
+  }
+  if (doc.invalidJsonLdCount > 0) {
+    confidencePercent -= Math.min(10, doc.invalidJsonLdCount * 5);
+    confidenceNotes.push(`${doc.invalidJsonLdCount} structured-data block(s) failed to parse.`);
+  }
+  confidencePercent = Math.max(0, Math.min(100, confidencePercent));
+
+  const auditConfidence: AuditConfidence = {
+    percent: confidencePercent,
+    htmlFetched: evidence.htmlFetched,
+    robotsChecked: evidence.robotsVerified,
+    sitemapChecked: evidence.sitemapVerified,
+    structuredDataParsed: evidence.htmlFetched,
+    notes: confidenceNotes,
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* 9. WHY YOUR SCORE ISN'T HIGHER (derived, no double counting)     */
+  /* ---------------------------------------------------------------- */
+
+  const allFactors: ScoreImpactFactor[] = [];
+  const pushFactors = (rows: Row[], pillar: PillarArea, cat: AuditCategory) => {
+    for (const row of rows) {
+      for (const f of row.factors) {
+        const c = checkMap.get(f.checkId);
+        if (!c || c.notVerified) continue;
+        allFactors.push({
+          checkId: c.id,
+          title: c.title,
+          pillar,
+          category: cat,
+          pointsLost: f.lost,
+          severity: c.severity,
+          reason: c.recommendation ?? c.details ?? c.description,
+        });
+      }
+    }
+  };
+  for (const row of seoRows) {
+    for (const f of row.factors) {
+      const c = checkMap.get(f.checkId);
+      if (!c || c.notVerified) continue;
+      allFactors.push({
+        checkId: c.id,
+        title: c.title,
+        pillar: "SEO",
+        category: c.category,
+        pointsLost: f.lost,
+        severity: c.severity,
+        reason: c.recommendation ?? c.details ?? c.description,
+      });
+    }
+  }
+  pushFactors(aeoRows, "AEO", "aeo");
+  pushFactors(geoRows, "GEO", "geo");
+
+  // De-duplicate by checkId keeping the largest loss (each check appears once).
+  const byId = new Map<string, ScoreImpactFactor>();
+  for (const f of allFactors) {
+    const prev = byId.get(f.checkId);
+    if (!prev || f.pointsLost > prev.pointsLost) byId.set(f.checkId, f);
+  }
+  const whyNotHigher = [...byId.values()]
+    .sort((a, b) => b.pointsLost - a.pointsLost || SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
+    .slice(0, 6);
+
+  // Legacy deductions mirror the same math (negative pillar-point losses).
+  const scoreDeductions = whyNotHigher.map((f) => ({
+    checkId: f.checkId,
+    category: f.category,
+    area: f.pillar,
+    impact: -f.pointsLost,
+    reason: f.reason,
+  }));
+
+  /* ---------------------------------------------------------------- */
+  /* 10. SIGNAL MATRIX                                                */
+  /* ---------------------------------------------------------------- */
+
+  const matrixStatus = (id: string): SignalStatus => {
+    const c = checkMap.get(id);
+    if (!c) return "NOT_VERIFIED";
+    if (c.notVerified) return "NOT_VERIFIED";
+    if (c.status === "pass") return "PASS";
+    if (c.status === "warning") return "WARN";
+    return "FAIL";
+  };
+
+  const signalMatrix: SignalMatrixEntry[] = [
+    { signal: "HTTPS", status: matrixStatus("tech-https"), impact: "high" },
+    { signal: "HTTP status", status: matrixStatus("tech-status"), impact: "high" },
+    { signal: "Canonical", status: matrixStatus("tech-canonical"), impact: "high" },
+    { signal: "Mobile viewport", status: matrixStatus("tech-viewport"), impact: "high" },
+    { signal: "Indexability", status: matrixStatus("tech-indexability"), impact: "high" },
+    { signal: "robots.txt", status: matrixStatus("tech-robots"), impact: "medium" },
+    { signal: "Sitemap", status: matrixStatus("tech-sitemap"), impact: "medium" },
+    { signal: "Title tag", status: matrixStatus("onpage-title"), impact: "high" },
+    { signal: "Meta description", status: matrixStatus("onpage-meta-desc"), impact: "medium" },
+    { signal: "H1 structure", status: matrixStatus("onpage-h1"), impact: "high" },
+    { signal: "Internal links", status: matrixStatus("onpage-links-internal"), impact: "medium" },
+    { signal: "Image alt text", status: matrixStatus("onpage-images-alt"), impact: "medium" },
+    { signal: "Open Graph", status: matrixStatus("social-og-image"), impact: "medium" },
+    { signal: "Twitter card", status: matrixStatus("social-twitter-card"), impact: "low" },
+    { signal: "Structured data", status: matrixStatus("geo-structured-data"), impact: "high" },
+    { signal: "Organization entity", status: matrixStatus("geo-entity-corroboration"), impact: "high" },
+    { signal: "FAQ structure", status: matrixStatus("aeo-faq-pattern"), impact: "medium" },
+    { signal: "Answer blocks", status: matrixStatus("aeo-answer-blocks"), impact: "high" },
+  ];
+
+  /* ---------------------------------------------------------------- */
+  /* 11. COULDN'T VERIFY                                              */
+  /* ---------------------------------------------------------------- */
+
+  const couldntVerify: UnverifiedItem[] = [
+    {
+      item: "Authenticated pages",
+      reason: "Rankly analyzes publicly reachable pages only; sign-in-gated content was not crawled.",
+    },
+    {
+      item: "Server configuration",
+      reason: "Hosting, CMS settings, and analytics configuration are not externally inspectable.",
+    },
+    {
+      item: "Non-linked resources",
+      reason: "Only the submitted URL was analyzed — linked subpages were not crawled in this audit.",
+    },
+  ];
+  if (!evidence.sitemapVerified) {
+    couldntVerify.push({
+      item: "Sitemap",
+      reason: "sitemap.xml did not respond during this audit, so its presence could not be confirmed.",
+    });
+  }
+  if (!evidence.robotsVerified) {
+    couldntVerify.push({
+      item: "robots.txt",
+      reason: "robots.txt did not respond during this audit, so crawl directives could not be confirmed.",
+    });
+  }
+  const unverifiedChecks = checks.filter((c) => c.notVerified);
+  for (const c of unverifiedChecks) {
+    couldntVerify.push({ item: c.title, reason: c.details ?? "Evidence could not be collected during this audit." });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* 12. QUICK WINS / DEEP FIXES + PRIORITY ROADMAP                    */
+  /* ---------------------------------------------------------------- */
+
+  const remediationCandidates: RemediationItem[] = [];
+  for (const f of byId.values()) {
+    const c = checkMap.get(f.checkId)!;
+    remediationCandidates.push({
+      id: c.id,
+      title: c.title,
+      pillar: f.pillar,
+      reason: c.details ?? c.description,
+      recommendation: c.recommendation ?? `Resolve ${c.title.toLowerCase()}.`,
+      effort: c.effort ?? (SEVERITY_ORDER[c.severity] <= 1 ? "medium" : "low"),
+      impact: c.impact,
+      pointsLost: f.pointsLost,
+    });
+  }
+
+  const quickWins = remediationCandidates
+    .filter((r) => r.effort === "low")
+    .sort((a, b) => b.pointsLost - a.pointsLost)
+    .slice(0, 5);
+
+  const deepFixes = remediationCandidates
+    .filter((r) => r.effort === "medium" || r.effort === "high")
+    .sort((a, b) =>
+      EFFORT_ORDER[a.effort] - EFFORT_ORDER[b.effort] ||
+      b.pointsLost - a.pointsLost
+    )
+    .slice(0, 5);
+
+  const prioritySteps: PriorityStep[] = remediationCandidates
+    .slice()
+    .sort(
+      (a, b) =>
+        b.pointsLost - a.pointsLost ||
+        SEVERITY_ORDER[(byId.get(b.id)?.severity ?? "info")] -
+          SEVERITY_ORDER[(byId.get(a.id)?.severity ?? "info")] ||
+        EFFORT_ORDER[a.effort] - EFFORT_ORDER[b.effort]
+    )
+    .slice(0, 5)
+    .map((r, idx) => ({
+      rank: idx + 1,
+      title: r.title,
+      pillar: r.pillar,
+      pointsLost: r.pointsLost,
+      severity: byId.get(r.id)?.severity ?? "medium",
+      effort: r.effort,
+      rationale: r.recommendation,
+    }));
+
+  /* ---------------------------------------------------------------- */
+  /* 13. Pillar objects + radar                                       */
+  /* ---------------------------------------------------------------- */
+
+  const pillars = {
+    seo: {
+      area: "SEO" as PillarArea,
+      name: "Search Optimization",
+      score: seoFinal,
+      verdict: seoFinal >= 80 ? "Strong Search Baseline" : seoFinal >= 60 ? "Moderate Search Visibility" : "Critical Search Bottlenecks",
+      summary: "Evaluates crawlability, HTTP performance, canonicalization, metadata depth, and semantic markup.",
+      signalsCount: categoryGroups.technical.length + categoryGroups.onpage.length + categoryGroups.content.length + categoryGroups.social.length,
+    },
+    aeo: {
+      area: "AEO" as PillarArea,
+      name: "Answer Engine Readiness",
+      score: aeoFinal,
+      verdict: aeoFinal >= 80 ? "High Answer Readiness" : aeoFinal >= 60 ? "Moderate Answer Readiness" : "Limited Answer Structure",
+      summary: "Evaluates question coverage, extractable answers, and FAQ consistency for answer engines.",
+      signalsCount: categoryGroups.aeo.length,
+    },
+    geo: {
+      area: "GEO" as PillarArea,
+      name: "Generative Readiness",
+      score: geoFinal,
+      verdict: geoFinal >= 80 ? "Strong Generative Clarity" : geoFinal >= 60 ? "Moderate Generative Clarity" : "Weak Generative Structure",
+      summary: "Measures generative visibility readiness: entity clarity, corroboration, and citation-friendly structure.",
+      signalsCount: categoryGroups.geo.length,
+    },
   };
 
   const visibilityRadar: VisibilityRadarMetrics = {
@@ -532,38 +903,68 @@ export function calculateIntelligenceScores(
     geo: pillars.geo.score,
   };
 
-  // Executive summary generated from actual top issues
-  const nonPassedIssues = checks.filter((c) => c.status !== "pass");
+  const aeoSignals: AeoSignals = {
+    questionOrientedHeadings: doc.questionHeadingsCount,
+    clearAnswerSections: doc.answerBlocksCount,
+    faqStructureDetected: doc.faqDetected,
+    structuredDataDetected: doc.faqSchemaDetected || doc.jsonLdBlocks.length > 0,
+    conciseAnswerBlocks: Math.max(0, Math.min(12, Math.floor(doc.wordCount / 120))),
+    score: pillars.aeo.score,
+    verdict: pillars.aeo.verdict,
+    summary:
+      doc.answerBlocksCount >= 2
+        ? `${doc.answerBlocksCount} questions resolve into direct extractable answers.`
+        : doc.questionHeadingsCount >= 2
+        ? "Questions exist but most lack immediate extractable answers."
+        : "The page lacks question-formatted headings paired with direct answers.",
+  };
+
+  const geoSignals: GeoSignals = {
+    semanticStructure: doc.h1s.length === 1 && doc.h2s.length >= 2 ? "Strong" : doc.h1s.length === 1 ? "Moderate" : "Weak",
+    entityClarity:
+      (doc.hasOrganizationSchema || doc.hasWebSiteSchema) && doc.sameAsCount > 0
+        ? "Strong"
+        : doc.jsonLdBlocks.length > 0
+        ? "Moderate"
+        : "Weak",
+    structuredData: doc.jsonLdBlocks.length > 0 ? "Strong" : "Weak",
+    authorInfoDetected: doc.hasAuthor,
+    topicalHierarchy: doc.headingTree.length >= 4 ? "Strong" : doc.headingTree.length >= 2 ? "Moderate" : "Weak",
+    citationFriendlySections: doc.wordCount >= 400 ? "Strong" : doc.wordCount >= 200 ? "Moderate" : "Weak",
+    score: pillars.geo.score,
+    verdict: pillars.geo.verdict,
+    summary:
+      doc.jsonLdBlocks.length > 0
+        ? "Structured JSON-LD provides explicit entity definitions that generative models can anchor to."
+        : "Without structured schemas, AI engines must infer brand entities solely from unstructured body text.",
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* 14. Executive summary                                            */
+  /* ---------------------------------------------------------------- */
+
+  const nonPassedIssues = checks.filter((c) => c.status !== "pass" && !c.notVerified);
   const topKeyIssues = nonPassedIssues.slice(0, 3).map((i) => i.title);
 
   let headline = "";
-  if (overallScore >= 90) {
-    headline = "Your website has an exceptional technical and semantic foundation.";
-  } else if (overallScore >= 80) {
-    headline = "Your website demonstrates a strong baseline, with focused opportunities for refinement.";
-  } else if (overallScore >= 70) {
-    headline = "Your website has a good baseline, but important visibility gaps remain.";
-  } else if (overallScore >= 60) {
-    headline = "Your website needs focused improvements across technical and semantic signals.";
-  } else if (overallScore >= 40) {
-    headline = "Several important technical and on-page issues require attention.";
-  } else {
-    headline = "Your website has major technical and structural bottlenecks affecting search and AI discovery.";
-  }
+  if (overallScore >= 90) headline = "Your website has an exceptional technical and semantic foundation.";
+  else if (overallScore >= 80) headline = "Your website demonstrates a strong baseline, with focused opportunities for refinement.";
+  else if (overallScore >= 70) headline = "Your website has a good baseline, but important visibility gaps remain.";
+  else if (overallScore >= 60) headline = "Your website needs focused improvements across technical and semantic signals.";
+  else if (overallScore >= 40) headline = "Several important technical and on-page issues require attention.";
+  else headline = "Your website has major technical and structural bottlenecks affecting search and AI discovery.";
 
   const subheadline =
     nonPassedIssues.length === 0
       ? "All evaluated signals across traditional search, answer engines, and generative AI meet rigorous visibility standards."
-      : `Addressing ${nonPassedIssues.length} identified signal${nonPassedIssues.length > 1 ? "s" : ""} will directly improve organic search indexability, snippet eligibility, and AI knowledge clarity.`;
+      : `Addressing ${nonPassedIssues.length} identified signal${nonPassedIssues.length > 1 ? "s" : ""} will directly improve organic search indexability, snippet eligibility, and generative visibility readiness.`;
 
-  // Next actionable moves generated strictly from actual findings
-  const nextSteps = nonPassedIssues.slice(0, 3).map((issue, idx) => ({
-    stepNumber: idx + 1,
-    title: issue.recommendation || `Optimize ${issue.title}`,
-    rationale: issue.details || issue.description,
-    area: (issue.area || "SEO") as PillarArea,
+  const nextSteps = prioritySteps.map((p) => ({
+    stepNumber: p.rank,
+    title: p.title,
+    rationale: p.rationale,
+    area: p.pillar,
   }));
-
   if (nextSteps.length === 0) {
     nextSteps.push({
       stepNumber: 1,
@@ -575,7 +976,7 @@ export function calculateIntelligenceScores(
 
   return {
     overallScore,
-    scoreInterpretation,
+    scoreInterpretation: getScoreInterpretation(overallScore),
     scoreDeductions,
     scoreBreakdown,
     executiveSummary: {
@@ -595,5 +996,19 @@ export function calculateIntelligenceScores(
       totalChecks: checks.length,
     },
     nextSteps,
+    rawPillarScores: { seo: seoRaw, aeo: aeoRaw, geo: geoRaw },
+    scoreCeilings,
+    pillarBreakdown,
+    auditConfidence,
+    whyNotHigher,
+    signalMatrix,
+    couldntVerify,
+    quickWins,
+    deepFixes,
   };
+}
+
+/** Push a ceiling only once per stable code. */
+function scoreCeilingPush(list: ScoreCeiling[], ceiling: ScoreCeiling): void {
+  if (!list.some((c) => c.code === ceiling.code)) list.push(ceiling);
 }

@@ -10,7 +10,9 @@ import "server-only";
  * anything unrecognizable, oversized files, oversized dimensions.
  */
 
-export const MAX_PHOTO_BYTES = 2 * 1024 * 1024; // 2MB
+export const MAX_PHOTO_BYTES = 10 * 1024 * 1024; // 10MB (single production limit)
+/** Human-readable size label kept in ONE place so messaging never drifts. */
+export const MAX_PHOTO_BYTES_MB = "10MB";
 export const MAX_PHOTO_DIMENSION = 4096;
 
 export interface DetectedImage {

@@ -61,7 +61,7 @@ export function DetailedChecksTable({ checks }: DetailedChecksTableProps) {
               onClick={() => setStatusFilter("pass")}
               className={`px-2.5 py-1 ${statusFilter === "pass" ? "bg-[#121214] text-white" : "text-emerald-700 hover:text-emerald-900"}`}
             >
-              Passed ({checks.filter((c) => c.status === "pass").length})
+              Passed ({checks.filter((c) => c.status === "pass" && !c.notVerified).length})
             </button>
           </div>
 
@@ -136,9 +136,13 @@ export function DetailedChecksTable({ checks }: DetailedChecksTableProps) {
                     </span>
                   </div>
 
-                  {/* Status Badge */}
+                  {/* Status Badge — NOT VERIFIED must never look like a pass */}
                   <div className="col-span-2 sm:col-span-2 font-mono text-[11px]">
-                    {chk.status === "pass" ? (
+                    {chk.notVerified ? (
+                      <span className="text-[#8C8C94] font-medium border border-dashed border-[#D4D4D0] px-1.5 py-0.5">
+                        Not verified
+                      </span>
+                    ) : chk.status === "pass" ? (
                       <span className="text-emerald-700 font-medium">Pass</span>
                     ) : chk.status === "warning" ? (
                       <span className="text-amber-700 font-medium">Warning</span>
@@ -168,13 +172,22 @@ export function DetailedChecksTable({ checks }: DetailedChecksTableProps) {
                       {chk.expected && (
                         <div className="p-2.5 bg-white border border-[#EFEFEA]">
                           <span className="text-[#8C8C94] text-[10px] uppercase block mb-0.5">
-                            Expected Standard
+                            Expected
                           </span>
                           <span className="text-[#121214]">{chk.expected}</span>
                         </div>
                       )}
 
-                      {chk.value && (
+                      {chk.actual && (
+                        <div className="p-2.5 bg-white border border-[#EFEFEA]">
+                          <span className="text-[#8C8C94] text-[10px] uppercase block mb-0.5">
+                            Detected
+                          </span>
+                          <span className="text-[#121214] truncate block">{chk.actual}</span>
+                        </div>
+                      )}
+
+                      {!chk.actual && chk.value && (
                         <div className="p-2.5 bg-white border border-[#EFEFEA]">
                           <span className="text-[#8C8C94] text-[10px] uppercase block mb-0.5">
                             Measured Observation

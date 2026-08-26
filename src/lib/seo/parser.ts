@@ -79,16 +79,19 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
   const questionPattern = /^(how|what|why|when|where|who|can|is|are|does|which|should|will)\b|\?$/i;
   const questionHeadingsCount = allHeadingsInOrder.filter((h) => questionPattern.test(h.text)).length;
 
-  // 4. Images & Alt Attributes
-  const images: { src?: string; alt?: string; hasAlt: boolean }[] = [];
+  // 4. Images & Alt Attributes (+ declared dimension attributes)
+  const images: { src?: string; alt?: string; hasAlt: boolean; hasDimensions: boolean }[] = [];
   $("img").each((_, el) => {
     const src = $(el).attr("src")?.trim();
     const alt = $(el).attr("alt");
     const hasAlt = typeof alt === "string" && alt.trim().length > 0;
+    const hasDimensions =
+      Boolean($(el).attr("width") && $(el).attr("height"));
     images.push({
       src,
       alt: alt?.trim(),
       hasAlt,
+      hasDimensions,
     });
   });
 
@@ -135,6 +138,10 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
   const ogDescription = $('meta[property="og:description" i]').attr("content")?.trim() || undefined;
   const ogImage = $('meta[property="og:image" i]').attr("content")?.trim() || undefined;
   const ogUrl = $('meta[property="og:url" i]').attr("content")?.trim() || undefined;
+  const siteName =
+    $('meta[property="og:site_name" i]').attr("content")?.trim() ||
+    $('meta[name="application-name" i]').attr("content")?.trim() ||
+    undefined;
 
   const twitterCard =
     $('meta[name="twitter:card" i]').attr("content")?.trim() ||
@@ -156,12 +163,25 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
   // 7. Schema.org JSON-LD Blocks & Schema Types
   const jsonLdBlocks: Record<string, unknown>[] = [];
   const schemaTypes: string[] = [];
+  let invalidJsonLdCount = 0;
+
+  /** Recursively collect `sameAs` arrays (entity corroboration signals). */
+  const collectSameAs = (obj: unknown): number => {
+    if (!obj || typeof obj !== "object") return 0;
+    let count = 0;
+    const rec = obj as Record<string, unknown>;
+    if (Array.isArray(rec.sameAs)) count += rec.sameAs.filter((u) => typeof u === "string").length;
+    if (Array.isArray(rec["@graph"])) {
+      for (const g of rec["@graph"]) count += collectSameAs(g);
+    }
+    return count;
+  };
 
   $('script[type="application/ld+json"]').each((_, el) => {
     const raw = $(el).html()?.trim();
     if (raw) {
       try {
-        const parsed = JSON.parse(raw);
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
         jsonLdBlocks.push(parsed);
 
         const extractType = (obj: Record<string, unknown>) => {
@@ -179,13 +199,24 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
         };
         extractType(parsed);
       } catch {
-        // invalid JSON-LD
+        // Structurally broken JSON-LD is itself a finding — counted, not ignored.
+        invalidJsonLdCount++;
       }
     }
   });
 
+  const typeList = schemaTypes.map((t) => t.toLowerCase());
+  const faqSchemaDetected = typeList.some((t) =>
+    ["faqpage", "qapage", "question", "answer"].includes(t)
+  );
+  const hasOrganizationSchema = typeList.some((t) =>
+    ["organization", "corporation", "localbusiness", "person", "brand"].includes(t)
+  );
+  const hasWebSiteSchema = typeList.includes("website") || typeList.includes("webpage");
+  const sameAsCount = jsonLdBlocks.reduce((acc, b) => acc + collectSameAs(b), 0);
+
   const faqDetected =
-    schemaTypes.some((t) => /faq/i.test(t)) ||
+    faqSchemaDetected ||
     $("details, .faq, #faq, [class*='faq' i], [id*='faq' i]").length > 0;
 
   const hasAuthor =
@@ -206,6 +237,32 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
   const bodyText = $("body").text().replace(/\s+/g, " ").trim();
   const rawTextLength = bodyText.length;
   const wordCount = bodyText ? bodyText.split(/\s+/).filter(Boolean).length : 0;
+
+  // 10. Answer blocks — question headings immediately followed by a
+  // substantive paragraph (≥80 chars before the next heading). This is the
+  // deterministic question→answer relationship AEO scoring requires;
+  // FAQ schema alone never substitutes for it.
+  let answerBlocksCount = 0;
+  const QUESTION_RE =
+    /^(how|what|why|when|where|who|can|is|are|does|which|should|will)\b|\?$/i;
+  $("h1, h2, h3").each((_, el) => {
+    const headingText = $(el).text().replace(/\s+/g, " ").trim();
+    if (!headingText || !QUESTION_RE.test(headingText)) return;
+    let answerLen = 0;
+    let node = $(el).next();
+    while (node.length > 0) {
+      const tag = ((node.get(0) as { tagName?: string } | null)?.tagName ?? "").toLowerCase();
+      if (/^h[1-6]$/.test(tag)) break;
+      answerLen += node.text().replace(/\s+/g, " ").trim().length;
+      if (answerLen >= 80) break;
+      node = node.next();
+    }
+    if (answerLen >= 80) answerBlocksCount++;
+  });
+
+  // Visible FAQ markup WITHOUT any FAQ/QA schema — scored separately from
+  // faqSchemaDetected so "schema exists" can never masquerade as answerability.
+  const visibleFaqOnly = !faqSchemaDetected && faqDetected;
 
   return {
     title,
@@ -234,12 +291,20 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
     twitterImage,
     jsonLdBlocks,
     schemaTypes: Array.from(new Set(schemaTypes)),
+    invalidJsonLdCount,
     faviconUrl,
     lang,
     wordCount,
     rawTextLength,
     questionHeadingsCount,
     faqDetected,
+    faqSchemaDetected,
+    visibleFaqOnly,
+    answerBlocksCount,
     hasAuthor,
+    hasOrganizationSchema,
+    hasWebSiteSchema,
+    sameAsCount,
+    siteName,
   };
 }

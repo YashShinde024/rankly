@@ -198,6 +198,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await authenticatedFetch("/api/me/profile");
       const data = await res.json().catch(() => null);
+      if (res.status === 403 && (data?.error === "ACCOUNT_DEACTIVATED" || data?.error === "ACCOUNT_DELETING")) {
+        // The server rejected this workspace (lifecycle guard). Synthesize a
+        // disabled profile so client routing sends the user into the
+        // reactivation flow instead of treating it as an error.
+        setProfile({
+          nickname: null,
+          photoURL: null,
+          bio: null,
+          links: null,
+          onboardingCompleted: false,
+          onboardingStep: 1,
+          onboarding: { websiteType: null, goals: null },
+          accountStatus: data?.error === "ACCOUNT_DELETING" ? "pending_deletion" : "deactivated",
+        });
+        setProfileError(false);
+        return;
+      }
       if (res.ok && data?.success && data.profile) {
         // Normalize the server subset onto RanklyProfile (photoURL/bio/links
         // power the optional profile layer; absent → null, never undefined).

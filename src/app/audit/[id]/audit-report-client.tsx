@@ -14,6 +14,15 @@ import { AiRecommendations } from "@/components/audit/ai-recommendations";
 import { NextStepsSection } from "@/components/audit/next-steps-section";
 import { TechnicalDetailsSection } from "@/components/audit/technical-details-section";
 import { AuditNotFound } from "@/components/audit/audit-not-found";
+import {
+  ConfidenceBadge,
+  CouldntVerifySection,
+  PillarBreakdownTable,
+  QuickWinsDeepFixesSection,
+  ScoreCeilingBanner,
+  SignalMatrixSection,
+  WhyNotHigherSection,
+} from "@/components/audit/report-intelligence-sections";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { authenticatedFetch } from "@/lib/firebase/api";
 import type { SeoAuditReport } from "@/types/audit";
@@ -187,28 +196,49 @@ export function AuditReportClient({ auditId, variant }: Props) {
   return chrome(
     "overview",
     <>
-      {/* 1. Executive Summary & 3 Pillars (SEO, AEO, GEO) */}
-      <ExecutiveSummarySection report={report} />
+      {/* 01. Executive signal & 3 Pillars (SEO, AEO, GEO) + audit confidence */}
+      <div className="space-y-6 border-b border-[#EFEFEA] pb-12">
+        <ExecutiveSummarySection report={report} />
+        <div className="flex flex-wrap items-start gap-6">
+          <ConfidenceBadge confidence={report.auditConfidence} />
+          <ScoreCeilingBanner ceilings={report.scoreCeilings} rawPillarScores={report.rawPillarScores} />
+        </div>
+      </div>
 
-      {/* 2. Visual Diagnostic Charts */}
+      {/* 02. Why this score — largest deterministic score-impacting factors */}
+      <WhyNotHigherSection factors={report.whyNotHigher} />
+
+      {/* 3. Visual Diagnostic Charts */}
       <VisualChartsSection report={report} />
 
-      {/* 3. AEO & GEO Readiness Diagnostics */}
+      {/* 04. Score breakdown — per-pillar subcategory math */}
+      <PillarBreakdownTable breakdown={report.pillarBreakdown} />
+
+      {/* 4. AEO & GEO Readiness Diagnostics */}
       <AeoGeoDiagnosticsSection aeo={report.aeoSignals} geo={report.geoSignals} headingTree={report.headingTree} />
 
-      {/* 4. Page Health Snapshot */}
+      {/* 05. Signal matrix — every evaluated signal at a glance */}
+      <SignalMatrixSection matrix={report.signalMatrix} />
+
+      {/* 5. Page Health Snapshot */}
       <PageSnapshotSection snapshot={report.snapshot} />
 
-      {/* 5. Comprehensive Signal Findings Table */}
+      {/* 06. Evidence — comprehensive expandable findings table */}
       <DetailedChecksTable checks={report.checks} />
 
-      {/* 6. Rankly AI Interpretation */}
+      {/* 07. Couldn't verify — honest evidence gaps */}
+      <CouldntVerifySection items={report.couldntVerify} />
+
+      {/* 08. Quick wins / deep fixes */}
+      <QuickWinsDeepFixesSection quickWins={report.quickWins} deepFixes={report.deepFixes} />
+
+      {/* 09. Rankly AI Interpretation (never mutates scores or findings) */}
       <AiRecommendations recommendations={report.recommendations} isAvailable={report.aiInsight.isAvailable} />
 
-      {/* 7. Action Plan */}
+      {/* 10. Action Plan (deterministic priority roadmap) */}
       <NextStepsSection steps={report.nextSteps} />
 
-      {/* 8. Server & Crawler Directives Matrix */}
+      {/* 11. Server & Crawler Directives Matrix */}
       <TechnicalDetailsSection technical={report.technicalDetails} />
     </>
   );
