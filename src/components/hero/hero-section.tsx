@@ -57,6 +57,7 @@ export function HeroSection() {
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (activeStep !== null) return;
     setError(null);
     setCooldownInfo(null);
     setReusedInfo(null);
@@ -375,8 +376,8 @@ export function HeroSection() {
               <button
                 type="submit"
                 disabled={isScanning}
-                aria-label={isScanning ? "Analyzing website" : "Analyze website"}
-                className="command-submit group inline-flex items-center justify-center gap-1.5 bg-[#121214] px-6 py-3.5 sm:py-3 min-h-[52px] text-xs font-medium text-white hover:bg-black active:bg-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-violet-600 disabled:opacity-70 shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                aria-label={isScanning ? "Checking and analyzing website" : "Analyze website"}
+                className="command-submit group inline-flex items-center justify-center gap-2 bg-[#121214] px-6 py-3.5 sm:py-3 min-h-[52px] text-xs font-medium text-white hover:bg-black active:bg-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-violet-600 disabled:opacity-70 shrink-0 cursor-pointer disabled:cursor-not-allowed transition-all"
               >
                 {activeStep === "done" ? (
                   <>
@@ -385,8 +386,19 @@ export function HeroSection() {
                   </>
                 ) : isScanning ? (
                   <>
-                    <span className="h-1.5 w-1.5 rounded-full bg-violet-400 animate-pulse" aria-hidden="true" />
-                    <span>Analyzing…</span>
+                    <span
+                      className="h-2 w-2 rounded-full bg-gradient-to-r from-blue-400 via-violet-400 to-pink-400 animate-pulse shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>Checking…</span>
+                  </>
+                ) : error ? (
+                  <>
+                    <span>Try again</span>
+                    <ArrowRight
+                      className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
                   </>
                 ) : (
                   <>

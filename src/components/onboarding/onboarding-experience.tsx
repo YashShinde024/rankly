@@ -355,6 +355,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
         | null;
       if (res.ok && data?.success && data.photoURL) {
         setPhotoUrl(data.photoURL);
+        void refreshProfile();
       } else {
         setPhotoError(data?.message ?? "Couldn't save your photo right now.");
       }
@@ -376,6 +377,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
         headers: { Authorization: `Bearer ${token}` },
       });
       setPhotoUrl("");
+      void refreshProfile();
     } finally {
       setPhotoUploading(false);
     }
@@ -1425,7 +1427,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
     (step === 4 && Boolean(goals)) ||
     (step === 5); // Personalize is optional — never blocks
 
-  const primaryLabel = step === 5 ? "Review" : "Continue";
+  const primaryLabel = step === 5 ? "Review setup" : "Continue";
   const showPrimary = step < TOTAL_STEPS; // Review's own CTA replaces it
 
   const actionArea = !isWorking ? (
@@ -1446,26 +1448,42 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
             Back
           </button>
         ) : (
-          <span className="min-h-[44px] flex items-center text-[11px] text-[#B9B9B4] font-mono hidden sm:flex">
-            Takes about a minute
-          </span>
-        )}
-
-        {showPrimary && (
           <button
             type="button"
-            onClick={handleNext}
-            disabled={!canContinue}
-            aria-disabled={!canContinue}
-            className="group inline-flex items-center justify-center gap-2 bg-[#121214] text-white min-w-[128px] px-6 py-3 min-h-[46px] text-xs font-medium hover:bg-black transition-colors cursor-pointer enabled:hover:cursor-pointer disabled:opacity-40 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
+            onClick={() => void goTo(2)}
+            className="inline-flex items-center gap-1 text-xs font-mono text-[#8C8C94] hover:text-[#121214] transition-colors cursor-pointer min-h-[44px]"
           >
-            <span>{primaryLabel}</span>
-            <ArrowRight
-              className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
-              aria-hidden="true"
-            />
+            Skip for now
           </button>
         )}
+
+        <div className="flex items-center gap-3">
+          {step === 5 && (
+            <button
+              type="button"
+              onClick={() => void goTo(6)}
+              className="inline-flex items-center text-xs font-mono text-[#8C8C94] hover:text-[#121214] transition-colors cursor-pointer min-h-[44px] px-2"
+            >
+              Skip for now
+            </button>
+          )}
+
+          {showPrimary && (
+            <button
+              type="button"
+              onClick={handleNext}
+              disabled={!canContinue}
+              aria-disabled={!canContinue}
+              className="group inline-flex items-center justify-center gap-2 bg-[#121214] text-white min-w-[128px] px-6 py-3 min-h-[46px] text-xs font-medium hover:bg-black transition-colors cursor-pointer enabled:hover:cursor-pointer disabled:opacity-40 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
+            >
+              <span>{primaryLabel}</span>
+              <ArrowRight
+                className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </button>
+          )}
+        </div>
       </div>
       {errorMsg && pendingNavStep !== null && !auditFailed && !completionFailed && (
         <p role="alert" className="mt-2 text-[11px] text-rose-800 font-mono flex items-center gap-1.5">
