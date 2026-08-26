@@ -196,7 +196,7 @@ export function AccountView() {
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+  const PHOTO_MAX_BYTES = 10 * 1024 * 1024; // single production limit (server enforces the same)
 
   const changePhoto = async (file: File | undefined) => {
     if (!file) return;
@@ -206,7 +206,7 @@ export function AccountView() {
       return;
     }
     if (file.size > PHOTO_MAX_BYTES) {
-      setPhotoError("Photos must be 2MB or smaller.");
+      setPhotoError("Photos must be 10MB or smaller.");
       return;
     }
     const token = await getIdToken();

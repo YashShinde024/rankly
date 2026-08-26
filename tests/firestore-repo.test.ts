@@ -260,10 +260,11 @@ describe("getAuditFromFirestore — read-time expiry (TEST 15)", () => {
       { userId: null, guestId: "g1", visibility: "public", websiteType: "saas", analysisType: "all" }
     );
     const d = fakeDb._store.get("audits/RKL-SAVE12345678")!.data!;
-    // The fake stores Date instances (the repo writes Dates; real Firestore
-    // converts them to Timestamps — the repo's readers accept both).
-    expect(d.expiresAt instanceof Date).toBe(true);
-    expect((d.expiresAt as Date).getTime()).toBeGreaterThan(NOW);
+    // The fake now emulates Firestore's storage encoding: Dates are stored as
+    // Timestamp-like values ({toMillis}); the repo's readers accept both.
+    const expiresMs = (d.expiresAt as { toMillis?: () => number }).toMillis?.();
+    expect(typeof expiresMs).toBe("number");
+    expect(expiresMs!).toBeGreaterThan(NOW);
     expect(d.retention).toBe("guest-7d");
 
     await saveAuditToFirestore(
@@ -295,6 +296,39 @@ describe("getUserAudits / linkGuestAudits — expiry-aware listing & linking", (
 
     const rows = await getUserAudits("u1");
     expect(rows.map((r) => r.auditId)).toEqual(["RKL-KEEP12345678"]);
+  });
+
+  it("My Reports orders server-side, newest first (no arbitrary first page)", async () => {
+    // Seeded deliberately OUT of order — Firestore's orderBy(createdAt desc)
+    // must determine the sequence, never insertion order.
+    seed("audits/RKL-OLDEST1234567", {
+      auditId: "RKL-OLDEST1234567",
+      hostname: "old.com",
+      userId: "u2",
+      scores: { overall: 50, seo: 50, aeo: 50, geo: 50 },
+      createdAt: ts(NOW - 9000),
+    });
+    seed("audits/RKL-NEWEST1234567", {
+      auditId: "RKL-NEWEST1234567",
+      hostname: "new.com",
+      userId: "u2",
+      scores: { overall: 90, seo: 90, aeo: 90, geo: 90 },
+      createdAt: ts(NOW - 1000),
+    });
+    seed("audits/RKL-MIDDLE1234567", {
+      auditId: "RKL-MIDDLE1234567",
+      hostname: "mid.com",
+      userId: "u2",
+      scores: { overall: 70, seo: 70, aeo: 70, geo: 70 },
+      createdAt: ts(NOW - 5000),
+    });
+
+    const rows = await getUserAudits("u2");
+    expect(rows.map((r) => r.auditId)).toEqual([
+      "RKL-NEWEST1234567",
+      "RKL-MIDDLE1234567",
+      "RKL-OLDEST1234567",
+    ]);
   });
 
   it("guest linking never revives expired guest reports", async () => {

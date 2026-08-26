@@ -1,10 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  FirebaseAdminUnavailableError,
-  verifyAuthToken,
-  type AuthContext,
-} from "@/lib/firebase/admin";
 import { FirestoreUnavailableError, linkGuestAudits } from "@/lib/firebase/firestore-repo";
+import { requireActiveUser } from "@/lib/account/guard";
 import { readGuestId } from "@/lib/auth/guest";
 
 export const dynamic = "force-dynamic";
@@ -20,37 +16,11 @@ export const dynamic = "force-dynamic";
  * and another guest's reports can never be claimed (the cookie signature
  * gates which guest's documents are matched).
  *
- * Security: linking is idempotent and batched; concurrent calls converge on
- * the same ownership transfer without duplication (guestId is cleared on
- * transfer, so a second run matches nothing).
+ * Guarded by requireActiveUser: deactivated/deleting accounts cannot link.
  */
 export async function POST(req: NextRequest) {
-  let authCtx: AuthContext | null = null;
-  try {
-    authCtx = await verifyAuthToken(req.headers.get("authorization"));
-  } catch (err) {
-    if (err instanceof FirebaseAdminUnavailableError) {
-      // Server-side Firebase infrastructure failure — never mask as 401.
-      console.error("[auth] Admin unavailable:", err.message);
-      return NextResponse.json(
-        {
-          success: false,
-          error: "FIREBASE_ADMIN_UNAVAILABLE",
-          message:
-            "Rankly's authentication service is temporarily unavailable. Please try again shortly.",
-        },
-        { status: 503 }
-      );
-    }
-    throw err;
-  }
-
-  if (!authCtx) {
-    return NextResponse.json(
-      { success: false, error: "UNAUTHENTICATED", message: "Sign in to link your reports." },
-      { status: 401 }
-    );
-  }
+  const auth = await requireActiveUser(req);
+  if ("res" in auth) return auth.res;
 
   const guestId = readGuestId(req);
   if (!guestId) {
@@ -61,7 +31,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const linked = await linkGuestAudits(guestId, authCtx.uid);
+    const linked = await linkGuestAudits(guestId, auth.ctx.uid);
     return NextResponse.json({ success: true, linked }, { status: 200 });
   } catch (err) {
     if (err instanceof FirestoreUnavailableError) {

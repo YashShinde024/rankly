@@ -35,9 +35,12 @@ vi.mock("@/lib/firebase/firestore-repo", () => ({
   consumeRateLimit: vi.fn(),
   deactivateAccount: vi.fn(),
   reactivateAccount: vi.fn(),
+  beginAccountDeletion: vi.fn(async () => ({ changed: true })),
   getUserPhotoPath: vi.fn(),
   deleteOwnedAudits: vi.fn(),
   deleteUserProfile: vi.fn(),
+  recordCleanupTask: vi.fn(),
+  resolveCleanupTask: vi.fn(),
 }));
 
 vi.mock("@vercel/blob", () => ({
@@ -53,9 +56,11 @@ import {
   consumeRateLimit,
   deactivateAccount,
   reactivateAccount,
+  beginAccountDeletion,
   getUserPhotoPath,
   deleteOwnedAudits,
   deleteUserProfile,
+  recordCleanupTask,
 } from "@/lib/firebase/firestore-repo";
 
 function req(path: string, body: unknown, token = "Bearer fresh"): NextRequest {
@@ -185,7 +190,9 @@ describe("permanent deletion flow (TEST 4/5/8/9/11)", () => {
     const data = await res.json();
     expect(data.success).toBe(true);
     expect(data.deleted).toBe(true);
-    expect(data.photoCleanupFailed).toBe(false);
+
+    // The server-controlled "deleting" state is entered BEFORE destruction.
+    expect(beginAccountDeletion).toHaveBeenCalledWith("user-real");
 
     const { del } = await import("@vercel/blob");
     expect(del).toHaveBeenCalledWith("avatars/user-real/123-abc.png", expect.anything()); // server-stored path
@@ -218,13 +225,16 @@ describe("permanent deletion flow (TEST 4/5/8/9/11)", () => {
     expect(deleteAuthAccount).not.toHaveBeenCalled();
   });
 
-  it("TEST 11: failed blob cleanup is honestly reported, never silent", async () => {
+  it("TEST 11: failed blob cleanup is recorded as a recoverable task, never silent", async () => {
     vi.mocked(getUserPhotoPath).mockRejectedValue(new Error("storage down"));
     const res = await deletePOST(
       req("/api/account/delete", { confirmation: "DELETE MY ACCOUNT" })
     );
+    // Deletion still completes, but the orphan is tracked server-side for the
+    // recoverable cleanup pass — never silently dropped.
     expect(res.status).toBe(200);
-    expect((await res.json()).photoCleanupFailed).toBe(true);
+    expect((await res.json()).deleted).toBe(true);
+    expect(recordCleanupTask).toHaveBeenCalledWith("user-real", expect.objectContaining({ type: "photo-blob" }));
   });
 });
 

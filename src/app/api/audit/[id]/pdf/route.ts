@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auditStore } from "@/lib/store/audit-store";
 import { getAdminDb, FirebaseAdminUnavailableError, verifyAuthToken } from "@/lib/firebase/admin";
 import { getAuditFromFirestore } from "@/lib/firebase/firestore-repo";
+import { enforceActiveStatus } from "@/lib/account/guard";
 import { generateAuditPdfHtml } from "@/lib/pdf/generate-pdf";
 import { normalizeAuditIdParam } from "@/lib/api/validate";
 
@@ -72,6 +73,12 @@ export async function GET(
             { error: "Not found", message: "This audit report is private or does not exist." },
             { status: 404 }
           );
+        }
+        // Deactivated/deleting owners can no longer export their reports.
+        const blocked = await enforceActiveStatus(viewer.uid);
+        if (blocked) {
+          const body = await blocked.json() as Record<string, unknown>;
+          return NextResponse.json(body, { status: blocked.status });
         }
       }
       report = record.report;

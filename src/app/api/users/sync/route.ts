@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  FirebaseAdminUnavailableError,
   getAdminDb,
   isProductionDeployment,
-  verifyAuthToken,
-  type AuthContext,
 } from "@/lib/firebase/admin";
 import { ensureUserProfile, FirestoreUnavailableError, verifyUserProfileWrite } from "@/lib/firebase/firestore-repo";
+import { requireActiveUser } from "@/lib/account/guard";
 import { cleanStringField, readJsonBody, sanitizeProfileLinks } from "@/lib/api/validate";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +12,13 @@ export const dynamic = "force-dynamic";
 const VALID_GOALS = new Set(["all", "seo", "aeo", "geo"]);
 const VALID_TYPE_RE = /^[a-z]{2,16}$/;
 const BIO_MAX = 240;
+
+/**
+ * ONE canonical onboarding step model, shared by UI, sync, and completion:
+ *   1 Identity · 2 Website type · 3 Website · 4 Focus · 5 Personalize ·
+ *   6 Review. Completion writes onboardingCompleted=true + step=6.
+ */
+export const ONBOARDING_TOTAL_STEPS = 6;
 
 interface SyncBody {
   nickname?: unknown;
@@ -32,32 +37,11 @@ interface SyncBody {
  * Identity comes exclusively from the verified ID token — never the body.
  */
 export async function POST(req: NextRequest) {
-  let authCtx: AuthContext | null = null;
-  try {
-    authCtx = await verifyAuthToken(req.headers.get("authorization"));
-  } catch (err) {
-    if (err instanceof FirebaseAdminUnavailableError) {
-      // Server-side Firebase infrastructure failure — never mask as 401.
-      console.error("[auth] Admin unavailable:", err.message);
-      return NextResponse.json(
-        {
-          success: false,
-          error: "FIREBASE_ADMIN_UNAVAILABLE",
-          message:
-            "Rankly's authentication service is temporarily unavailable. Please try again shortly.",
-        },
-        { status: 503 }
-      );
-    }
-    throw err;
-  }
-
-  if (!authCtx) {
-    return NextResponse.json(
-      { success: false, error: "UNAUTHENTICATED", message: "Sign in to sync your profile." },
-      { status: 401 }
-    );
-  }
+  // Lifecycle guard: deactivated/deleting accounts can never sync profile
+  // writes. allowMissing lets FIRST sync create the profile document.
+  const auth = await requireActiveUser(req, { allowMissing: true });
+  if ("res" in auth) return auth.res;
+  const authCtx = auth.ctx;
 
   // Production: Firestore is the ONLY profile store. A missing configuration
   // must surface as 503 — never as 200 with nothing persisted.
@@ -155,7 +139,7 @@ export async function POST(req: NextRequest) {
 
   const onboardingStep =
     typeof body.onboardingStep === "number" && Number.isFinite(body.onboardingStep)
-      ? Math.max(1, Math.min(5, Math.round(body.onboardingStep)))
+      ? Math.max(1, Math.min(ONBOARDING_TOTAL_STEPS, Math.round(body.onboardingStep)))
       : undefined;
 
   try {

@@ -226,9 +226,10 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
     });
   }
 
-  // 5. Images and Alt Attributes
+  // 5. Images and Alt Attributes (+ declared dimensions)
   const totalImages = parsedDoc.images.length;
   const missingAltImages = parsedDoc.images.filter((img) => !img.hasAlt);
+  const missingDimImages = parsedDoc.images.filter((img) => !img.hasDimensions);
   if (totalImages === 0) {
     checks.push({
       id: "onpage-images-alt",
@@ -242,18 +243,22 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       impact: "medium",
     });
   } else if (missingAltImages.length > 0) {
+    const ratio = missingAltImages.length / totalImages;
+    const firstMissing = missingAltImages[0]?.src || "(inline asset)";
     checks.push({
       id: "onpage-images-alt",
       category: "onpage",
       title: "Image Alt Attributes",
       description: "Checks image tags for descriptive alt attributes for accessibility and image search.",
-      status: "warning",
-      severity: "medium",
+      status: ratio > 0.4 ? "error" : "warning",
+      severity: ratio > 0.4 ? "high" : "medium",
       value: `${missingAltImages.length} of ${totalImages} images missing alt text`,
       expected: "100% of images with descriptive alt text",
+      actual: `${missingAltImages.length}/${totalImages} images without alt (e.g. ${firstMissing.slice(0, 80)})`,
       details: `${missingAltImages.length} image elements lack descriptive alt attributes. This hampers accessibility (WCAG) and Google Image search visibility.`,
       recommendation: "Add descriptive alt attributes to all <img> tags.",
       impact: "medium",
+      effort: "low",
     });
   } else {
     checks.push({
@@ -269,7 +274,25 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
     });
   }
 
-  // 6. Links: Internal, External, Empty Links
+  if (totalImages > 0 && missingDimImages.length / totalImages > 0.5) {
+    checks.push({
+      id: "onpage-images-dimensions",
+      category: "onpage",
+      title: "Image Dimension Attributes",
+      description: "Detects images without declared width/height, which cause layout shift (CLS).",
+      status: "warning",
+      severity: "low",
+      value: `${missingDimImages.length} of ${totalImages} images missing width/height`,
+      expected: "Explicit width and height attributes on embedded images",
+      actual: `${missingDimImages.length}/${totalImages} images render without intrinsic dimensions`,
+      details: "Images without declared dimensions force browsers to reflow content while loading, degrading Cumulative Layout Shift.",
+      recommendation: 'Add width and height attributes (or CSS aspect-ratio) to <img> elements.',
+      impact: "low",
+      effort: "medium",
+    });
+  }
+
+  // 6. Links: Internal distribution, External references, Empty anchors
   const totalInternal = parsedDoc.internalLinks.length;
   const emptyLinks = parsedDoc.internalLinks.filter((l) => l.isEmpty);
 
@@ -282,9 +305,12 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       status: "warning",
       severity: "low",
       value: `${emptyLinks.length} empty links detected`,
+      expected: "Every anchor carries readable text or an aria-label",
+      actual: `${emptyLinks.length} anchors with no text and no labelled image`,
       details: "Found anchor tags without readable text. Screen readers and search engines cannot determine the link context.",
       recommendation: "Provide descriptive text or aria-labels for all clickable anchor tags.",
       impact: "low",
+      effort: "low",
     });
   } else {
     checks.push({
@@ -297,6 +323,75 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       value: `All ${totalInternal} internal links have descriptive text`,
       details: "No empty anchor elements detected.",
       impact: "low",
+    });
+  }
+
+  if (totalInternal === 0) {
+    checks.push({
+      id: "onpage-links-internal",
+      category: "onpage",
+      title: "Internal Link Structure",
+      description: "Evaluates internal linking so crawlers can discover related pages.",
+      status: "error",
+      severity: "high",
+      value: "0 internal links",
+      expected: "At least 3 contextual internal links",
+      actual: "No crawlable same-host links found on the page",
+      details: "The page contains no internal links to other pages on this host. Crawlers cannot flow authority or discover additional pages from here.",
+      recommendation: "Link to your key pages (products, articles, contact) from the page body — not only navigation.",
+      impact: "high",
+      effort: "medium",
+    });
+  } else if (totalInternal < 3) {
+    checks.push({
+      id: "onpage-links-internal",
+      category: "onpage",
+      title: "Internal Link Structure",
+      description: "Evaluates internal linking so crawlers can discover related pages.",
+      status: "warning",
+      severity: "medium",
+      value: `${totalInternal} internal link(s)`,
+      expected: "At least 3 contextual internal links",
+      actual: `Only ${totalInternal} same-host link(s) detected`,
+      details: "Very few internal links were found. Weak internal discoverability limits how deeply crawlers index the site.",
+      recommendation: "Add contextual internal links to related pages within the main content.",
+      impact: "medium",
+      effort: "low",
+    });
+  } else {
+    checks.push({
+      id: "onpage-links-internal",
+      category: "onpage",
+      title: "Internal Link Structure",
+      description: "Evaluates internal linking so crawlers can discover related pages.",
+      status: "pass",
+      severity: "info",
+      value: `${totalInternal} internal links`,
+      details: "Healthy internal link presence for crawler discovery.",
+      impact: "medium",
+    });
+  }
+
+  // Generic anchor-text share ("click here", "read more", bare URLs).
+  const GENERIC_ANCHORS = /^(click here|read more|learn more|more|here|this link|this page|link)$/i;
+  const genericAnchors = parsedDoc.internalLinks.filter(
+    (l) => !l.isEmpty && GENERIC_ANCHORS.test(l.text.trim())
+  ).length;
+  if (genericAnchors >= 2) {
+    checks.push({
+      id: "onpage-anchor-quality",
+      category: "onpage",
+      title: "Anchor Text Descriptiveness",
+      description: "Flags generic anchor labels that carry no topical context for crawlers.",
+      status: "warning",
+      severity: "low",
+      value: `${genericAnchors} generic anchor(s)`,
+      expected: "Descriptive anchors describing the destination",
+      actual: `${genericAnchors} anchors use generic labels such as "click here"`,
+      details: "Generic anchors give crawlers and screen readers no context about the linked page's topic.",
+      recommendation: 'Replace generic labels ("click here") with descriptive phrases naming the destination.',
+      impact: "low",
+      effort: "low",
     });
   }
 

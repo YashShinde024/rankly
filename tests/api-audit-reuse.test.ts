@@ -36,12 +36,36 @@ vi.mock("@/lib/firebase/firestore-repo", () => ({
   releaseGuestClaim: vi.fn(async () => {}),
   refundRateLimit: vi.fn(async () => {}),
   consumeRateLimit: vi.fn(),
+  // Read-only preview: default allows everything (individual tests may override).
+  peekRateLimit: vi.fn(async () => ({ allowed: true, retryAfterSeconds: 0 })),
+  // REAL reservation semantics on top of the consumeRateLimit/refund mocks:
+  // reserves each window; rolls earlier ones back when a later one rejects.
+  reserveRateLimits: vi.fn(async (windows: Array<{ key: string; max: number; windowMs: number }>) => {
+    const reserved: Array<{ key: string; max: number; windowMs: number }> = [];
+    for (const w of windows) {
+      const result = await consumeRateLimit(w.key, w.max, w.windowMs);
+      if (result === null) {
+        for (const r of reserved) await refundRateLimit(r.key);
+        return { ok: false as const, kind: "infra" as const };
+      }
+      if (!result.allowed) {
+        for (const r of reserved) await refundRateLimit(r.key);
+        return { ok: false as const, kind: "limited" as const, retryAfterSeconds: result.retryAfterSeconds };
+      }
+      reserved.push(w);
+    }
+    return { ok: true as const, reserved };
+  }),
   getUserProfileSubset: vi.fn(async () => null),
+  getAccountStatus: vi.fn(async () => "active"),
 }));
 
 vi.mock("@/lib/security/rate-limiter", () => ({
   antiAbuse: {
     extractClientIp: () => "203.0.113.9",
+    peekIpLimit: vi.fn(() => ({ allowed: true, remaining: 5, retryAfterSeconds: 0 })),
+    consumeIpLimit: vi.fn(() => ({ allowed: true, retryAfterSeconds: 0 })),
+    refundIpLimit: vi.fn(),
     checkIpLimit: vi.fn(() => ({ allowed: true, remaining: 4, retryAfterSeconds: 0 })),
     acquireConcurrency: vi.fn(() => true),
     releaseConcurrency: vi.fn(),
@@ -158,6 +182,9 @@ function auditReq(body: unknown): NextRequest {
   });
 }
 
+const GUEST_DAILY_KEY = "guest-audit-ip|203.0.113.9";
+const IP_HOURLY_KEY = "audit-ip|203.0.113.9";
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(verifyAuthToken).mockResolvedValue(null);
@@ -224,7 +251,6 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
     expect(tryClaimDomainCooldown).not.toHaveBeenCalled();
     expect(refundRateLimit).not.toHaveBeenCalled();
   });
-
   it("TEST 2: expired cooldown allows a fresh analysis", async () => {
     const now = Date.now();
     vi.mocked(getDomainCooldown).mockResolvedValue({
@@ -325,8 +351,11 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
     const releasedGuestId = vi.mocked(releaseGuestClaim).mock.calls[0][0] as string;
     expect(releasedGuestId).toMatch(/^[0-9a-f]{32}$/);
 
-    expect(refundRateLimit).toHaveBeenCalledTimes(1);
-    expect(refundRateLimit).toHaveBeenCalledWith("guest-audit-ip|203.0.113.9");
+    // EVERY window reserved for this audit is refunded on failure — the guest
+    // daily allowance AND the hourly IP window (no partial quota consumption).
+    const refundedKeys = vi.mocked(refundRateLimit).mock.calls.map((c) => c[0] as string);
+    expect(refundedKeys).toContain(GUEST_DAILY_KEY);
+    expect(refundedKeys).toContain(IP_HOURLY_KEY);
 
     expect(releaseDomainClaim).toHaveBeenCalledWith("example.com", null);
   });
@@ -340,10 +369,17 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
 
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
-    expect(consumeRateLimit).toHaveBeenCalledTimes(2); // hourly IP window + daily guest-IP window
+    // Reservation consumes each window exactly once, AFTER both atomic claims:
+    // the hourly IP window + the 24h anti-cookie-clearing guest window.
+    expect(consumeRateLimit).toHaveBeenCalledTimes(2);
+    const hourly = vi
+      .mocked(consumeRateLimit)
+      .mock.calls.find((c) => c[0] === IP_HOURLY_KEY);
     const dailyCalls = vi
       .mocked(consumeRateLimit)
-      .mock.calls.filter((c) => c[0] === "guest-audit-ip|203.0.113.9");
+      .mock.calls.filter((c) => c[0] === GUEST_DAILY_KEY);
+    expect(hourly).toBeDefined();
+    expect(hourly![1]).toBe(5); // guests: 5 audits / IP / hour
     expect(dailyCalls).toHaveLength(1); // exactly once
     expect(dailyCalls[0][1]).toBe(3);
     expect(dailyCalls[0][2]).toBe(24 * 60 * 60 * 1000);

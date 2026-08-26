@@ -35,18 +35,20 @@ import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 /**
  * ONE canonical persisted step model — identical in UI, drafts, and Firestore:
- *   1 Identity · 2 Website type · 3 Website · 4 Analysis focus · 5 Review
- * onboardingCompleted=true is written ONLY after the audit pipeline has fully
- * succeeded (see /api/me/onboarding-complete).
+ *   1 Identity · 2 Website type · 3 Website · 4 Analysis focus ·
+ *   5 Personalize · 6 Review
+ * onboardingCompleted=true + onboardingStep=6 are written ONLY after the audit
+ * pipeline has fully succeeded (see /api/me/onboarding-complete).
  */
-const TOTAL_STEPS = 5;
+const TOTAL_STEPS = 6;
 
 const STEPS = [
   { n: "01", label: "Identity" },
   { n: "02", label: "Website type" },
   { n: "03", label: "Website" },
   { n: "04", label: "Focus" },
-  { n: "05", label: "Review" },
+  { n: "05", label: "Personalize" },
+  { n: "06", label: "Review" },
 ] as const;
 
 const WEBSITE_TYPES = [
@@ -196,11 +198,8 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
     return Math.max(1, Math.min(TOTAL_STEPS, s));
   });
   const [userName, setUserName] = useState(initial?.nickname ?? "");
-  // Optional profile layer (Phase 3 Step 2) — photo, bio, links. All optional;
-  // skipping never blocks the flow.
-  const [personalizeOpen, setPersonalizeOpen] = useState(
-    Boolean(initial?.photoURL || initial?.bio || Object.values(initial?.links ?? {}).some((v) => v))
-  );
+  // Optional profile layer (step 5 — Personalize): photo, bio, links. All
+  // optional; skipping never blocks the flow.
   const [photoUrl, setPhotoUrl] = useState(initial?.photoURL ?? "");
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -323,7 +322,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
 
   /* --------------------- optional profile layer ---------------------- */
 
-  const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+  const PHOTO_MAX_BYTES = 10 * 1024 * 1024; // single production limit (server enforces the same)
 
   const pickPhoto = async (file: File | undefined) => {
     if (!file) return;
@@ -333,7 +332,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
       return;
     }
     if (file.size > PHOTO_MAX_BYTES) {
-      setPhotoError("Photos must be 2MB or smaller.");
+      setPhotoError("Photos must be 10MB or smaller.");
       return;
     }
     const token = await getIdToken();
@@ -779,31 +778,34 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
         </p>
       </div>
 
-      {/* Optional profile layer — clearly secondary, never blocks anything */}
-      <details
-        className="max-w-md border border-[#EFEFEA] bg-[#FCFCFB] group/personalize open:pb-5"
-        open={personalizeOpen}
-        onToggle={(e) => setPersonalizeOpen((e.target as HTMLDetailsElement).open)}
-      >
-        <summary className="px-4 py-3 cursor-pointer select-none list-none flex items-center justify-between gap-3 [&::-webkit-details-marker]:hidden min-h-[48px]">
-          <span>
-            <span className="block text-xs font-medium text-[#121214]">Personalize your workspace</span>
-            <span className="block text-[11px] text-[#8C8C94] mt-0.5">Optional — photo, bio and links.</span>
-          </span>
-          <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-[#B9B9B4] group-open/personalize:hidden">
-            Add
-          </span>
-          <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-[#66666E] hidden group-open/personalize:inline">
-            Hide
-          </span>
-        </summary>
+      {/* Optional profile layer lives on its OWN step (05 Personalize) so the
+          identity step stays focused; nothing here blocks progression. */}
 
-        <div className="px-4 space-y-6">
-          {/* Premium circular photo control */}
-          <div className="pt-1">
-            <span className="block font-mono text-[10px] uppercase tracking-wider text-[#66666E] mb-3">
-              Profile photo
-            </span>
+      <p className="max-w-md text-xs text-[#66666E] leading-relaxed border-l-2 border-[#EFEFEA] pl-4">
+        Your reports measure{" "}
+        <span className="font-mono text-[11px] text-[#121214]">SEO</span>,{" "}
+        <span className="font-mono text-[11px] text-[#121214]">AEO</span>, and{" "}
+        <span className="font-mono text-[11px] text-[#121214]">GEO</span> visibility — with
+        evidence behind every score.
+      </p>
+    </motion.div>
+  );
+
+  const stepPersonalize = (
+    <motion.div key="s5" {...stepMotion} className="space-y-7 w-full">
+      <div>
+        <h2 className="text-2xl sm:text-[2rem] font-light tracking-tight leading-tight">
+          Personalize your <SpectralEnding>workspace.</SpectralEnding>
+        </h2>
+        <p className="mt-2 text-sm text-[#66666E]">Optional — photo, bio and links. You can skip this entirely.</p>
+      </div>
+
+      <div className="max-w-md space-y-6 border border-[#EFEFEA] bg-[#FCFCFB] p-5">
+        {/* Premium circular photo control */}
+        <div>
+          <span className="block font-mono text-[10px] uppercase tracking-wider text-[#66666E] mb-3">
+            Profile photo
+          </span>
             <div className="flex items-center gap-4">
               {photoUrl ? (
                 <>
@@ -870,7 +872,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
                       {photoUploading ? "Uploading…" : "Add profile photo"}
                     </span>
                     <span className="block font-mono text-[10px] text-[#8C8C94] mt-0.5">
-                      JPEG · PNG · WebP — up to 2MB
+                      JPEG · PNG · WebP — up to 10MB
                     </span>
                   </span>
                   <input
@@ -997,15 +999,10 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
               </div>
             )}
           </div>
-        </div>
-      </details>
+      </div>
 
-      <p className="max-w-md text-xs text-[#66666E] leading-relaxed border-l-2 border-[#EFEFEA] pl-4">
-        Your reports measure{" "}
-        <span className="font-mono text-[11px] text-[#121214]">SEO</span>,{" "}
-        <span className="font-mono text-[11px] text-[#121214]">AEO</span>, and{" "}
-        <span className="font-mono text-[11px] text-[#121214]">GEO</span> visibility — with
-        evidence behind every score.
+      <p className="max-w-md text-xs text-[#8C8C94] leading-relaxed border-l-2 border-[#EFEFEA] pl-4">
+        Everything here is optional — you can also add it later from your account page.
       </p>
     </motion.div>
   );
@@ -1216,7 +1213,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
   /* --------------------- review (explicit step 5) -------------------- */
 
   const reviewView = (
-    <motion.div key="s5" {...stepMotion} className="max-w-lg mx-auto w-full space-y-8">
+    <motion.div key="s6" {...stepMotion} className="max-w-lg mx-auto w-full space-y-8">
       <div className="space-y-2.5">
         <h2 className="text-2xl sm:text-[2rem] font-light tracking-tight leading-tight">
           You&apos;re ready to see where you <SpectralEnding>stand.</SpectralEnding>
@@ -1230,9 +1227,9 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
           { label: "Website", value: hostname || "—", editStep: 3 as number | null, configured: Boolean(hostname) },
           { label: "Type", value: websiteType ? TYPE_LABELS[websiteType] : "—", editStep: 2 as number | null, configured: Boolean(websiteType) },
           { label: "Focus", value: goals ? FOCUS_LABELS[goals] : "—", editStep: 4 as number | null, configured: Boolean(goals) },
-          { label: "Photo", value: photoUrl ? "Added" : "Not added", editStep: null, configured: Boolean(photoUrl) },
-          { label: "Bio", value: bio.trim() ? bio.trim() : "Not added", editStep: null, configured: Boolean(bio.trim()) },
-          { label: "Links", value: linkCount > 0 ? `${linkCount} added` : "Not added", editStep: null, configured: linkCount > 0 },
+          { label: "Photo", value: photoUrl ? "Added" : "Not added", editStep: 5 as number | null, configured: Boolean(photoUrl) },
+          { label: "Bio", value: bio.trim() ? bio.trim() : "Not added", editStep: 5 as number | null, configured: Boolean(bio.trim()) },
+          { label: "Links", value: linkCount > 0 ? `${linkCount} added` : "Not added", editStep: 5 as number | null, configured: linkCount > 0 },
         ].map((row) => (
           <div key={row.label} className="py-4 grid grid-cols-[88px_1fr_auto] items-baseline gap-3">
             <dt className="font-mono text-[10px] uppercase tracking-wider text-[#9E9EA4]">{row.label}</dt>
@@ -1243,12 +1240,9 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
               type="button"
               onClick={() => {
                 if (row.editStep) {
-                  void goTo(row.editStep);
-                } else {
-                  // Profile fields live inside step 1's personalization panel.
-                  setPersonalizeOpen(true);
+                  // Profile fields live on step 05 Personalize.
                   if (row.label === "Links") setLinksOpen(true);
-                  void goTo(1);
+                  void goTo(row.editStep);
                 }
               }}
               disabled={isWorking}
@@ -1417,9 +1411,10 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
     (step === 1) ||
     (step === 2 && Boolean(websiteType)) ||
     (step === 3 && Boolean(parsed)) ||
-    (step === 4 && Boolean(goals));
+    (step === 4 && Boolean(goals)) ||
+    (step === 5); // Personalize is optional — never blocks
 
-  const primaryLabel = step === 4 ? "Review" : "Continue";
+  const primaryLabel = step === 5 ? "Review" : "Continue";
   const showPrimary = step < TOTAL_STEPS; // Review's own CTA replaces it
 
   const actionArea = !isWorking ? (
@@ -1611,7 +1606,8 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
                     {step === 2 && stepClassification}
                     {step === 3 && stepWebsite}
                     {step === 4 && stepFocus}
-                    {step === 5 && reviewView}
+                    {step === 5 && stepPersonalize}
+                    {step === 6 && reviewView}
                   </AnimatePresence>
 
                   {/* Non-action errors (audit/completion recovery) */}

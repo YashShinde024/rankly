@@ -19,6 +19,8 @@ vi.mock("@/lib/firebase/admin", () => ({
 
 vi.mock("@/lib/firebase/firestore-repo", () => ({
   getAuditFromFirestore: vi.fn(),
+  // Account-lifecycle guard: owners exporting PDFs are active accounts.
+  getAccountStatus: vi.fn(async () => "active"),
 }));
 
 import { GET } from "../src/app/api/audit/[id]/pdf/route";

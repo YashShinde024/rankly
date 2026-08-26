@@ -6,7 +6,11 @@ import {
   verifyAuthToken,
   type AuthContext,
 } from "@/lib/firebase/admin";
-import { consumeRateLimit } from "@/lib/firebase/firestore-repo";
+import {
+  consumeRateLimit,
+  getAccountStatus,
+  FirestoreUnavailableError,
+} from "@/lib/firebase/firestore-repo";
 
 /**
  * Shared guards for the destructive account-lifecycle endpoints.
@@ -17,6 +21,8 @@ import { consumeRateLimit } from "@/lib/firebase/firestore-repo";
  * `confirmed: true` proves nothing). Destructive actions are rate-limited by
  * the same distributed, server-authoritative limiter used across Rankly.
  */
+
+import type { AccountStatus } from "@/lib/firebase/firestore-repo";
 
 /** Maximum age of the last login for irreversible/high-risk actions. */
 export const RECENT_AUTH_STRICT_MS = 15 * 60 * 1000; // 15 minutes
@@ -54,6 +60,84 @@ export async function requireVerifiedUser(
     return { res: jsonError(401, "UNAUTHENTICATED", "Sign in to manage your account.") };
   }
   return { ctx };
+}
+
+/**
+ * Status-only enforcement, reusable inside flows where authentication is
+ * already resolved or optional (e.g. /api/audit, which also serves guests).
+ * Returns null when the account may proceed.
+ */
+export async function enforceActiveStatus(
+  uid: string,
+  opts?: { allowDeleting?: boolean; allowMissing?: boolean }
+): Promise<NextResponse | null> {
+  try {
+    const status: AccountStatus | null = await getAccountStatus(uid);
+    if (status === null) {
+      // No profile document exists yet. The sync route may proceed (it is
+      // what creates profiles); every other product API fails safe.
+      if (opts?.allowMissing) return null;
+      return jsonError(
+        404,
+        "PROFILE_NOT_FOUND",
+        "Your Rankly workspace isn't initialized yet. Please sign in again."
+      );
+    }
+    if (status === "deactivated" || status === "pending_deletion") {
+      return jsonError(
+        403,
+        "ACCOUNT_DEACTIVATED",
+        "This Rankly workspace is deactivated. Reactivate your account to continue.",
+        { stage: "ACCOUNT_DEACTIVATED", accountStatus: "deactivated" }
+      );
+    }
+    if (status === "deleting" && !opts?.allowDeleting) {
+      return jsonError(403, "ACCOUNT_DELETING", "This account is being deleted.", {
+        stage: "ACCOUNT_DELETING",
+        accountStatus: "deleting",
+      });
+    }
+    return null;
+  } catch (err) {
+    if (err instanceof FirestoreUnavailableError) {
+      console.error("[account] Status check failed (Firestore unavailable):", err.message);
+      return jsonError(
+        503,
+        "FIRESTORE_UNAVAILABLE",
+        "Rankly can't verify your workspace right now. Please try again shortly."
+      );
+    }
+    throw err;
+  }
+}
+
+/**
+ * THE single server-side account-status guard for authenticated PRODUCT APIs.
+ *
+ *   verified token → load users/{uid} → accountStatus must be "active".
+ *
+ *   · deactivated      → 403 ACCOUNT_DEACTIVATED (stable application error)
+ *   · deleting         → 403 ACCOUNT_DELETING (deletion in progress)
+ *   · pending_deletion → 403 ACCOUNT_DEACTIVATED
+ *   · missing profile  → 404 PROFILE_NOT_FOUND (safe failure; never a bypass)
+ *   · Firestore down   → 503 FIRESTORE_UNAVAILABLE (fail closed — an outage
+ *                        must never silently disable lifecycle enforcement)
+ *
+ * Deliberately NOT applied to /api/account/deactivate|reactivate|delete:
+ * those routes exist to manage and recover lifecycle state itself. Every
+ * other authenticated product route MUST go through this guard instead of
+ * duplicating status checks inline.
+ */
+export async function requireActiveUser(
+  req: NextRequest,
+  opts?: { allowMissing?: boolean }
+): Promise<{ ctx: AuthContext } | { res: NextResponse }> {
+  const auth = await requireVerifiedUser(req);
+  if ("res" in auth) return auth;
+
+  const blocked = await enforceActiveStatus(auth.ctx.uid, opts);
+  if (blocked) return { res: blocked };
+  return { ctx: auth.ctx };
 }
 
 /**

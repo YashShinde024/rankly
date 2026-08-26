@@ -30,12 +30,17 @@ export type AuditVisibility = "public" | "private";
  * and no API accepts this field from request input. Transitions:
  *   active → deactivated            (POST /api/account/deactivate, reversible)
  *   deactivated → active            (POST /api/account/reactivate)
- *   active → [deleted]              (POST /api/account/delete, immediate +
- *                                    irreversible in this implementation)
- *   pending_deletion is reserved for a future scheduled-deletion model and is
- *   never written by the current backend.
+ *   active → deleting               (POST /api/account/delete — set BEFORE any
+ *                                    destructive step so normal product APIs
+ *                                    reject immediately; the delete endpoint
+ *                                    itself stays reachable for retry and
+ *                                    reconciliation of an interrupted run)
+ *   deleting → [deleted]            (final successful step)
+ *
+ * pending_deletion is reserved for a future scheduled-deletion model and is
+ * never written by the current backend.
  */
-export type AccountStatus = "active" | "deactivated" | "pending_deletion";
+export type AccountStatus = "active" | "deactivated" | "deleting" | "pending_deletion";
 
 /**
  * Thrown when Firestore itself is unavailable (Admin SDK not configured or the
@@ -171,6 +176,25 @@ export async function saveAuditToFirestore(
       aeo: report.pillars.aeo.score,
       geo: report.pillars.geo.score,
     },
+    /* COMPARISON FOUNDATION — normalized, stable fields enabling future
+     * "Aug 24 → Aug 31" deltas without re-parsing reportData. Pillar scores
+     * above + per-category breakdown + finding fingerprints below are all
+     * server-derived from the deterministic engine. */
+    scoreSummary: {
+      interpretation: report.scoreInterpretation ?? null,
+      rawPillars: report.rawPillarScores ?? null,
+      ceilings: (report.scoreCeilings ?? []).map((c) => ({ pillar: c.pillar, ceiling: c.ceiling, code: c.code })),
+      categories: Object.fromEntries(
+        Object.entries(report.categories).map(([k, v]) => [k, v?.score ?? null])
+      ),
+    },
+    findings: (report.checks ?? []).map((c) => ({
+      id: c.id,
+      status: c.status,
+      severity: c.severity,
+      notVerified: c.notVerified === true,
+    })),
+    confidencePercent: report.auditConfidence?.percent ?? null,
     reportData: JSON.parse(JSON.stringify(report)), // strip undefined for Firestore
     card: toCard(report),
     createdAt: now,
@@ -272,7 +296,7 @@ export async function getAuditFromFirestore(idOrDomain: string): Promise<Fetched
   };
 }
 
-/** All audits owned by a user (for My Audits). */
+/** All audits owned by a user (for My Reports), newest first. */
 export async function getUserAudits(uid: string): Promise<
   Array<{
     auditId: string;
@@ -285,8 +309,16 @@ export async function getUserAudits(uid: string): Promise<
   const db = requireDb();
 
   try {
-    // Single-field filter (no composite index required); sorted in-process.
-    const snapshot = await db.collection("audits").where("userId", "==", uid).limit(200).get();
+    // SERVER-SIDE ORDERING (never an arbitrary unsorted first page):
+    // where(userId) + orderBy(createdAt desc) + limit(100). Requires the
+    // composite index documented in FIREBASE-SETUP.md and
+    // firestore.indexes.json (audits: userId ASC, createdAt DESC).
+    const snapshot = await db
+      .collection("audits")
+      .where("userId", "==", uid)
+      .orderBy("createdAt", "desc")
+      .limit(100)
+      .get();
 
     const out: Array<{
       auditId: string;
@@ -317,12 +349,14 @@ export async function getUserAudits(uid: string): Promise<
           aeo: d.scores?.aeo ?? 0,
           geo: d.scores?.geo ?? 0,
         },
-        createdAtMs: d.createdAt?.toMillis?.() ?? 0,
+        createdAtMs: toMs(d.createdAt) ?? 0,
       });
     });
 
+    // Firestore already returns newest-first; keep a defensive stable sort so
+    // clock-equal documents or future query changes can never scramble order.
     out.sort((a, b) => b.createdAtMs - a.createdAtMs);
-    return out.slice(0, 100);
+    return out;
   } catch (err) {
     console.error("[firebase/audits] getUserAudits failed:", err);
     throw err;
@@ -781,6 +815,77 @@ export function rateLimitKey(...parts: Array<string | number>): string {
 }
 
 /**
+ * READ-ONLY limiter pre-check. Answers "would consume() allow this?" WITHOUT
+ * consuming anything. Used so requests that will be rejected downstream can
+ * fail fast WITHOUT burning quota; consumeRateLimit remains the sole writer.
+ * Returns null on infrastructure failure (callers apply their own policy).
+ */
+export async function peekRateLimit(
+  key: string,
+  maxPerWindow: number,
+  windowMs: number
+): Promise<{ allowed: boolean; retryAfterSeconds: number } | null> {
+  const db = getAdminDb();
+  if (!db) return null;
+  try {
+    const snap = await db.collection("rateLimits").doc(key).get();
+    const data = snap.data() as { windowStart?: { toMillis?: () => number }; count?: number } | undefined;
+    const now = Date.now();
+    const windowStartMs = snap.exists && data?.windowStart?.toMillis ? data.windowStart.toMillis() : 0;
+    if (!snap.exists || now - windowStartMs >= windowMs) {
+      return { allowed: true, retryAfterSeconds: 0 };
+    }
+    if ((data?.count ?? 0) >= maxPerWindow) {
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(10, Math.ceil((windowStartMs + windowMs - now) / 1000)),
+      };
+    }
+    return { allowed: true, retryAfterSeconds: 0 };
+  } catch (err) {
+    console.error("[firestore] peekRateLimit infrastructure failure:", err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+export interface RateLimitWindow {
+  key: string;
+  max: number;
+  windowMs: number;
+}
+
+export type ReservationResult =
+  | { ok: true; reserved: RateLimitWindow[] }
+  | { ok: false; kind: "infra" }
+  | { ok: false; kind: "limited"; retryAfterSeconds: number };
+
+/**
+ * ATOMIC-OR-ROLLED-BACK multi-window rate-limit reservation.
+ *
+ * Reserves every requested fixed-window slot sequentially; if ANY window
+ * rejects or the infrastructure fails, every ALREADY-reserved window is
+ * refunded so a rejected request NEVER leaves partial quota consumption
+ * (UID allowed → IP blocked can no longer permanently burn the UID slot).
+ */
+export async function reserveRateLimits(windows: RateLimitWindow[]): Promise<ReservationResult> {
+  const reserved: RateLimitWindow[] = [];
+  for (const w of windows) {
+    const result = await consumeRateLimit(w.key, w.max, w.windowMs);
+    if (result === null) {
+      // Infrastructure failure — roll back everything taken so far.
+      for (const r of reserved) await refundRateLimit(r.key);
+      return { ok: false, kind: "infra" };
+    }
+    if (!result.allowed) {
+      for (const r of reserved) await refundRateLimit(r.key);
+      return { ok: false, kind: "limited", retryAfterSeconds: result.retryAfterSeconds };
+    }
+    reserved.push(w);
+  }
+  return { ok: true, reserved };
+}
+
+/**
  * Refund a previously consumed fixed-window slot (best-effort). Used when an
  * audit fails AFTER its quota was consumed at claim time, so failures never
  * permanently burn a legitimate user's window. Never increments; silently
@@ -851,6 +956,13 @@ export async function checkIpFirestoreLimit(
 /*  Users                                                              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * ONE canonical onboarding step model (must match the onboarding UI and the
+ * sync route): 1 Identity · 2 Website type · 3 Website · 4 Focus ·
+ * 5 Personalize · 6 Review.
+ */
+export const ONBOARDING_TOTAL_STEPS = 6;
+
 export async function ensureUserProfile(
   profile: {
     uid: string;
@@ -907,7 +1019,7 @@ export async function ensureUserProfile(
       patch["onboarding.updatedAt"] = now;
     }
     if (typeof opts?.onboardingStep === "number") {
-      patch.onboardingStep = Math.max(1, Math.min(5, Math.round(opts.onboardingStep)));
+      patch.onboardingStep = Math.max(1, Math.min(ONBOARDING_TOTAL_STEPS, Math.round(opts.onboardingStep)));
     }
     if (typeof opts?.onboardingCompleted === "boolean") {
       patch.onboardingCompleted = opts.onboardingCompleted;
@@ -930,7 +1042,9 @@ export async function ensureUserProfile(
       updatedAt: now,
       lastLoginAt: now,
       ...(opts?.onboarding ? { onboarding: opts.onboarding } : {}),
-      ...(typeof opts?.onboardingStep === "number" ? { onboardingStep: opts.onboardingStep } : {}),
+      ...(typeof opts?.onboardingStep === "number"
+        ? { onboardingStep: Math.max(1, Math.min(ONBOARDING_TOTAL_STEPS, Math.round(opts.onboardingStep))) }
+        : {}),
     });
   } else {
     // Out-of-order protection: once a user's onboarding is COMPLETED, late
@@ -984,11 +1098,11 @@ export async function verifyUserProfileWrite(uid: string): Promise<void> {
 }
 
 /**
- * Canonical completion write: onboardingCompleted=true + onboardingStep=5.
+ * Canonical completion write: onboardingCompleted=true + onboardingStep=6.
  * Called ONLY after the audit pipeline has fully succeeded (save + verified
- * read-back). The 5-step model is: 1 Identity, 2 Website type, 3 Website,
- * 4 Focus, 5 Review. The write is verified by an immediate read-back so the
- * endpoint can never claim success over a lost write.
+ * read-back). The 6-step model is: 1 Identity, 2 Website type, 3 Website,
+ * 4 Focus, 5 Personalize, 6 Review. The write is verified by an immediate
+ * read-back so the endpoint can never claim success over a lost write.
  */
 export async function markOnboardingComplete(uid: string): Promise<void> {
   const db = requireDb();
@@ -996,7 +1110,7 @@ export async function markOnboardingComplete(uid: string): Promise<void> {
   await db.collection("users").doc(uid).set(
     {
       onboardingCompleted: true,
-      onboardingStep: 5,
+      onboardingStep: ONBOARDING_TOTAL_STEPS,
       updatedAt: now,
     },
     { merge: true }
@@ -1044,8 +1158,10 @@ export async function getUserProfileSubset(uid: string): Promise<{
     onboardingStep: typeof d.onboardingStep === "number" ? d.onboardingStep : 1,
     onboarding: { websiteType: ob.websiteType ?? null, goals: ob.goals ?? null },
     accountStatus:
-      d.accountStatus === "deactivated" || d.accountStatus === "pending_deletion"
-        ? d.accountStatus
+      d.accountStatus === "deactivated" ||
+      d.accountStatus === "deleting" ||
+      d.accountStatus === "pending_deletion"
+        ? (d.accountStatus as AccountStatus)
         : "active",
   };
 }
@@ -1063,7 +1179,34 @@ export async function getAccountStatus(uid: string): Promise<AccountStatus | nul
   const snap = await db.collection("users").doc(uid).get();
   if (!snap.exists) return null;
   const status = snap.data()?.accountStatus;
-  return status === "deactivated" || status === "pending_deletion" ? status : "active";
+  return status === "deactivated" || status === "deleting" || status === "pending_deletion"
+    ? status
+    : "active";
+}
+
+/**
+ * Marks the start of PERMANENT DELETION (active|deactivated → deleting).
+ * Transactional and idempotent; runs BEFORE any destructive step so normal
+ * product APIs reject immediately while deletion is in progress. The delete
+ * endpoint itself remains reachable for retry/reconciliation.
+ */
+export async function beginAccountDeletion(uid: string): Promise<{ changed: boolean }> {
+  const db = requireDb();
+  const ref = db.collection("users").doc(uid);
+  let changed = false;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new Error("ACCOUNT_NOT_FOUND");
+    const current = snap.data()?.accountStatus as AccountStatus | undefined;
+    if (current === "deleting") return; // idempotent — retry/reconciliation path
+    tx.set(
+      ref,
+      { accountStatus: "deleting", deletionStartedAt: new Date(), updatedAt: new Date() },
+      { merge: true }
+    );
+    changed = true;
+  });
+  return { changed };
 }
 
 /**
@@ -1155,6 +1298,35 @@ export async function deleteOwnedAudits(
 export async function deleteUserProfile(uid: string): Promise<void> {
   const db = requireDb();
   await db.collection("users").doc(uid).delete();
+}
+
+/**
+ * Record a RECOVERABLE cleanup task when a destructive flow cannot finish a
+ * storage removal (e.g. an orphaned profile-photo blob). Server-side only —
+ * the user is never shown internal cleanup details; an operator or retry
+ * pass reconciles the queue later.
+ */
+export async function recordCleanupTask(
+  uid: string,
+  task: { type: "photo-blob" | "unknown"; detail?: string }
+): Promise<void> {
+  const db = requireDb();
+  await db.collection("cleanupQueue").doc(`${uid}:${task.type}`).set(
+    {
+      uid,
+      type: task.type,
+      detail: task.detail ?? null,
+      createdAt: new Date(),
+    },
+    { merge: true }
+  );
+}
+
+/** Mark a previously recorded cleanup task as resolved (best-effort). */
+export async function resolveCleanupTask(uid: string, type: string): Promise<void> {
+  const db = getAdminDb();
+  if (!db) return;
+  await db.collection("cleanupQueue").doc(`${uid}:${type}`).delete().catch(() => {});
 }
 
 /**

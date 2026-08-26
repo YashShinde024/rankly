@@ -1,21 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   FirebaseAdminUnavailableError,
-  verifyAuthToken,
-  type AuthContext,
 } from "@/lib/firebase/admin";
 import { FirestoreUnavailableError, getUserAudits } from "@/lib/firebase/firestore-repo";
+import { requireActiveUser } from "@/lib/account/guard";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET /api/me/reports
  * Returns the authenticated user's report history (server-verified).
+ * Guarded by requireActiveUser: deactivated/deleting accounts are rejected.
  */
 export async function GET(req: NextRequest) {
-  let authCtx: AuthContext | null = null;
   try {
-    authCtx = await verifyAuthToken(req.headers.get("authorization"));
+    const auth = await requireActiveUser(req);
+    if ("res" in auth) return auth.res;
+
+    const reports = await getUserAudits(auth.ctx.uid);
+    return NextResponse.json({ success: true, reports }, { status: 200 });
   } catch (err) {
     if (err instanceof FirebaseAdminUnavailableError) {
       // Server-side Firebase infrastructure failure — never mask as 401.
@@ -30,20 +33,6 @@ export async function GET(req: NextRequest) {
         { status: 503 }
       );
     }
-    throw err;
-  }
-
-  if (!authCtx) {
-    return NextResponse.json(
-      { success: false, error: "UNAUTHENTICATED", message: "Sign in to view your reports." },
-      { status: 401 }
-    );
-  }
-
-  try {
-    const reports = await getUserAudits(authCtx.uid);
-    return NextResponse.json({ success: true, reports }, { status: 200 });
-  } catch (err) {
     if (err instanceof FirestoreUnavailableError) {
       // Firestore down/unconfigured must NEVER surface as 200 + [] — an empty
       // array is only truthful after a query that actually ran.

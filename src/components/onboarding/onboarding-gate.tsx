@@ -245,7 +245,7 @@ export function OnboardingGate() {
     photoURL: profile.photoURL ?? undefined,
     websiteType: profile.onboarding.websiteType ?? undefined,
     goals: profile.onboarding.goals ?? undefined,
-    step: Math.max(1, Math.min(5, profile.onboardingStep || 1)),
+    step: Math.max(1, Math.min(6, profile.onboardingStep || 1)),
   };
 
   return (

@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import {
-  FirebaseAdminUnavailableError,
   getAdminDb,
   isProductionDeployment,
-  verifyAuthToken,
-  type AuthContext,
 } from "@/lib/firebase/admin";
-import { getUserPhotoPath, setUserPhoto, FirestoreUnavailableError } from "@/lib/firebase/firestore-repo";
-import { MAX_PHOTO_BYTES, detectImage } from "@/lib/api/image-validate";
+import {
+  getUserPhotoPath,
+  setUserPhoto,
+  FirestoreUnavailableError,
+} from "@/lib/firebase/firestore-repo";
+import { MAX_PHOTO_BYTES, MAX_PHOTO_BYTES_MB, detectImage } from "@/lib/api/image-validate";
+import { requireActiveUser } from "@/lib/account/guard";
 
 export const dynamic = "force-dynamic";
 
@@ -18,13 +20,16 @@ export const dynamic = "force-dynamic";
  *
  * SECURITY (Phase 3 Step 2):
  *   - Identity comes exclusively from the verified Firebase ID token; a user
- *     can only ever write to users/{their-own-uid}.
+ *     can only ever write to users/{their-own-uid}. Guarded by
+ *     requireActiveUser — deactivated/deleting accounts cannot upload.
  *   - The client's declared MIME type is NEVER trusted: bytes are sniffed via
  *     magic numbers (JPEG/PNG/WebP only — SVG and everything else rejected),
  *     dimensions are parsed from headers, hard size caps are enforced BEFORE
  *     storage.
  *   - Only the resulting URL is persisted in Firestore (never the binary).
- *   - Removal deletes the stored object so no orphans accumulate.
+ *   - REPLACEMENT SAFETY: the NEW blob is uploaded and its metadata written +
+ *     verified BEFORE the old blob is deleted. If the upload fails the old
+ *     photo remains; if the Firestore write fails the new blob is cleaned up.
  *
  * Storage: Vercel Blob under avatars/{uid}/… (public-read objects — the user
  * chose to publish this image to their workspace identity). Without Blob
@@ -36,22 +41,10 @@ function jsonError(status: number, error: string, message: string) {
   return NextResponse.json({ success: false, error, message }, { status });
 }
 
-async function requireAuth(req: NextRequest): Promise<AuthContext | null | "unavailable"> {
-  try {
-    return await verifyAuthToken(req.headers.get("authorization"));
-  } catch (err) {
-    if (err instanceof FirebaseAdminUnavailableError) return "unavailable";
-    throw err;
-  }
-}
-
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req);
-  if (auth === "unavailable") {
-    return jsonError(503, "FIREBASE_ADMIN_UNAVAILABLE", "Rankly's authentication service is temporarily unavailable.");
-  }
-  // PHOTO_AUTH_FAILURE: identity could not be established (no/invalid token).
-  if (!auth) return jsonError(401, "PHOTO_AUTH_FAILURE", "Sign in to update your profile photo.");
+  const auth = await requireActiveUser(req);
+  if ("res" in auth) return auth.res;
+  const uid = auth.ctx.uid;
 
   const db = getAdminDb();
   if (isProductionDeployment() && !db) {
@@ -68,7 +61,7 @@ export async function POST(req: NextRequest) {
     // Explicit, diagnosable configuration failure — never fall back to
     // storing image binaries in Firestore. Only the stage is logged; the
     // token value itself is NEVER logged.
-    console.error("[photo] stage=CONFIG missing BLOB_READ_WRITE_TOKEN (configured=", Boolean(process.env.BLOB_READ_WRITE_TOKEN), ")");
+    console.error("[photo] stage=CONFIG missing BLOB_READ_WRITE_TOKEN");
     return jsonError(
       503,
       "PHOTO_STORAGE_NOT_CONFIGURED",
@@ -81,7 +74,7 @@ export async function POST(req: NextRequest) {
   try {
     const declared = Number(req.headers.get("content-length") ?? "0");
     if (declared > MAX_PHOTO_BYTES + 64 * 1024) {
-      return jsonError(413, "PHOTO_TOO_LARGE", "Photos must be 2MB or smaller.");
+      return jsonError(413, "PHOTO_TOO_LARGE", `Photos must be ${MAX_PHOTO_BYTES_MB} or smaller.`);
     }
     form = await req.formData();
   } catch {
@@ -93,7 +86,7 @@ export async function POST(req: NextRequest) {
     return jsonError(400, "MISSING_PHOTO", "Attach an image in the 'photo' field.");
   }
   if (file.size > MAX_PHOTO_BYTES) {
-    return jsonError(413, "PHOTO_TOO_LARGE", "Photos must be 2MB or smaller.");
+    return jsonError(413, "PHOTO_TOO_LARGE", `Photos must be ${MAX_PHOTO_BYTES_MB} or smaller.`);
   }
 
   // Magic-byte validation — client MIME is ignored entirely.
@@ -108,25 +101,18 @@ export async function POST(req: NextRequest) {
     return jsonError(
       400,
       "UNSUPPORTED_IMAGE",
-      "Use a JPEG, PNG or WebP image up to 2MB. SVGs and other formats aren't supported."
+      `Use a JPEG, PNG or WebP image up to ${MAX_PHOTO_BYTES_MB}. SVGs and other formats aren't supported.`
     );
   }
 
   try {
     const { put, del } = await import("@vercel/blob");
-    // Remove the previous photo first (best-effort) so orphans don't pile up.
-    const previousPath = await getUserPhotoPath(auth.uid);
-    if (previousPath) {
-      try {
-        await del(previousPath, { token: blobToken });
-      } catch (delErr) {
-        // Non-fatal: the new upload still proceeds; old object is orphaned
-        // only until TTL/retention handles it. Logged with stage context.
-        console.error("[photo] stage=BLOB_DELETE_OLD failed:", delErr instanceof Error ? delErr.message : delErr);
-      }
-    }
 
-    const path = `avatars/${auth.uid}/${Date.now()}-${randomBytes(8).toString("hex")}.${detected.ext}`;
+    // REMEMBER the previous photo path FIRST (never delete yet).
+    const previousPath = await getUserPhotoPath(uid);
+
+    // 1. Upload the NEW blob under the user's own prefix.
+    const path = `avatars/${uid}/${Date.now()}-${randomBytes(8).toString("hex")}.${detected.ext}`;
     let blobUrl: string;
     let blobPathname: string;
     try {
@@ -139,8 +125,6 @@ export async function POST(req: NextRequest) {
       blobUrl = blob.url;
       blobPathname = path;
     } catch (putErr) {
-      // PHOTO_BLOB_UPLOAD_FAILED: the object store rejected/failed the write.
-      // Only the error MESSAGE is logged — never credentials or image bytes.
       console.error("[photo] stage=BLOB_PUT code=PHOTO_BLOB_UPLOAD_FAILED:", putErr instanceof Error ? putErr.message : putErr);
       return NextResponse.json(
         { success: false, error: "PHOTO_BLOB_UPLOAD_FAILED", message: "Couldn't save your photo right now. Please try again." },
@@ -148,33 +132,48 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // 2. Write new photo metadata.
     try {
-      await setUserPhoto(auth.uid, { url: blobUrl, path: blobPathname });
+      await setUserPhoto(uid, { url: blobUrl, path: blobPathname });
     } catch (dbErr) {
       if (dbErr instanceof FirestoreUnavailableError) throw dbErr;
-      // PHOTO_PROFILE_WRITE_FAILED: Firestore rejected the profile update
-      // after the blob upload succeeded. The blob becomes an orphan until
-      // retention cleans it; the user's previous photo is untouched.
+      // Firestore rejected the profile update AFTER the blob upload — clean
+      // up the new blob so no orphan is left behind. The user's previous
+      // photo and metadata remain untouched.
       console.error("[photo] stage=FIRESTORE_WRITE code=PHOTO_PROFILE_WRITE_FAILED:", dbErr instanceof Error ? dbErr.message : dbErr);
+      await del(blobPathname, { token: blobToken }).catch((cleanupErr) =>
+        console.error("[photo] stage=CLEANUP_NEW_BLOB failed:", cleanupErr instanceof Error ? cleanupErr.message : cleanupErr)
+      );
       return NextResponse.json(
         { success: false, error: "PHOTO_PROFILE_WRITE_FAILED", message: "Couldn't save your photo right now. Please try again." },
         { status: 500 }
       );
     }
 
-    // Read-back: confirm persistence before confirming success.
+    // 3. Read-back verify BEFORE touching the old object.
     let readBackOk = false;
     try {
-      const saved = await getAdminDb()!.collection("users").doc(auth.uid).get();
-      readBackOk = saved.data()?.photoURL === blobUrl;
+      const saved = await getAdminDb()!.collection("users").doc(uid).get();
+      readBackOk = saved.data()?.photoURL === blobUrl && saved.data()?.photoPath === blobPathname;
     } catch (readErr) {
       console.error("[photo] stage=READ_BACK code=PHOTO_PROFILE_READBACK_FAILED:", readErr instanceof Error ? readErr.message : readErr);
     }
     if (!readBackOk) {
-      console.error("[photo] stage=READ_BACK code=PHOTO_PROFILE_READBACK_FAILED for users/", "doc mismatch");
+      // Metadata not verifiably persisted — remove the new blob; old state stands.
+      await del(blobPathname, { token: blobToken }).catch((cleanupErr) =>
+        console.error("[photo] stage=CLEANUP_NEW_BLOB failed:", cleanupErr instanceof Error ? cleanupErr.message : cleanupErr)
+      );
       return NextResponse.json(
         { success: false, error: "PHOTO_PROFILE_READBACK_FAILED", message: "Your photo was uploaded but couldn't be confirmed. Please retry." },
         { status: 500 }
+      );
+    }
+
+    // 4. ONLY NOW delete the old blob (best-effort; failures logged for the
+    // recoverable cleanup pass but never block the completed replacement).
+    if (previousPath && previousPath !== blobPathname) {
+      await del(previousPath, { token: blobToken }).catch((delErr) =>
+        console.error("[photo] stage=BLOB_DELETE_OLD code=PHOTO_BLOB_ORPHANED:", delErr instanceof Error ? delErr.message : delErr)
       );
     }
 
@@ -189,22 +188,20 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const auth = await requireAuth(req);
-  if (auth === "unavailable") {
-    return jsonError(503, "FIREBASE_ADMIN_UNAVAILABLE", "Rankly's authentication service is temporarily unavailable.");
-  }
-  if (!auth) return jsonError(401, "PHOTO_AUTH_FAILURE", "Sign in to update your profile photo.");
+  const auth = await requireActiveUser(req);
+  if ("res" in auth) return auth.res;
+  const uid = auth.ctx.uid;
 
   try {
     const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
-    const previousPath = await getUserPhotoPath(auth.uid);
+    const previousPath = await getUserPhotoPath(uid);
     if (previousPath && blobToken) {
       const { del } = await import("@vercel/blob");
       await del(previousPath, { token: blobToken }).catch((e) =>
         console.warn("[DELETE /api/me/photo] Blob deletion failed:", e)
       );
     }
-    await setUserPhoto(auth.uid, null);
+    await setUserPhoto(uid, null);
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (err) {
     if (err instanceof FirestoreUnavailableError) {
