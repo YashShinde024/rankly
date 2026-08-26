@@ -1,9 +1,16 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { ArrowRight, Globe, FileSearch, AlertCircle } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  ArrowDownRight,
+  Globe,
+  FileSearch,
+  AlertCircle,
+} from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { authenticatedFetch } from "@/lib/firebase/api";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
@@ -16,6 +23,9 @@ interface ReportRow {
   scores: { overall: number; seo: number; aeo: number; geo: number };
   createdAtMs: number;
 }
+
+/** Rows shown initially and appended per "View more" — no infinite scroll. */
+const PAGE_SIZE = 15;
 
 function formatDate(ms: number): string {
   if (!ms) return "—";
@@ -37,10 +47,50 @@ function ScoreBadge({ label, value }: { label: string; value: number }) {
   );
 }
 
+/**
+ * Score change vs the PREVIOUS audit of the SAME domain only — unrelated
+ * domains are never compared. Null when this is the domain's first report.
+ */
+function ScoreDelta({ current, previous }: { current: number; previous: number | null }) {
+  if (previous === null) return null;
+  const delta = current - previous;
+  if (delta === 0) {
+    return (
+      <span
+        className="font-mono text-[10px] text-[#8C8C94]"
+        aria-label="No change versus the previous audit of this domain"
+      >
+        ±0
+      </span>
+    );
+  }
+  const up = delta > 0;
+  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  return (
+    <span
+      className={`inline-flex items-center gap-0.5 font-mono text-[10px] ${
+        up ? "text-emerald-700" : "text-rose-700"
+      }`}
+      aria-label={`${up ? "Up" : "Down"} ${Math.abs(delta)} points versus the previous audit of this domain`}
+    >
+      <Icon className="h-3 w-3" aria-hidden="true" />
+      {up ? "+" : ""}
+      {delta}
+    </span>
+  );
+}
+
 export function MyReportsView() {
   const { user, loading: authLoading } = useAuth();
   const [reports, setReports] = useState<ReportRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  /* ------------------------- history controls ------------------------ */
+
+  const [query, setQuery] = useState("");
+  const [domainFilter, setDomainFilter] = useState<string>("all");
+  const [sortDir, setSortDir] = useState<"newest" | "oldest">("newest");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const load = useCallback(async () => {
     try {
@@ -49,16 +99,17 @@ export function MyReportsView() {
       const res = await authenticatedFetch("/api/me/reports");
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
-        setReports(data.reports);
+        setReports(data.reports as ReportRow[]);
+        setVisibleCount(PAGE_SIZE);
       } else if (res.status === 401) {
         setReports([]); // signed out mid-session — don't show a scary error
       } else {
         setReports([]);
-        setLoadError(data?.message || "Couldn't load your reports. Please refresh to retry.");
+        setLoadError(data?.message || "Your reports could not be loaded.");
       }
     } catch {
       setReports([]);
-      setLoadError("Network issue while loading your reports. Please refresh to retry.");
+      setLoadError("Network issue — your reports could not be loaded.");
     }
   }, []);
 
@@ -68,6 +119,64 @@ export function MyReportsView() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (user && reports === null) void load();
   }, [user, reports, load]);
+
+  /**
+   * Server returns newest-first (Firestore orderBy + defensive sort).
+   * prevByAuditId maps each row to the score of the PRIOR audit of the SAME
+   * hostname — computed once from the ordered list; unrelated domains are
+   * never compared.
+   */
+  const previousOverallFor = useMemo(() => {
+    const map = new Map<string, number>();
+    const prevByAuditId = new Map<string, number | null>();
+    for (const r of reports ?? []) {
+      prevByAuditId.set(r.auditId, map.has(r.hostname) ? (map.get(r.hostname) as number) : null);
+      map.set(r.hostname, r.scores.overall);
+    }
+    return prevByAuditId;
+  }, [reports]);
+
+  const distinctDomains = useMemo(() => {
+    const domains = Array.from(new Set((reports ?? []).map((r) => r.hostname).filter(Boolean)));
+    return domains.sort((a, b) => a.localeCompare(b));
+  }, [reports]);
+
+  /** Deterministic derive: filter → sort → paginate. */
+  const filtered = useMemo(() => {
+    let rows = reports ?? [];
+    if (domainFilter !== "all") rows = rows.filter((r) => r.hostname === domainFilter);
+    const q = query.trim().toLowerCase();
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.hostname.toLowerCase().includes(q) ||
+          (r.pageTitle || "").toLowerCase().includes(q)
+      );
+    }
+    const sorted = [...rows];
+    if (sortDir === "oldest") sorted.reverse();
+    return sorted;
+  }, [reports, query, domainFilter, sortDir]);
+
+  const visible = filtered.slice(0, visibleCount);
+  const hiddenCount = filtered.length - visible.length;
+
+  /** Headline stats — nothing invented: average appears only at ≥3 reports. */
+  const stats = useMemo(() => {
+    const rows = reports ?? [];
+    if (rows.length === 0) return null;
+    const latest = rows[0];
+    const best = rows.reduce((a, b) => (b.scores.overall > a.scores.overall ? b : a), rows[0]);
+    return {
+      total: rows.length,
+      latest,
+      best,
+      average:
+        rows.length >= 3
+          ? Math.round(rows.reduce((acc, r) => acc + (r.scores.overall || 0), 0) / rows.length)
+          : null,
+    };
+  }, [reports]);
 
   // Unauthenticated → sign-in prompt
   if (!authLoading && !user) {
@@ -127,6 +236,7 @@ export function MyReportsView() {
 
   return (
     <div className="space-y-8">
+      {/* ── YOUR VISIBILITY HISTORY ─────────────────────────────────── */}
       <header className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-3">
         <div>
           <span className="font-mono text-[10px] uppercase tracking-widest text-[#66666E] inline-flex items-center gap-2">
@@ -134,7 +244,7 @@ export function MyReportsView() {
             Workspace
           </span>
           <h1 className="text-2xl sm:text-3xl font-light tracking-tight mt-1.5">
-            Your website <SpectralEnding>history.</SpectralEnding>
+            Your visibility <SpectralEnding>history.</SpectralEnding>
           </h1>
         </div>
         <Link
@@ -147,14 +257,10 @@ export function MyReportsView() {
       </header>
 
       {loadError && (
-        <div
-          className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs flex flex-wrap items-center gap-x-4 gap-y-2"
-          role="alert"
-        >
-          <span className="flex items-start gap-2 flex-1 min-w-[200px]">
-            <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" aria-hidden="true" />
-            <span>{loadError}</span>
-          </span>
+        <div role="alert" className="border border-rose-200 bg-rose-50 p-6 sm:p-8 max-w-xl mx-auto text-center space-y-3">
+          <AlertCircle className="h-6 w-6 text-rose-700 mx-auto" aria-hidden="true" />
+          <h2 className="font-mono text-xs uppercase tracking-widest text-rose-900">Report history unavailable</h2>
+          <p className="text-xs text-rose-800 leading-relaxed">Your reports could not be loaded.</p>
           <button
             type="button"
             onClick={() => {
@@ -162,13 +268,14 @@ export function MyReportsView() {
               setReports(null);
               void load();
             }}
-            className="min-h-[44px] px-4 border border-rose-300 bg-white text-rose-900 font-mono text-[10px] uppercase tracking-wider hover:border-rose-400 transition-colors"
+            className="min-h-[44px] px-6 border border-rose-300 bg-white text-rose-900 text-xs font-medium hover:border-rose-400 transition-colors"
           >
             Try again
           </button>
         </div>
       )}
 
+      {/* Empty archive — only truthful after a query that actually ran */}
       {reports !== null && reports.length === 0 && !loadError && (
         <motion.div
           initial={{ opacity: 0, y: 12 }}
@@ -178,82 +285,131 @@ export function MyReportsView() {
         >
           <Globe className="h-7 w-7 text-[#C9C9C4] mx-auto" aria-hidden="true" />
           <div className="space-y-1.5">
-            <h2 className="text-base font-medium">
-              <span className="spectral-text-static">No reports yet.</span>
-            </h2>
+            <h2 className="font-mono text-xs uppercase tracking-widest text-[#121214]">Your audit archive is empty</h2>
             <p className="text-xs text-[#66666E] leading-relaxed">
-              Analyze your first website to start building your visibility history.
+              Run your first analysis to start building your history.
             </p>
           </div>
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 bg-[#121214] text-white px-5 py-2.5 text-xs font-medium hover:bg-black transition-colors"
           >
-            <span>Analyze a website</span>
-            <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            <span>Analyze a website →</span>
           </Link>
         </motion.div>
       )}
 
-      {reports !== null && reports.length > 0 && (
-        <ul className="space-y-3">
-          {reports.map((r, i) => (
-            <motion.li
-              key={r.auditId}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, delay: Math.min(i * 0.04, 0.2) }}
-            >
-              <Link
-                href={`/audit/${encodeURIComponent(r.auditId)}`}
-                className="group block border border-[#EFEFEA] bg-white p-4 sm:p-5 transition-all hover:border-[#C9C9C4] hover:shadow-[0_2px_12px_rgba(18,18,20,0.06)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6">
-                  {/* Favicon + identity */}
-                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                    <span className="flex items-center justify-center h-11 w-11 border border-[#EFEFEA] bg-[#FCFCFA] shrink-0 overflow-hidden">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(r.hostname)}&sz=64`}
-                        alt=""
-                        width={22}
-                        height={22}
-                        loading="lazy"
-                        onError={(e) => {
-                          const t = e.currentTarget;
-                          t.style.display = "none";
-                          t.nextElementSibling?.classList.remove("hidden");
-                        }}
-                        className="h-[22px] w-[22px]"
-                      />
-                      <Globe className="h-4.5 w-4.5 h-[18px] w-[18px] text-[#8C8C94] hidden" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <span className="block font-mono text-sm text-[#121214] truncate">{r.hostname}</span>
-                      <span className="block text-[11px] text-[#8C8C94] mt-0.5">
-                        {formatDate(r.createdAtMs)} ·{" "}
-                        <span className="underline underline-offset-2 decoration-transparent group-hover:decoration-[#121214] transition-colors">
-                          View report →
-                        </span>
-                      </span>
-                    </div>
-                  </div>
+      {reports !== null && reports.length > 0 && !loadError && stats && (
+        <>
+          <section aria-label="History summary" className="grid grid-cols-2 gap-px border border-[#EFEFEA] bg-[#EFEFEA] sm:grid-cols-4">
+            <div className="bg-white p-4">
+              <p className="font-mono text-[9px] uppercase tracking-widest text-[#8C8C94]">Reports</p>
+              <p className="mt-1 font-mono text-xl text-[#121214]">{stats.total}</p>
+            </div>
+            <div className="bg-white p-4 min-w-0">
+              <p className="font-mono text-[9px] uppercase tracking-widest text-[#8C8C94]">Latest</p>
+              <p className="mt-1 text-xs text-[#121214] truncate">{stats.latest.hostname}</p>
+              <p className="mt-0.5 font-mono text-[10px] text-[#8C8C94]">{formatDate(stats.latest.createdAtMs)}</p>
+            </div>
+            <div className="bg-white p-4">
+              <p className="font-mono text-[9px] uppercase tracking-widest text-[#8C8C94]">Best score</p>
+              <p className="mt-1 font-mono text-xl text-emerald-700">{stats.best.scores.overall}</p>
+              <p className="mt-0.5 text-[10px] text-[#8C8C94] truncate">{stats.best.hostname}</p>
+            </div>
+            <div className="bg-white p-4">
+              <p className="font-mono text-[9px] uppercase tracking-widest text-[#8C8C94]">Average</p>
+              <p className="mt-1 font-mono text-xl text-[#121214]">{stats.average ?? "—"}</p>
+              <p className="mt-0.5 text-[10px] text-[#8C8C94]">{stats.average === null ? "Available after 3 reports" : "Across all reports"}</p>
+            </div>
+          </section>
 
-                  {/* Scores */}
-                  <div className="flex items-center gap-5 sm:gap-6 pl-[60px] sm:pl-0 border-t border-[#F3F3EF] sm:border-0 pt-3 sm:pt-0">
-                    <ScoreBadge label="Overall" value={r.scores.overall} />
-                    <ScoreBadge label="SEO" value={r.scores.seo} />
-                    <ScoreBadge label="AEO" value={r.scores.aeo} />
-                    <ScoreBadge label="GEO" value={r.scores.geo} />
-                  </div>
-                </div>
-              </Link>
-            </motion.li>
-          ))}
-        </ul>
+          <section className="space-y-4" aria-label="Report history">
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <label className="sr-only" htmlFor="report-search">Search reports by domain</label>
+              <input
+                id="report-search"
+                type="search"
+                value={query}
+                onChange={(event) => { setQuery(event.target.value); setVisibleCount(PAGE_SIZE); }}
+                placeholder="Search by domain"
+                className="min-h-[44px] flex-1 border border-[#D4D4D0] bg-white px-3 text-sm text-[#121214] outline-none focus:border-[#121214]"
+              />
+              <label className="sr-only" htmlFor="report-domain">Filter by domain</label>
+              <select
+                id="report-domain"
+                value={domainFilter}
+                onChange={(event) => { setDomainFilter(event.target.value); setVisibleCount(PAGE_SIZE); }}
+                className="min-h-[44px] border border-[#D4D4D0] bg-white px-3 text-xs text-[#121214] outline-none focus:border-[#121214]"
+              >
+                <option value="all">All domains</option>
+                {distinctDomains.map((domain) => <option key={domain} value={domain}>{domain}</option>)}
+              </select>
+              <button
+                type="button"
+                onClick={() => { setSortDir((current) => current === "newest" ? "oldest" : "newest"); setVisibleCount(PAGE_SIZE); }}
+                className="min-h-[44px] border border-[#D4D4D0] bg-white px-4 text-xs text-[#121214] hover:border-[#121214]"
+              >
+                {sortDir === "newest" ? "Newest first" : "Oldest first"}
+              </button>
+            </div>
+
+            {visible.length === 0 ? (
+              <p className="border border-dashed border-[#D4D4D0] p-8 text-center text-xs text-[#66666E]">No reports match these filters.</p>
+            ) : (
+              <ul className="space-y-3">
+                {visible.map((report, index) => (
+                  <motion.li
+                    key={report.auditId}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18, delay: Math.min(index * 0.03, 0.18) }}
+                    className="border border-[#EFEFEA] bg-white p-4 sm:p-5"
+                  >
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
+                      <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center border border-[#EFEFEA] bg-[#FCFCFA]">
+                          <Globe className="h-[18px] w-[18px] text-[#8C8C94]" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-mono text-sm text-[#121214]">{report.hostname}</p>
+                          <p className="mt-0.5 text-[11px] text-[#8C8C94]">{formatDate(report.createdAtMs)}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-5 border-t border-[#F3F3EF] pt-3 sm:border-0 sm:pt-0">
+                        <div className="flex flex-col items-center min-w-[44px]">
+                          <ScoreBadge label="Overall" value={report.scores.overall} />
+                          <ScoreDelta current={report.scores.overall} previous={previousOverallFor.get(report.auditId) ?? null} />
+                        </div>
+                        <ScoreBadge label="SEO" value={report.scores.seo} />
+                        <ScoreBadge label="AEO" value={report.scores.aeo} />
+                        <ScoreBadge label="GEO" value={report.scores.geo} />
+                        <Link
+                          href={`/audit/${encodeURIComponent(report.auditId)}`}
+                          className="ml-auto inline-flex min-h-[36px] items-center gap-1 text-xs font-medium text-[#121214] underline underline-offset-4 hover:text-[#2563EB]"
+                        >
+                          View report <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                        </Link>
+                      </div>
+                    </div>
+                  </motion.li>
+                ))}
+              </ul>
+            )}
+            {hiddenCount > 0 && (
+              <div className="pt-1 text-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                  className="min-h-[44px] border border-[#D4D4D0] bg-white px-5 text-xs font-medium text-[#121214] hover:border-[#121214]"
+                >
+                  View {Math.min(PAGE_SIZE, hiddenCount)} more
+                </button>
+              </div>
+            )}
+          </section>
+        </>
       )}
 
-      {/* Safety net gate — should rarely be needed since API enforces limits */}
       <AuthGateModal open={false} onClose={() => {}} />
     </div>
   );

@@ -37,10 +37,9 @@ export type AuditVisibility = "public" | "private";
  *                                    reconciliation of an interrupted run)
  *   deleting → [deleted]            (final successful step)
  *
- * pending_deletion is reserved for a future scheduled-deletion model and is
- * never written by the current backend.
  */
-export type AccountStatus = "active" | "deactivated" | "deleting" | "pending_deletion";
+/** The sole server-managed account lifecycle state machine. */
+export type AccountStatus = "active" | "deactivated" | "deleting";
 
 /**
  * Thrown when Firestore itself is unavailable (Admin SDK not configured or the
@@ -308,6 +307,46 @@ export async function getUserAudits(uid: string): Promise<
 > {
   const db = requireDb();
 
+  const toMs = (v: unknown): number | null => {
+    if (v instanceof Date) return v.getTime();
+    const ms = (v as { toMillis?: () => number } | null | undefined)?.toMillis?.();
+    return typeof ms === "number" ? ms : null;
+  };
+  const mapRows = (
+    snapshot: { forEach: (cb: (doc: { id: string; data: () => Record<string, unknown> }) => void) => void }
+  ) => {
+    const out: Array<{
+      auditId: string;
+      hostname: string;
+      pageTitle: string;
+      scores: AuditDoc["scores"];
+      createdAtMs: number;
+    }> = [];
+    snapshot.forEach((doc) => {
+      const d = doc.data() as Record<string, unknown>;
+      // Read-time expiry is authoritative: an expired report must never be
+      // surfaced in My Reports, even before async TTL deletion removes it.
+      const expiresMs = toMs(d.expiresAt);
+      if (expiresMs !== null && expiresMs < Date.now()) return;
+      out.push({
+        auditId: (d.auditId as string) ?? doc.id,
+        hostname: (d.hostname as string) ?? ((d.card as Record<string, unknown> | undefined)?.hostname as string) ?? "",
+        pageTitle:
+          (((d.card as Record<string, unknown> | undefined)?.pageTitle as string) ??
+            (d.pageTitle as string)) ||
+          "",
+        scores: {
+          overall: ((d.scores as Record<string, number>)?.overall) ?? 0,
+          seo: ((d.scores as Record<string, number>)?.seo) ?? 0,
+          aeo: ((d.scores as Record<string, number>)?.aeo) ?? 0,
+          geo: ((d.scores as Record<string, number>)?.geo) ?? 0,
+        },
+        createdAtMs: toMs(d.createdAt) ?? 0,
+      });
+    });
+    return out;
+  };
+
   try {
     // SERVER-SIDE ORDERING (never an arbitrary unsorted first page):
     // where(userId) + orderBy(createdAt desc) + limit(100). Requires the
@@ -319,45 +358,34 @@ export async function getUserAudits(uid: string): Promise<
       .orderBy("createdAt", "desc")
       .limit(100)
       .get();
-
-    const out: Array<{
-      auditId: string;
-      hostname: string;
-      pageTitle: string;
-      scores: AuditDoc["scores"];
-      createdAtMs: number;
-    }> = [];
-
-    snapshot.forEach((doc) => {
-      const d = doc.data();
-      // Read-time expiry is authoritative: an expired report must never be
-      // surfaced in My Reports, even before async TTL deletion removes it.
-      const toMs = (v: unknown): number | null => {
-        if (v instanceof Date) return v.getTime();
-        const ms = (v as { toMillis?: () => number } | null | undefined)?.toMillis?.();
-        return typeof ms === "number" ? ms : null;
-      };
-      const expiresMs = toMs(d.expiresAt);
-      if (expiresMs !== null && expiresMs < Date.now()) return;
-      out.push({
-        auditId: d.auditId ?? doc.id,
-        hostname: d.hostname ?? d.card?.hostname ?? "",
-        pageTitle: d.card?.pageTitle ?? d.pageTitle ?? "",
-        scores: {
-          overall: d.scores?.overall ?? 0,
-          seo: d.scores?.seo ?? 0,
-          aeo: d.scores?.aeo ?? 0,
-          geo: d.scores?.geo ?? 0,
-        },
-        createdAtMs: toMs(d.createdAt) ?? 0,
-      });
-    });
-
+    const out = mapRows(snapshot);
     // Firestore already returns newest-first; keep a defensive stable sort so
     // clock-equal documents or future query changes can never scramble order.
     out.sort((a, b) => b.createdAtMs - a.createdAtMs);
     return out;
   } catch (err) {
+    // MISSING-COMPOSITE-INDEX RESILIENCE: production deployments where the
+    // index hasn't been deployed yet must not break report history entirely.
+    // Detect FAILED_PRECONDITION (Firestore's missing-index error), log it
+    // loudly for operators, and degrade gracefully to the single-field query
+    // with an in-memory newest-first sort — still correct, just less scalable.
+    const code = (err as { code?: string }).code ?? "";
+    const msg = err instanceof Error ? err.message : String(err);
+    if (code === "9" || /failed.precondition|requires an index|The query requires an INDEX/i.test(msg)) {
+      console.error(
+        "[firebase/audits] COMPOSITE INDEX MISSING for audits(userId ASC, createdAt DESC). " +
+          "Deploy firestore.indexes.json. Serving history via unindexed fallback."
+      );
+      try {
+        const snapshot = await db.collection("audits").where("userId", "==", uid).limit(100).get();
+        const out = mapRows(snapshot);
+        out.sort((a, b) => b.createdAtMs - a.createdAtMs);
+        return out;
+      } catch (fallbackErr) {
+        console.error("[firebase/audits] getUserAudits fallback failed:", fallbackErr);
+        throw fallbackErr;
+      }
+    }
     console.error("[firebase/audits] getUserAudits failed:", err);
     throw err;
   }
@@ -1158,11 +1186,13 @@ export async function getUserProfileSubset(uid: string): Promise<{
     onboardingStep: typeof d.onboardingStep === "number" ? d.onboardingStep : 1,
     onboarding: { websiteType: ob.websiteType ?? null, goals: ob.goals ?? null },
     accountStatus:
-      d.accountStatus === "deactivated" ||
-      d.accountStatus === "deleting" ||
-      d.accountStatus === "pending_deletion"
-        ? (d.accountStatus as AccountStatus)
-        : "active",
+      d.accountStatus === "deactivated"
+        ? "deactivated"
+        : d.accountStatus === "deleting" || d.accountStatus === "pending_deletion"
+          // Legacy pending_deletion records are an in-progress deletion, not
+          // a fourth status. Read them fail-closed as deleting until cleanup.
+          ? "deleting"
+          : "active",
   };
 }
 
@@ -1179,9 +1209,11 @@ export async function getAccountStatus(uid: string): Promise<AccountStatus | nul
   const snap = await db.collection("users").doc(uid).get();
   if (!snap.exists) return null;
   const status = snap.data()?.accountStatus;
-  return status === "deactivated" || status === "deleting" || status === "pending_deletion"
-    ? status
-    : "active";
+  if (status === "deactivated") return "deactivated";
+  // Compatibility for older documents while keeping the canonical model
+  // three-state everywhere else.
+  if (status === "deleting" || status === "pending_deletion") return "deleting";
+  return "active";
 }
 
 /**
@@ -1197,7 +1229,7 @@ export async function beginAccountDeletion(uid: string): Promise<{ changed: bool
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new Error("ACCOUNT_NOT_FOUND");
-    const current = snap.data()?.accountStatus as AccountStatus | undefined;
+    const current = snap.data()?.accountStatus;
     if (current === "deleting") return; // idempotent — retry/reconciliation path
     tx.set(
       ref,
@@ -1212,8 +1244,14 @@ export async function beginAccountDeletion(uid: string): Promise<{ changed: bool
 /**
  * Reversible deactivation — hides the workspace without destroying anything.
  * Transactional and idempotent: an already-deactivated account resolves to
- * { changed:false }. Only flips active → deactivated; a pending_deletion
- * account must NOT be deactivated (its path is cancel or delete).
+ * { changed:false }.
+ *
+ * STATE-MACHINE SAFETY: only ACTIVE accounts may deactivate. A "deleting"
+ * account must never be flipped back to "deactivated" — that would re-open
+ * every product API in the middle of irreversible destruction. Legacy
+ * pending-deletion records are likewise refused and read fail-closed as
+ * deleting. Violations throw typed errors that
+ * /api/account/deactivate maps to 409 responses.
  */
 export async function deactivateAccount(uid: string): Promise<{ changed: boolean }> {
   const db = requireDb();
@@ -1222,7 +1260,13 @@ export async function deactivateAccount(uid: string): Promise<{ changed: boolean
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new Error("ACCOUNT_NOT_FOUND");
-    if ((snap.data()?.accountStatus as AccountStatus | undefined) === "deactivated") return; // idempotent
+    const current = snap.data()?.accountStatus;
+    if (current === "deactivated") return; // idempotent
+    if (current === "deleting") {
+      // Mid-deletion account CANNOT be deactivated back into a usable state.
+      throw new Error("ACCOUNT_DELETING");
+    }
+    if (current === "pending_deletion") throw new Error("ACCOUNT_DELETING");
     tx.set(ref, { accountStatus: "deactivated", deactivatedAt: new Date(), updatedAt: new Date() }, { merge: true });
     changed = true;
   });
@@ -1243,12 +1287,11 @@ export async function reactivateAccount(uid: string): Promise<{ changed: boolean
     // A missing document is never recreated here — reactivation restores
     // state, it does not fabricate profiles.
     if (!snap.exists) throw new Error("ACCOUNT_NOT_FOUND");
-    const current = snap.data()?.accountStatus as AccountStatus | undefined;
+    const current = snap.data()?.accountStatus;
     if (current === "active") return; // idempotent no-op
-    if (current === "pending_deletion") {
-      // Deletion scheduling is not implemented in this backend; refuse to
-      // silently resurrect a pending-deletion flag.
-      throw new Error("ACCOUNT_PENDING_DELETION");
+    if (current === "deleting" || current === "pending_deletion") {
+      // An in-progress destructive flow may only resume through delete.
+      throw new Error("ACCOUNT_DELETING");
     }
     tx.set(ref, { accountStatus: "active", reactivatedAt: new Date(), updatedAt: new Date() }, { merge: true });
     changed = true;
@@ -1258,11 +1301,14 @@ export async function reactivateAccount(uid: string): Promise<{ changed: boolean
 
 /**
  * Paginated deletion of ALL audits owned by uid. Never touches other users'
- * documents or guest records. Batches stay small (no giant single batch);
- * the loop is bounded so a runaway query can never loop forever.
+ * documents or guest records. Batches stay small (no giant single batch).
  *
- * Returns { deleted, complete } — complete=false means more batches remain
- * and the caller MUST NOT claim full deletion (retryable).
+ * WORK IS DELIBERATELY BOUNDED PER CALL: serverless functions have hard
+ * execution limits, and an unbounded loop is how deletion "hangs" in
+ * production. Each call deletes at most `batchSize × maxBatches` documents
+ * (default 250 × 8 = 2000) and reports whether more remain. The delete
+ * endpoint returns DELETION_INCOMPLETE and the client retries — every retry
+ * RESUMES where the last one stopped instead of restarting destruction.
  */
 export async function deleteOwnedAudits(
   uid: string,
@@ -1270,7 +1316,9 @@ export async function deleteOwnedAudits(
 ): Promise<{ deleted: number; complete: boolean }> {
   const db = requireDb();
   const batchSize = Math.min(Math.max(opts?.batchSize ?? 250, 10), 450);
-  const maxBatches = opts?.maxBatches ?? 200;
+  // Zero is a safe dry-run/no-work cap that truthfully reports incomplete.
+  // Normal deletion requests remain bounded to eight batches by default.
+  const maxBatches = Math.min(Math.max(opts?.maxBatches ?? 8, 0), 200);
 
   let deleted = 0;
   for (let i = 0; i < maxBatches; i++) {
@@ -1287,7 +1335,7 @@ export async function deleteOwnedAudits(
     deleted += n;
     if (n < batchSize) return { deleted, complete: true };
   }
-  console.error(`[firestore] deleteOwnedAudits hit the batch cap for ${uid} — deletion incomplete`);
+  console.error(`[firestore] deleteOwnedAudits hit the per-request batch cap for ${uid} — more batches remain`);
   return { deleted, complete: false };
 }
 
@@ -1308,15 +1356,19 @@ export async function deleteUserProfile(uid: string): Promise<void> {
  */
 export async function recordCleanupTask(
   uid: string,
-  task: { type: "photo-blob" | "unknown"; detail?: string }
+  task: { type: "photo-blob" | "unknown"; blobPath?: string | null; detail?: string }
 ): Promise<void> {
   const db = requireDb();
   await db.collection("cleanupQueue").doc(`${uid}:${task.type}`).set(
     {
       uid,
       type: task.type,
+      blobPath: task.blobPath ?? null,
       detail: task.detail ?? null,
       createdAt: new Date(),
+      lastAttemptAt: new Date(),
+      attemptCount: FieldValue.increment(1),
+      status: "pending",
     },
     { merge: true }
   );

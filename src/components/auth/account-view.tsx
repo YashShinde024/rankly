@@ -22,6 +22,9 @@ import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { useAuth } from "@/components/auth/auth-provider";
 import { authenticatedFetch } from "@/lib/firebase/api";
 import { AccountLifecycleSection } from "@/components/auth/account-lifecycle";
+import { PhotoCropDialog } from "@/components/auth/photo-crop-dialog";
+import { ProfileLinksEditor } from "@/components/auth/profile-links-editor";
+import { MAX_PHOTO_BYTES } from "@/lib/photo/constants";
 import {
   GitHubIcon,
   InstagramIcon,
@@ -196,7 +199,7 @@ export function AccountView() {
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const PHOTO_MAX_BYTES = 10 * 1024 * 1024; // single production limit (server enforces the same)
+  const [photoToCrop, setPhotoToCrop] = useState<File | null>(null);
 
   const changePhoto = async (file: File | undefined) => {
     if (!file) return;
@@ -205,7 +208,7 @@ export function AccountView() {
       setPhotoError("Use a JPEG, PNG or WebP image.");
       return;
     }
-    if (file.size > PHOTO_MAX_BYTES) {
+    if (file.size > MAX_PHOTO_BYTES) {
       setPhotoError("Photos must be 10MB or smaller.");
       return;
     }
@@ -244,11 +247,13 @@ export function AccountView() {
     if (!token) return;
     setPhotoBusy(true);
     try {
-      await fetch("/api/me/photo", {
+      const res = await fetch("/api/me/photo", {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-      await refreshProfile();
+      const data = (await res.json().catch(() => null)) as { success?: boolean; message?: string } | null;
+      if (res.ok && data?.success) await refreshProfile();
+      else setPhotoError(data?.message ?? "Couldn't remove your photo right now.");
     } catch {
       setPhotoError("Couldn't remove your photo right now.");
     } finally {
@@ -421,7 +426,12 @@ export function AccountView() {
                 accept="image/jpeg,image/png,image/webp"
                 className="sr-only"
                 onChange={(e) => {
-                  void changePhoto(e.target.files?.[0]);
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) setPhotoError("Use a JPEG, PNG or WebP image.");
+                    else if (file.size > MAX_PHOTO_BYTES) setPhotoError("Photos must be 10MB or smaller.");
+                    else { setPhotoError(null); setPhotoToCrop(file); }
+                  }
                   e.target.value = "";
                 }}
                 disabled={photoBusy}
@@ -466,7 +476,7 @@ export function AccountView() {
               )}
 
               {/* Links — only configured ones, quiet row */}
-              {!editing &&
+              {false && !editing &&
                 (configuredLinks.length > 0 ? (
                   <ul className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
                     {configuredLinks.map(([key, url]) => {
@@ -492,6 +502,7 @@ export function AccountView() {
                 ) : (
                   <p className="mt-4 text-xs text-[#B9B9B4]">No links added yet.</p>
                 ))}
+              {!editing && <ProfileLinksEditor links={profile.links ?? {}} onRefresh={refreshProfile} />}
             </div>
 
             {/* Actions */}
@@ -577,7 +588,7 @@ export function AccountView() {
                 </div>
 
                 {/* Compact links editor */}
-                <div>
+                {false && <div>
                   <button
                     type="button"
                     onClick={() => setLinksOpenEdit((o) => !o)}
@@ -621,7 +632,7 @@ export function AccountView() {
                   <p className="mt-1.5 text-[11px] text-[#8C8C94]">
                     Only the fields you change will be updated.
                   </p>
-                </div>
+                </div>}
 
                 {saveError && (
                   <p role="alert" className="flex items-start gap-1.5 text-xs text-rose-800">
@@ -905,6 +916,7 @@ export function AccountView() {
         </Link>
         .
       </p>
+      <PhotoCropDialog file={photoToCrop} onCancel={() => setPhotoToCrop(null)} onSave={changePhoto} />
     </motion.div>
   );
 }

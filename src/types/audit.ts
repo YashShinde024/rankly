@@ -254,6 +254,116 @@ export interface PillarScoreBreakdown {
   geo: { rows: BreakdownRow[]; raw: number; final: number };
 }
 
+/* ------------------------------------------------------------------ */
+/*  PAGE INTELLIGENCE (deterministic, evidence-derived)                */
+/* ------------------------------------------------------------------ */
+
+/** Image-quality signals measured on the fetched page ONLY. */
+export interface ImageQualitySignals {
+  total: number;
+  /** Images with NO alt attribute at all. */
+  missingAlt: number;
+  /** Images with alt="" (decorative marker — distinct from missing). */
+  emptyAlt: number;
+  imagesWithDimensions: number;
+  imagesWithoutDimensions: number;
+  /** Format counts derived from src extensions (.jpg/.png/.webp/…). */
+  formats: Record<string, number>;
+}
+
+/** Page-level link-graph signals (single page fetched — never a site crawl). */
+export interface LinkGraphSignals {
+  internalCount: number;
+  externalCount: number;
+  /**
+   * Internal links whose anchor text is generic ("click here", "read more"…)
+   * or empty — weak for both crawlers and answer engines.
+   */
+  weakAnchorCount: number;
+  /** Up to five trimmed examples of weak anchor text, deterministic order. */
+  weakAnchorExamples: string[];
+  emptyAnchorCount: number;
+}
+
+/** Structured-data profile with per-type detection + consistency signals. */
+export interface StructuredDataProfile {
+  validBlocks: number;
+  invalidBlocks: number;
+  schemaTypes: string[];
+  /** How many @type values appear in more than one JSON-LD block. */
+  duplicateTypeCount: number;
+  organization: boolean;
+  website: boolean;
+  breadcrumb: boolean;
+  faq: boolean;
+  article: boolean;
+}
+
+/** Entity identity corroboration (GEO readiness evidence). */
+export interface EntityIdentityProfile {
+  /** og:site_name / meta site name when present. */
+  metaSiteName: string | null;
+  /** Organization/WebSite name declared inside JSON-LD when present. */
+  schemaName: string | null;
+  /** true = agree · false = conflict · null = fewer than two sources. */
+  namesAgree: boolean | null;
+  sameAsCount: number;
+  hasAuthorSignals: boolean;
+  /** Canonical host matches the fetched host (domain consistency). */
+  canonicalHostConsistent: boolean | null;
+}
+
+/**
+ * AEO answer metrics. answerCoveragePercent is mathematically defined as
+ * round(100 × questionHeadingsWithAnswer ÷ questionHeadings) and is null
+ * (NOT VERIFIED) when the page exposes zero question headings.
+ */
+export interface AeoAnswerMetrics {
+  questionHeadings: number;
+  questionHeadingsWithAnswer: number;
+  answerCoveragePercent: number | null;
+  faqLikePatterns: boolean;
+  faqSchemaPresent: boolean;
+  /** Visible FAQ content WITHOUT matching FAQ schema — consistency issue. */
+  visibleFaqWithoutSchema: boolean | null;
+}
+
+/**
+ * Content freshness. Populated ONLY from dates the page itself publishes
+ * trustworthily (article:* metas or JSON-LD datePublished/dateModified).
+ * Never inferred from the crawl date.
+ */
+export interface ContentFreshness {
+  publishedAt: string | null;
+  modifiedAt: string | null;
+  /** Which trustworthy source supplied the dates ("meta" | "jsonld"). */
+  source: string | null;
+}
+
+/**
+ * Deterministic page intelligence: measurable facts about THE FETCHED PAGE,
+ * computed by the engine and rendered verbatim. AI never writes these.
+ * Anything Rankly cannot measure is reported as NOT VERIFIED (null), never
+ * invented.
+ */
+export interface PageIntelligence {
+  content: {
+    wordCount: number;
+    headingDistribution: { h1: number; h2: number; h3: number; h4plus: number };
+    paragraphCount: number;
+    /** Images per 100 words (null when the page has no words to ratio against). */
+    imagesPer100Words: number | null;
+    ogCoverage: { title: boolean; description: boolean; image: boolean };
+    twitterCoverage: { card: boolean; title: boolean; image: boolean };
+  };
+  links: LinkGraphSignals;
+  images: ImageQualitySignals;
+  structuredData: StructuredDataProfile;
+  entity: EntityIdentityProfile;
+  aeo: AeoAnswerMetrics;
+  freshness: ContentFreshness;
+}
+
 export interface SeoAuditReport {
   id: string; // e.g. "RKL-8F31A2"
   url: string;
@@ -339,6 +449,12 @@ export interface SeoAuditReport {
   quickWins?: RemediationItem[];
   /** HIGH/MEDIUM-effort strategic remediations. */
   deepFixes?: RemediationItem[];
+  /**
+   * Deterministic page intelligence (measurable facts about the fetched
+   * page). Optional so legacy saved reports keep rendering unchanged.
+   * AI never writes any of these values.
+   */
+  pageIntelligence?: PageIntelligence;
 }
 
 
@@ -420,4 +536,18 @@ export interface ParsedSeoDoc {
   sameAsCount: number;
   /** <meta name="...site_name..." > or og:site_name value. */
   siteName?: string;
+  /** Number of <p> elements present at parse time (content density signal). */
+  paragraphCount: number;
+  /**
+   * Trustworthy freshness dates — populated ONLY from article:* metas or
+   * JSON-LD datePublished/dateModified (never guessed from crawl time).
+   * `dateSource` names which source supplied them ("meta" | "jsonld").
+   */
+  publishedAt?: string;
+  modifiedAt?: string;
+  dateSource?: "meta" | "jsonld";
+  /** BreadcrumbList schema detected in JSON-LD. */
+  hasBreadcrumbSchema: boolean;
+  /** Article/BlogPosting/NewsArticle schema detected in JSON-LD. */
+  hasArticleSchema: boolean;
 }

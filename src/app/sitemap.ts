@@ -17,6 +17,14 @@ const SITE_URL = "https://rankly.nyxen.in";
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: `${SITE_URL}/`, changeFrequency: "weekly", priority: 1 },
+    { url: `${SITE_URL}/website-analyzer`, changeFrequency: "weekly", priority: 0.9 },
+    { url: `${SITE_URL}/seo-analyzer`, changeFrequency: "weekly", priority: 0.9 },
+    { url: `${SITE_URL}/aeo-analyzer`, changeFrequency: "weekly", priority: 0.9 },
+    { url: `${SITE_URL}/geo-analyzer`, changeFrequency: "weekly", priority: 0.9 },
+    { url: `${SITE_URL}/seo-audit`, changeFrequency: "weekly", priority: 0.8 },
+    { url: `${SITE_URL}/aeo-audit`, changeFrequency: "weekly", priority: 0.8 },
+    { url: `${SITE_URL}/geo-audit`, changeFrequency: "weekly", priority: 0.8 },
+    { url: `${SITE_URL}/ai-visibility`, changeFrequency: "weekly", priority: 0.8 },
     { url: `${SITE_URL}/how-it-works`, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/resources`, changeFrequency: "weekly", priority: 0.7 },
     ...RESOURCES.map((r) => ({

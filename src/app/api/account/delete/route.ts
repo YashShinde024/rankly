@@ -115,12 +115,13 @@ export async function POST(req: NextRequest) {
         } catch (blobErr) {
           await recordCleanupTask(uid, {
             type: "photo-blob",
+            blobPath: photoPath,
             detail: `blob delete failed for stored path (${blobErr instanceof Error ? blobErr.message : "unknown"})`,
           });
           console.error("[account] stage=BLOB_DELETE code=PHOTO_BLOB_ORPHANED — cleanup task recorded");
         }
       } else if (photoPath && !blobToken) {
-        await recordCleanupTask(uid, { type: "photo-blob", detail: "BLOB_READ_WRITE_TOKEN not configured" });
+        await recordCleanupTask(uid, { type: "photo-blob", blobPath: photoPath, detail: "BLOB_READ_WRITE_TOKEN not configured" });
         console.error("[account] stage=BLOB_DELETE code=PHOTO_STORAGE_NOT_CONFIGURED — cleanup task recorded");
       }
     } catch (stageErr) {
