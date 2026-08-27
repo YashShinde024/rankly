@@ -169,14 +169,13 @@ describe("photo replacement safety", () => {
     expect(res.status).toBe(413);
   });
 
-  it("falls back gracefully to inline base64 storage when BLOB_READ_WRITE_TOKEN is unset", async () => {
+  it("returns explicit 503 PHOTO_STORAGE_UNAVAILABLE when BLOB_READ_WRITE_TOKEN is unset", async () => {
     delete process.env.BLOB_READ_WRITE_TOKEN;
     const res = await photoPOST(pngRequest());
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(503);
     const data = await res.json();
-    expect(data.success).toBe(true);
-    expect(data.photoURL).toMatch(/^data:image\/png;base64,/);
-    expect(state.setUserPhotoCalls).toHaveLength(1);
-    expect(state.setUserPhotoCalls[0]).toMatchObject({ path: "inline" });
+    expect(data.success).toBe(false);
+    expect(data.error).toBe("PHOTO_STORAGE_UNAVAILABLE");
+    expect(state.setUserPhotoCalls).toHaveLength(0);
   });
 });

@@ -37,10 +37,19 @@ function SourceMark({ mark }: { mark: LibraryResource["mark"] }) {
       return <BookMark />;
     case "rankly":
       return <RanklyDot />;
+    case "nyxen":
+      return <NyxenMark />;
   }
 }
 
 /* Lightweight inline marks — consistent, local, no external logo requests. */
+function NyxenMark() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" className="h-4 w-4 text-violet-600" aria-hidden="true">
+      <path d="M3 13V3l10 10V3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 function GlobeMark() {
   return (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="h-4 w-4" aria-hidden="true">

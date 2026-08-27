@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { AuditCheck, CheckStatus, PillarArea } from "@/types/audit";
-import { ChevronDown, ChevronUp, Check, AlertTriangle, AlertCircle, Copy } from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 
 interface DetailedChecksTableProps {
   checks: AuditCheck[];
@@ -168,33 +168,53 @@ export function DetailedChecksTable({ checks }: DetailedChecksTableProps) {
                       {chk.details || chk.description}
                     </p>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono pt-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs font-mono pt-2">
                       {chk.expected && (
                         <div className="p-2.5 bg-white border border-[#EFEFEA]">
-                          <span className="text-[#8C8C94] text-[10px] uppercase block mb-0.5">
+                          <span className="text-[#8C8C94] text-[10px] uppercase tracking-wider block mb-0.5">
                             Expected
                           </span>
-                          <span className="text-[#121214]">{chk.expected}</span>
+                          <span className="text-[#121214] break-words">{chk.expected}</span>
                         </div>
                       )}
 
                       {chk.actual && (
                         <div className="p-2.5 bg-white border border-[#EFEFEA]">
-                          <span className="text-[#8C8C94] text-[10px] uppercase block mb-0.5">
+                          <span className="text-[#8C8C94] text-[10px] uppercase tracking-wider block mb-0.5">
                             Detected
                           </span>
-                          <span className="text-[#121214] truncate block">{chk.actual}</span>
+                          <span className="text-[#121214] break-words">{chk.actual}</span>
                         </div>
                       )}
 
                       {!chk.actual && chk.value && (
                         <div className="p-2.5 bg-white border border-[#EFEFEA]">
-                          <span className="text-[#8C8C94] text-[10px] uppercase block mb-0.5">
-                            Measured Observation
+                          <span className="text-[#8C8C94] text-[10px] uppercase tracking-wider block mb-0.5">
+                            Observed Value
                           </span>
-                          <span className="text-[#121214] truncate block">{String(chk.value)}</span>
+                          <span className="text-[#121214] break-words">{String(chk.value)}</span>
                         </div>
                       )}
+
+                      <div className="p-2.5 bg-white border border-[#EFEFEA]">
+                        <span className="text-[#8C8C94] text-[10px] uppercase tracking-wider block mb-0.5">
+                          Signal Impact
+                        </span>
+                        <span className="text-[#121214] capitalize">
+                          {chk.impact} impact · {chk.effort ? `${chk.effort} effort` : "quick win"}
+                        </span>
+                      </div>
+
+                      <div className="p-2.5 bg-white border border-[#EFEFEA]">
+                        <span className="text-[#8C8C94] text-[10px] uppercase tracking-wider block mb-0.5">
+                          Audit Severity
+                        </span>
+                        <span className={`capitalize font-semibold ${
+                          chk.status === "error" ? "text-rose-700" : chk.status === "warning" ? "text-amber-700" : "text-emerald-700"
+                        }`}>
+                          {chk.severity}
+                        </span>
+                      </div>
                     </div>
 
                     {chk.recommendation && (

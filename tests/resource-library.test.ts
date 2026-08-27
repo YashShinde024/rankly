@@ -34,6 +34,7 @@ const ALLOWED_HOSTS = new Set([
   "developer.chrome.com",
   "wave.webaim.org",
   "developer.mozilla.org",
+  "nyxen.in",
 ]);
 
 const OFFICIAL_HOSTS = new Set([
@@ -46,6 +47,7 @@ const OFFICIAL_HOSTS = new Set([
   "www.w3.org",
   "validator.w3.org",
   "developer.chrome.com", // Chrome DevTools team — official Google documentation
+  "nyxen.in", // Nyxen studio — official Rankly publisher documentation
 ]);
 
 const CATEGORIES: Array<LibraryCategory | "all"> = [

@@ -55,16 +55,38 @@ function webpDimensions(b: Buffer): { width: number; height: number } | null {
 }
 
 function jpegDimensions(b: Buffer): { width: number; height: number } | null {
-  // Walk JPEG segments to find a Start-of-Frame marker (SOF0/SOF1/SOF2…).
   let i = 2;
-  while (i + 9 < b.length) {
-    if (b[i] !== 0xff) return null;
-    const marker = b[i + 1];
-    const len = b.readUInt16BE(i + 2);
-    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-      return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
+  while (i < b.length) {
+    // Skip fill / prefix 0xFF bytes
+    while (i < b.length && b[i] === 0xff) {
+      i++;
     }
-    i += 2 + len;
+    if (i >= b.length) return null;
+    const marker = b[i];
+    i++;
+
+    // SOI (0xD8) has no length
+    if (marker === 0xd8) continue;
+    // EOI (0xD9) or SOS (0xDA) halts header parsing
+    if (marker === 0xd9 || marker === 0xda) break;
+    // Restart markers (0xD0..0xD7) have no payload length
+    if (marker >= 0xd0 && marker <= 0xd7) continue;
+
+    // Need at least 2 bytes for segment length
+    if (i + 1 >= b.length) return null;
+    const len = b.readUInt16BE(i);
+
+    // SOF markers (SOF0..SOF15 except DHT 0xC4, JPG 0xC8, DAC 0xCC)
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (i + 5 >= b.length) return null;
+      // In SOF: len (2B at i), precision (1B at i+2), height (2B BE at i+3), width (2B BE at i+5)
+      const height = b.readUInt16BE(i + 3);
+      const width = b.readUInt16BE(i + 5);
+      return { width, height };
+    }
+
+    if (len < 2) return null;
+    i += len;
   }
   return null;
 }

@@ -8,6 +8,8 @@ Rankly audits any public URL and scores its discoverability across three pillars
 
 Each audit produces a shareable report (`/audit/RKL-XXXX…`) with per-check findings, category and pillar scores, a visibility radar, and prioritized recommendations (AI-generated via Google Gemini with a deterministic fallback). Reports can be exported as PDF.
 
+> 📖 **Full Technical Documentation**: See [`docs/SYSTEM_DOCUMENTATION.md`](docs/SYSTEM_DOCUMENTATION.md) for the complete architecture specification, rate limiting tables, Firestore schema, SSRF rules, and API reference.
+
 ## Tech stack
 
 | Layer | Technology |

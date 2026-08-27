@@ -1,0 +1,326 @@
+# Rankly — Comprehensive System Documentation & Technical Specification
+
+> **Version**: 1.0.0  
+> **Production Target**: `https://rankly.nyxen.in`  
+> **Maintainer / Studio**: Nyxen Studio (`https://nyxen.in`)  
+> **Lead Engineer**: Yash Shinde  
+> **Last Updated**: August 2026  
+
+---
+
+## Table of Contents
+
+1. [System Overview & Mission](#1-system-overview--mission)
+2. [Technology Stack & Infrastructure](#2-technology-stack--infrastructure)
+3. [Audit Engine & Visibility Pillars](#3-audit-engine--visibility-pillars)
+4. [Rate Limiting, Quotas & Abuse Prevention](#4-rate-limiting-quotas--abuse-prevention)
+5. [SSRF & Network Security Architecture](#5-ssrf--network-security-architecture)
+6. [Data Model & Firestore Schema](#6-data-model--firestore-schema)
+7. [Authentication, Guest Lifecycle & Account Management](#7-authentication-guest-lifecycle--account-management)
+8. [Search Growth, Routing & Content Graph](#8-search-growth-routing--content-graph)
+9. [Complete API Reference](#9-complete-api-reference)
+10. [Development, Testing & Deployment](#10-development-testing--deployment)
+
+---
+
+## 1. System Overview & Mission
+
+**Rankly** is an automated website intelligence and audit platform engineered for modern web discoverability across three distinct paradigms:
+
+- **SEO (Search Engine Optimization)**: Classical search crawlability, indexing signals, HTML metadata, heading topology, image attributes, internal/external link graphs, performance timings (TTFB), and social Open Graph tags.
+- **AEO (Answer Engine Optimization)**: Zero-click and direct answer readiness, question-oriented subheadings paired with concise 40–60 word answer summaries, and structured `FAQPage` Schema.org data.
+- **GEO (Generative Engine Optimization)**: Knowledge graph representation, entity clarity (`Organization`, `WebSite`, `sameAs` corroboration), quotable factual statements, data tables, and citation readiness for LLM RAG pipelines (ChatGPT, Gemini, Claude, Perplexity).
+
+Rankly enforces strict deterministic scoring rules, immutable evidence-based findings, and zero false claims or guaranteed ranking promises.
+
+---
+
+## 2. Technology Stack & Infrastructure
+
+| Layer | Component | Notes |
+| :--- | :--- | :--- |
+| **Framework** | Next.js 16.3.1 (App Router) | Turbopack compilation, React 19 Server & Client Components |
+| **Styling** | Tailwind CSS v4 | Custom design system, spectral gradients (`#2563EB → #8B5CF6 → #EC4899`) |
+| **Icons & Motion** | `lucide-react`, `framer-motion` | Micro-interactions with `@media (prefers-reduced-motion)` fallbacks |
+| **Parsing** | `cheerio`, `undici` | High-throughput server-side DOM parsing and DNS-pinned HTTP clients |
+| **AI / LLM** | `@google/genai` (Google Gemini) | Generates prioritized remediation advice; deterministic fallback on missing key |
+| **Database & Auth** | Google Cloud Firestore, Firebase Auth | Multi-tenant auth, atomic transactions, 7-day cooldowns, distributed rate limiters |
+| **Blob Storage** | `@vercel/blob` | Scalable profile avatar storage and durable audit snapshots |
+| **Testing** | Vitest | Unit, integration, and API contract test suites (28 files, 239+ tests) |
+| **Type System** | TypeScript 5 | Strict mode enabled, zero `any` leaks |
+
+---
+
+## 3. Audit Engine & Visibility Pillars
+
+### 3.1 Pipeline Flow
+```
+User / API Input (URL)
+   │
+   ▼
+1. Validation & SSRF Check ────► Reject Private IPs, Cloud Metadata, Malformed URLs
+   │
+   ▼
+2. Rate Limit Previews ────────► Non-consuming distributed peek (429 if exceeded)
+   │
+   ▼
+3. 7-Day Domain Cooldown ──────► Return existing audit if within 7 days (zero re-crawl)
+   │
+   ▼
+4. Atomic Rate Reservation ────► Multi-window distributed atomic write with rollback
+   │
+   ▼
+5. Safe HTTP Fetch ────────────► Custom DNS-pinned undici dispatcher (max 2.5MB, 12s timeout)
+   │
+   ▼
+6. Cheerio DOM Parser ─────────► Extract metadata, headings, images, links, JSON-LD schema
+   │
+   ▼
+7. Deterministic Check Rules ──► 50+ individual checks across SEO, AEO, and GEO
+   │
+   ▼
+8. Scorer & AI Remediation ────► Deterministic pillar weights + Gemini recommendations
+   │
+   ▼
+9. Persistence & Indexing ─────► Save audit to Firestore / Blob; update domain cooldown
+```
+
+### 3.2 Visibility Pillars & Checks
+
+1. **SEO Pillar (Classic Search)**:
+   - **Technical**: HTTP status code 200, response headers, canonical consistency, robots.txt directives, sitemap discovery, SSL/HTTPS enforcement, mobile viewport meta.
+   - **On-Page & Content**: Title tag (length 30–60 chars), meta description (length 120–160 chars), single H1 tag, logical heading hierarchy (H1 → H2 → H3), word count, image `alt` coverage and dimension attributes.
+   - **Links & Social**: Internal vs external link ratios (labeled as Page-Level signals), Open Graph tags (`og:title`, `og:description`, `og:image`, `og:url`), Twitter card metadata.
+
+2. **AEO Pillar (Answer Engines)**:
+   - **Question Subheadings**: Identifies question-formatted H2/H3 elements (`what`, `why`, `how`, `when`, `where`, `can`, `is`, `does`).
+   - **Direct Answer Proximity**: Evaluates whether an immediate concise summary paragraph (40–60 words) follows the question heading.
+   - **Structured Q&A**: Detects valid Schema.org `FAQPage` or `QAPage` JSON-LD blocks.
+
+3. **GEO Pillar (Generative Search & LLMs)**:
+   - **Entity Identity**: Validates Schema.org `Organization` or `WebSite` JSON-LD blocks with `name`, `url`, and official profile links (`sameAs`).
+   - **Knowledge Graph Clarity**: Detects unambiguous brand and product definitions.
+   - **Citable Context**: Analyzes presence of structured data tables (`<table>`), statistics, and clear factual statements.
+
+### 3.3 Scoring & Evidence Matrix
+- Every finding yields:
+  - `status`: `pass` | `warning` | `error`
+  - `severity`: `critical` | `warning` | `info`
+  - `impact`: `high` | `medium` | `low`
+  - `effort`: `low` | `medium` | `high`
+  - `expected`: Explicit expected technical state
+  - `actual` / `value`: Measurable detected observation
+  - `recommendation`: Actionable remediation instructions
+
+---
+
+## 4. Rate Limiting, Quotas & Abuse Prevention
+
+Rankly implements a **two-tier rate limiting architecture**:
+1. **Tier 1 (In-Memory Pre-filter)**: Instant rejection of high-frequency flood traffic per container instance.
+2. **Tier 2 (Distributed Firestore Bucket)**: Authoritative distributed rate limiting across all serverless instances with sliding window counters.
+
+### 4.1 Global Rate Limits Table
+
+| Endpoint / Action | Scope / Key | Limit | Window | Error Code | Failure Policy |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`POST /api/audit`** (Signed-in) | `audit-uid:<uid>` | **12 audits** | 1 Hour (60m) | `RATE_LIMITED` (429) | Fail Closed |
+| **`POST /api/audit`** (Signed-in) | `audit-ip:<ip>` | **20 audits** | 1 Hour (60m) | `RATE_LIMITED` (429) | Fail Closed |
+| **`POST /api/audit`** (Guest) | `audit-ip:<ip>` | **5 audits** | 1 Hour (60m) | `RATE_LIMITED` (429) | Fail Closed |
+| **`POST /api/audit`** (Guest) | `guest-audit-ip:<ip>` | **3 audits** | 24 Hours | `RATE_LIMITED` (429) | Fail Closed |
+| **Guest Profile Lifetime** | `guests/{guestId}` | **3 audits** | Lifetime | `GUEST_LIMIT_REACHED` (403) | Require Signup |
+| **Domain Cooldown** | `domains/{hostname}` | **1 crawl** | 7 Days (168h) | Returns Cached Audit (200) | Reuse report |
+| **Auth: Login** | `auth:<ip>:login:<sha256>` | **8 attempts** | 15 Minutes | `RATE_LIMITED` (429) | Fail Closed (Prod) |
+| **Auth: Login (IP)** | `auth-ip:<ip>:login` | **40 attempts** | 1 Hour | `RATE_LIMITED` (429) | Fail Closed (Prod) |
+| **Auth: Signup** | `auth:<ip>:signup:<sha256>` | **4 attempts** | 1 Hour | `RATE_LIMITED` (429) | Fail Closed (Prod) |
+| **Auth: Signup (IP)** | `auth-ip:<ip>:signup` | **10 attempts** | 1 Hour | `RATE_LIMITED` (429) | Fail Closed (Prod) |
+| **Auth: Password Reset** | `auth:<ip>:reset:<sha256>` | **3 attempts** | 1 Hour | `RATE_LIMITED` (429) | Fail Closed (Prod) |
+| **Auth: Password Reset (IP)** | `auth-ip:<ip>:reset` | **8 attempts** | 1 Hour | `RATE_LIMITED` (429) | Fail Closed (Prod) |
+| **Auth: Resend Verification** | `auth:<ip>:verifyResend:<sha256>` | **5 attempts** | 1 Hour | `RATE_LIMITED` (429) | Fail Closed (Prod) |
+| **Account Deactivate** | `acct-deactivate:<uid>` | **3 attempts** | 1 Hour | `RATE_LIMITED` (429) | Fail Closed (503) |
+| **Account Delete** | `acct-delete:<uid>` | **3 attempts** | 24 Hours | `RATE_LIMITED` (429) | Fail Closed (503) |
+| **Account Reactivate** | `acct-reactivate:<uid>` | **5 attempts** | 1 Hour | `RATE_LIMITED` (429) | Fail Closed (503) |
+| **Contact / Support Form** | `contact-ip:<ip>` | **5 messages** | 1 Hour | `RATE_LIMITED` (429) | Fail Open / Memory |
+
+### 4.2 Rate Limit Reservation & Rollback Protocol
+To protect user quota against failures that occur *after* rate checks:
+1. **Peek Phase (`peekRateLimit`)**: Non-consuming check. If limits are exceeded, responds with `429` immediately without burning quota.
+2. **Domain & Guest Validation**: Checks 7-day domain reuse or guest lifetime cap.
+3. **Atomic Reservation (`reserveRateLimits`)**: Atomically increments all active windows. If any window fails, all previously incremented windows in the reservation are refunded via `refundRateLimit`.
+4. **Post-Fetch Rollback**: If a target URL encounters fatal DNS failure, SSRF rejection, or fetch timeout, quota is automatically rolled back.
+
+---
+
+## 5. SSRF & Network Security Architecture
+
+Rankly implements zero-trust outbound fetching:
+1. **Protocol Restriction**: Only `http:` and `https:` protocols are accepted.
+2. **Hostname Validation**: Rejects `localhost`, `.local`, `.internal`, `.arpa`, and plain IP addresses.
+3. **DNS-Pinning & IP Inspection**: Resolves target hostnames before socket connection. If resolved IP matches:
+   - Private IPv4 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `0.0.0.0/8`)
+   - Cloud Instance Metadata (`169.254.169.254`, `fd00:ec2::/32`)
+   - Private/Link-Local IPv6 (`::1`, `fc00::/7`, `fe80::/10`)
+   → The connection is terminated with `400 SSRF_BLOCKED`.
+4. **Redirect Budget**: Max 5 redirects; each intermediate hop is re-validated against the SSRF filter.
+5. **Payload Caps**:
+   - Outbound HTML response: Max **2.5 MB** (stream truncated).
+   - Inbound JSON API payload: Max **16 KB**.
+   - Profile photo upload: Max **10 MB**.
+
+---
+
+## 6. Data Model & Firestore Schema
+
+```
+firestore/
+├── audits/
+│   └── {auditId}                  # Document ID: "RKL-" + 12 hex chars
+│       ├── id: string
+│       ├── url: string
+│       ├── domain: string         # Canonical normalized hostname
+│       ├── score: number          # 0 - 100 overall score
+│       ├── scores: { seo, aeo, geo }
+│       ├── checks: AuditCheck[]
+│       ├── ownerUid: string | null
+│       ├── guestId: string | null
+│       ├── createdAt: Timestamp
+│       └── expiresAt: Timestamp   # 30-day retention index
+│
+├── users/
+│   └── {uid}                      # Firebase Auth UID
+│       ├── uid: string
+│       ├── email: string
+│       ├── displayName: string | null
+│       ├── photoURL: string | null
+│       ├── photoPath: string | null
+│       ├── status: "active" | "deactivated"
+│       ├── links: Array<{ id, title, url }>
+│       ├── createdAt: Timestamp
+│       └── updatedAt: Timestamp
+│
+├── domains/
+│   └── {canonicalHostname}       # e.g., "example.com"
+│       ├── hostname: string
+│       ├── latestAuditId: string
+│       ├── lastAuditAt: Timestamp
+│       └── nextAllowedAt: Timestamp # 7 days after lastAuditAt
+│
+├── guests/
+│   └── {guestId}                  # Signed guest cookie ID
+│       ├── guestId: string
+│       ├── auditCount: number     # Max 3 audits
+│       ├── auditIds: string[]
+│       └── createdAt: Timestamp
+│
+└── rate_limits/
+    └── {rateKey}                  # e.g., "audit-uid:abc", "auth-ip:1.2.3.4"
+        ├── count: number
+        ├── windowStart: Timestamp
+        └── expiresAt: Timestamp
+```
+
+---
+
+## 7. Authentication, Guest Lifecycle & Account Management
+
+### 7.1 Guest Experience
+- First-time visitors receive an httpOnly signed cookie (`GUEST_COOKIE_SECRET`).
+- Guests can run up to **3 lifetime audits** without creating an account.
+- When a guest signs up or logs in, any existing guest audits in their current session are automatically claimed into their user profile via `POST /api/audits/link-guest`.
+
+### 7.2 Account Lifecycle
+- **Deactivation (`POST /api/account/deactivate`)**: Marks user profile as `deactivated`. Blocks subsequent audit generation while keeping audit history preserved.
+- **Reactivation (`POST /api/account/reactivate`)**: Allows deactivated users to self-reactivate upon sign-in.
+- **Permanent Deletion (`POST /api/account/delete`)**: Deletes avatar from Vercel Blob, removes owned audits from Firestore, deletes Firestore profile, and deletes the Firebase Auth record.
+
+---
+
+## 8. Search Growth, Routing & Content Graph
+
+### 8.1 Search-Intent Landing Pages
+Rankly provides 8 distinct, content-rich landing pages targeting specific search intents:
+- `/website-analyzer`: Full-spectrum website visibility audit.
+- `/seo-analyzer`: Technical, metadata, and HTML crawler auditing.
+- `/aeo-analyzer`: Question subheadings and direct answer extraction.
+- `/geo-analyzer`: Generative entity clarity and Schema.org graphs.
+- `/seo-audit`: Actionable technical SEO auditing checklist and tool.
+- `/aeo-audit`: Answer engine optimization framework.
+- `/geo-audit`: AI visibility and RAG ingestion assessment.
+- `/ai-visibility`: Deep-dive into AI search mechanics.
+
+### 8.2 Editorial Blog
+- `/blog`: Blog listing with category tags and reading times.
+- `/blog/seo-vs-aeo-vs-geo-optimization`: Editorial comparison of SEO, AEO, and GEO.
+- `/blog/how-ai-systems-understand-websites`: Technical guide on AI entity parsing and context chunking.
+- All posts feature dynamic `generateStaticParams`, Open Graph, `Article` JSON-LD schema, and `BreadcrumbList` schema.
+
+### 8.3 Curated Resource Library
+- `/resources`: Resource directory.
+- `/resources/library/[id]`: Individual guides including official Google Search Central docs, Schema.org references, WebAIM WAVE tools, and the featured Nyxen AI Visibility guide.
+- `/resources/[category]/[slug]`: In-depth Rankly technical checklists.
+
+---
+
+## 9. Complete API Reference
+
+### Audits
+- **`POST /api/audit`**
+  - **Body**: `{ "url": "https://example.com", "goal"?: "grow_traffic" | "fix_issues" | "monitor", "websiteType"?: "saas" | "ecommerce" | "blog" | "agency" | "other" }`
+  - **Headers**: `Authorization: Bearer <FirebaseToken>` (optional for guests)
+  - **Status Codes**: `200` (Success / Cooldown reuse), `400` (Invalid URL / SSRF), `413` (Payload too large), `415` (Non-JSON), `429` (Rate limited), `503` (Storage down).
+
+- **`GET /api/audit/[id]`**
+  - Returns stored audit report JSON by ID (`RKL-XXXX`).
+
+- **`GET /api/audit/[id]/pdf`**
+  - Generates print-ready HTML/PDF representation of the audit.
+
+### Account & Profile
+- **`GET /api/me/profile`**: Fetch current user profile.
+- **`PATCH /api/me/profile`**: Update display name, profile links.
+- **`POST /api/me/photo`**: Upload 512×512 square profile photo (Vercel Blob).
+- **`DELETE /api/me/photo`**: Delete custom avatar.
+- **`GET /api/me/reports`**: List audits owned by authenticated user.
+- **`POST /api/account/deactivate`**: Deactivate account.
+- **`POST /api/account/reactivate`**: Reactivate account.
+- **`POST /api/account/delete`**: Irrevocably delete account and owned resources.
+
+### Utility & Support
+- **`POST /api/auth/gate`**: Pre-auth brute force brake (`login`, `signup`, `reset`, `verifyResend`).
+- **`POST /api/contact`**: Submit feedback or issue report with honeypot validation.
+- **`GET /api/health`**: Service health probe.
+- **`GET /api/diag/net`**: Network diagnostic probe (requires `x-diag-key`).
+
+---
+
+## 10. Development, Testing & Deployment
+
+### Commands
+
+```bash
+# Development server (Turbopack)
+npm run dev
+
+# Full test suite execution (Vitest)
+npm test
+
+# Watch mode testing
+npm run test:watch
+
+# TypeScript type checking
+npx tsc --noEmit
+
+# Code linting
+npm run lint
+
+# Production compilation
+npm run build
+```
+
+### CI / CD Verification Checklist
+Before deploying to production:
+1. `npm test` — Ensure all 28 test suites (239+ tests) pass.
+2. `npx tsc --noEmit` — Ensure 0 type errors.
+3. `npm run lint` — Ensure 0 ESLint errors.
+4. `npm run build` — Verify static generation (`SSG`) of all 65 routes.
+5. Deploy to Vercel with configured environment variables.
