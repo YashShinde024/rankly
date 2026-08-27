@@ -27,20 +27,20 @@ describe("Rankly Editorial Blog", () => {
     }
   });
 
-  it("Article 1 covers SEO vs AEO vs GEO and links to analyzers", () => {
-    const p1 = getBlogPost("seo-vs-aeo-vs-geo-optimization");
+  it("Article 1 covers Why We Built Rankly and links to analyzers", () => {
+    const p1 = getBlogPost("why-we-built-rankly");
     expect(p1).toBeDefined();
-    expect(p1!.title).toContain("SEO vs AEO vs GEO");
+    expect(p1!.title).toContain("Why We Built Rankly");
     expect(p1!.relatedAnalyzers.map((a) => a.href)).toContain("/seo-analyzer");
     expect(p1!.relatedAnalyzers.map((a) => a.href)).toContain("/aeo-analyzer");
     expect(p1!.relatedAnalyzers.map((a) => a.href)).toContain("/geo-analyzer");
     expect(p1!.relatedAnalyzers.map((a) => a.href)).toContain("/website-analyzer");
   });
 
-  it("Article 2 covers How AI Systems Understand a Website and links to GEO/AEO/AI visibility", () => {
-    const p2 = getBlogPost("how-ai-systems-understand-websites");
+  it("Article 2 covers SEO vs AEO vs GEO and links to GEO/AEO/AI visibility", () => {
+    const p2 = getBlogPost("seo-vs-aeo-vs-geo-guide");
     expect(p2).toBeDefined();
-    expect(p2!.title).toContain("How AI Systems Understand a Website");
+    expect(p2!.title).toContain("SEO vs AEO vs GEO");
     expect(p2!.relatedAnalyzers.map((a) => a.href)).toContain("/geo-analyzer");
     expect(p2!.relatedAnalyzers.map((a) => a.href)).toContain("/aeo-analyzer");
     expect(p2!.relatedAnalyzers.map((a) => a.href)).toContain("/ai-visibility");

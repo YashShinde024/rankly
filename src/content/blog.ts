@@ -61,13 +61,13 @@ export interface BlogPost extends BlogPostMeta {
 
 export const BLOG_POSTS: BlogPost[] = [
   {
-    slug: "seo-vs-aeo-vs-geo-optimization",
-    title: "SEO vs AEO vs GEO: What Should a Website Optimize for?",
+    slug: "why-we-built-rankly",
+    title: "Why We Built Rankly: Rethinking Website Visibility for Search, Answers, and AI",
     description:
-      "A practical comparison of classical search, answer engine extraction, and generative AI discoverability — and how to build a coherent optimization strategy across all three.",
+      "The web has changed from simple keyword indexing to complex answer extraction and generative AI synthesis. Here is why we built Rankly to give builders deterministic, actionable visibility intelligence.",
     date: "2026-08-27",
     readingMinutes: 7,
-    tag: "geo",
+    tag: "product",
     author: {
       name: "Yash Shinde",
       role: "Lead Engineer, Rankly",
@@ -83,16 +83,16 @@ export const BLOG_POSTS: BlogPost[] = [
       },
       {
         type: "h2",
-        id: "understanding-the-three-paradigms",
-        text: "Understanding the Three Discovery Systems",
+        id: "the-shift-to-multi-engine-visibility",
+        text: "The Shift to Multi-Engine Visibility",
       },
       {
         type: "p",
-        text: "Each optimization discipline addresses a different mechanism in how automated systems parse and present your website's knowledge:",
+        text: "Modern web discoverability spans three distinct paradigms that every production website must address simultaneously:",
       },
       {
         type: "table",
-        headers: ["System", "Primary Target", "Core Mechanism", "Primary Metric"],
+        headers: ["Paradigm", "Target System", "Key Mechanics", "Primary Metric"],
         rows: [
           [
             "SEO (Search Engine Optimization)",
@@ -116,94 +116,44 @@ export const BLOG_POSTS: BlogPost[] = [
       },
       {
         type: "h2",
-        id: "where-the-signals-overlap",
-        text: "Where the Signals Overlap: The Technical Bedrock",
+        id: "why-deterministic-auditing-matters",
+        text: "Why Deterministic Auditing Matters",
       },
       {
         type: "p",
-        text: "It is tempting to treat SEO, AEO, and GEO as isolated strategies handled by different teams. In practice, they share a common dependency chain: no AI system can cite a page that crawler bots cannot access or parse.",
+        text: "Most SEO tools provide bloated scores based on black-box heuristics or promise guaranteed ranking positions. We built Rankly with a different philosophy: strict deterministic scoring rules, immutable evidence-based findings, and zero false claims.",
       },
       {
         type: "ul",
         items: [
           {
-            strong: "Crawlability & HTML Hygiene:",
-            text: "Clean semantic HTML, valid response status codes (HTTP 200), canonical consistency, and permissive robots.txt rules are mandatory across all three systems.",
+            strong: "Zero Speculative Claims:",
+            text: "Rankly measures what is verifiably present in your public DOM, headers, and robots/sitemap directives.",
           },
           {
-            strong: "Semantic Heading Architecture:",
-            text: "Organized H1 → H2 → H3 hierarchy helps search engines understand topical relevance while allowing answer engines and LLM parsers to chunk text into coherent sub-topics.",
+            strong: "Three-Pillar Analysis:",
+            text: "Every audit breaks findings into SEO, AEO, and GEO pillars so engineering and marketing teams know exactly which layer to fix.",
           },
           {
-            strong: "Structured Data Validation:",
-            text: "Schema.org JSON-LD blocks (Organization, WebSite, Article, FAQPage) provide deterministic context that eliminates ambiguity for both traditional indexers and RAG pipelines.",
-          },
-        ],
-      },
-      {
-        type: "h2",
-        id: "what-should-you-optimize-for",
-        text: "What Should Your Website Prioritize?",
-      },
-      {
-        type: "p",
-        text: "Prioritization depends on your website's primary function and how visitors seek solutions in your domain:",
-      },
-      {
-        type: "ul",
-        items: [
-          {
-            strong: "Informational & Editorial Sites:",
-            text: "Balance classic SEO for discovery with AEO and GEO formatting. Place clear summary answers beneath question headings so both human readers and automated parsers extract the key takeaways instantly.",
-          },
-          {
-            strong: "SaaS & Product Companies:",
-            text: "Focus heavily on GEO entity clarity and structured schema. Ensure your brand name, core capabilities, integrations, and target use-cases are unambiguously defined across your homepage, documentation, and external references.",
-          },
-          {
-            strong: "Documentation & Developer Portals:",
-            text: "Emphasize AEO structure: step-by-step procedures, parameter definition tables, and concise code snippets with explicit prerequisites.",
+            strong: "Actionable Fixes with Code Snippets:",
+            text: "Findings include precise remediation instructions, expected vs actual values, and code examples for Schema.org JSON-LD.",
           },
         ],
       },
       {
         type: "callout",
-        title: "Deterministic Auditing",
-        text: "Rather than guessing how search and AI systems evaluate your pages, run a deterministic audit to inspect your actual public signals.",
+        title: "Test Your Website Live",
+        text: "Inspect your website across SEO, AEO, and GEO signals in under 15 seconds.",
         link: { href: "/website-analyzer", label: "Open Website Analyzer →" },
       },
       {
         type: "h2",
-        id: "how-to-audit-your-foundations",
-        text: "How to Measure Your Current Readiness",
+        id: "the-road-ahead",
+        text: "The Road Ahead for Modern Web Discovery",
       },
       {
         type: "p",
-        text: "Before investing in specialized content campaigns, verify that your technical foundation is sound. Check for canonical mismatches, missing or invalid schema blocks, slow server response timings, and heading gaps that prevent clean text chunking.",
-      },
-      {
-        type: "p",
-        text: "Rankly's audit suite breaks these checks into explicit, measurable findings across each domain:",
-      },
-      {
-        type: "ul",
-        items: [
-          {
-            strong: "Technical & On-Page SEO:",
-            text: "Inspect metadata, canonical URLs, headings, image alt attributes, and crawl directives with the ",
-            link: { href: "/seo-analyzer", label: "SEO Analyzer" },
-          },
-          {
-            strong: "Question & Answer Readiness:",
-            text: "Evaluate question-oriented headings and direct paragraph proximity with the ",
-            link: { href: "/aeo-analyzer", label: "AEO Analyzer" },
-          },
-          {
-            strong: "Entity Clarity & Generative Discoverability:",
-            text: "Check Organization identity, schema completeness, and citation readiness with the ",
-            link: { href: "/geo-analyzer", label: "GEO Analyzer" },
-          },
-        ],
+        text: "As generative search engines evolve, the websites that win will be those that provide clear, unambiguous, machine-readable facts and high-quality human answers. Rankly is designed to be the single source of truth for your technical visibility stack.",
       },
     ],
     relatedAnalyzers: [
@@ -247,13 +197,13 @@ export const BLOG_POSTS: BlogPost[] = [
     ],
   },
   {
-    slug: "how-ai-systems-understand-websites",
-    title: "How AI Systems Understand a Website: Entity, Answers and Context",
+    slug: "seo-vs-aeo-vs-geo-guide",
+    title: "SEO vs AEO vs GEO: A Practical Guide to Modern Website Visibility",
     description:
-      "A deep dive into how large language models, retrieval pipelines, and answer engines transform unstructured web pages into unambiguous entities and citable knowledge.",
+      "A deep dive into how classical search engines, answer engines, and LLM RAG pipelines transform unstructured web pages into unambiguous entities and citable knowledge.",
     date: "2026-08-27",
-    readingMinutes: 6,
-    tag: "aeo",
+    readingMinutes: 8,
+    tag: "geo",
     author: {
       name: "Yash Shinde",
       role: "Lead Engineer, Rankly",

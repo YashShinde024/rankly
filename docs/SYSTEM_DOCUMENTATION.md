@@ -124,12 +124,16 @@ Rankly implements a **two-tier rate limiting architecture**:
 
 | Endpoint / Action | Scope / Key | Limit | Window | Error Code | Failure Policy |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`POST /api/audit`** (Signed-in) | `audit-uid:<uid>` | **12 audits** | 1 Hour (60m) | `RATE_LIMITED` (429) | Fail Closed |
-| **`POST /api/audit`** (Signed-in) | `audit-ip:<ip>` | **20 audits** | 1 Hour (60m) | `RATE_LIMITED` (429) | Fail Closed |
-| **`POST /api/audit`** (Guest) | `audit-ip:<ip>` | **5 audits** | 1 Hour (60m) | `RATE_LIMITED` (429) | Fail Closed |
-| **`POST /api/audit`** (Guest) | `guest-audit-ip:<ip>` | **3 audits** | 24 Hours | `RATE_LIMITED` (429) | Fail Closed |
+| **`POST /api/audit`** (Signed-in) | `audit-uid:<uid>` | **5 audits** | 1 Hour (60m) | `RATE_LIMITED` (429) | Fail Closed |
+| **`POST /api/audit`** (Signed-in IP) | `audit-ip:<ip>` | **10 audits** | 1 Hour (60m) | `RATE_LIMITED` (429) | Fail Closed |
+| **`POST /api/audit`** (Signed-in Pacing) | `audit-pacing-uid:<uid>` | **1 audit** | 2 Minutes | `RATE_LIMITED` (429) | Fail Closed |
+| **`POST /api/audit`** (Guest IP) | `audit-ip:<ip>` | **2 audits** | 1 Hour (60m) | `RATE_LIMITED` (429) | Fail Closed |
+| **`POST /api/audit`** (Guest Daily) | `guest-audit-ip:<ip>` | **2 audits** | 24 Hours | `RATE_LIMITED` (429) | Fail Closed |
+| **`POST /api/audit`** (Guest Pacing) | `audit-pacing-ip:<ip>` | **1 audit** | 2 Minutes | `RATE_LIMITED` (429) | Fail Closed |
 | **Guest Profile Lifetime** | `guests/{guestId}` | **3 audits** | Lifetime | `GUEST_LIMIT_REACHED` (403) | Require Signup |
-| **Domain Cooldown** | `domains/{hostname}` | **1 crawl** | 7 Days (168h) | Returns Cached Audit (200) | Reuse report |
+| **Gemini AI Safety Cap (Hour)** | `gemini-app-hour:global` | **5 calls** | 1 Hour (60m) | Graceful Deterministic Fallback | Fail Open (AI) |
+| **Gemini AI Safety Cap (Day)** | `gemini-app-day:global` | **50 calls** | 24 Hours | Graceful Deterministic Fallback | Fail Open (AI) |
+| **Domain Cooldown** | `domains/{hostname}` | **1 crawl** | 7 Days (168h) | Returns Cached Audit (200) | Reuse report (0 quota) |
 | **Auth: Login** | `auth:<ip>:login:<sha256>` | **8 attempts** | 15 Minutes | `RATE_LIMITED` (429) | Fail Closed (Prod) |
 | **Auth: Login (IP)** | `auth-ip:<ip>:login` | **40 attempts** | 1 Hour | `RATE_LIMITED` (429) | Fail Closed (Prod) |
 | **Auth: Signup** | `auth:<ip>:signup:<sha256>` | **4 attempts** | 1 Hour | `RATE_LIMITED` (429) | Fail Closed (Prod) |
@@ -140,7 +144,7 @@ Rankly implements a **two-tier rate limiting architecture**:
 | **Account Deactivate** | `acct-deactivate:<uid>` | **3 attempts** | 1 Hour | `RATE_LIMITED` (429) | Fail Closed (503) |
 | **Account Delete** | `acct-delete:<uid>` | **3 attempts** | 24 Hours | `RATE_LIMITED` (429) | Fail Closed (503) |
 | **Account Reactivate** | `acct-reactivate:<uid>` | **5 attempts** | 1 Hour | `RATE_LIMITED` (429) | Fail Closed (503) |
-| **Contact / Support Form** | `contact-ip:<ip>` | **5 messages** | 1 Hour | `RATE_LIMITED` (429) | Fail Open / Memory |
+| **Contact / Support (Primary)** | Client Mailto Flow | Unlimited | Client-side | N/A | Opens mail client / copy email |
 
 ### 4.2 Rate Limit Reservation & Rollback Protocol
 To protect user quota against failures that occur *after* rate checks:
@@ -250,8 +254,8 @@ Rankly provides 8 distinct, content-rich landing pages targeting specific search
 
 ### 8.2 Editorial Blog
 - `/blog`: Blog listing with category tags and reading times.
-- `/blog/seo-vs-aeo-vs-geo-optimization`: Editorial comparison of SEO, AEO, and GEO.
-- `/blog/how-ai-systems-understand-websites`: Technical guide on AI entity parsing and context chunking.
+- `/blog/why-we-built-rankly`: "Why We Built Rankly: Rethinking Website Visibility for Search, Answers, and AI".
+- `/blog/seo-vs-aeo-vs-geo-guide`: "SEO vs AEO vs GEO: A Practical Guide to Modern Website Visibility".
 - All posts feature dynamic `generateStaticParams`, Open Graph, `Article` JSON-LD schema, and `BreadcrumbList` schema.
 
 ### 8.3 Curated Resource Library
