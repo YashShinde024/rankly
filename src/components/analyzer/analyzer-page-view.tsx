@@ -10,6 +10,9 @@ import {
   Globe,
   HelpCircle,
   ShieldCheck,
+  CheckCircle2,
+  AlertTriangle,
+  Layers,
 } from "lucide-react";
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
@@ -56,7 +59,7 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
   const webAppSchema = {
     "@context": "https://schema.org",
     "@type": "WebApplication",
-    name: `Rankly — ${page.metaTitle.split(":")[0]}`,
+    name: `Rankly — ${page.metaTitle.split("—")[0].trim()}`,
     url: `${RANKLY_SITE_URL}/${page.slug}`,
     applicationCategory: "BusinessApplication",
     operatingSystem: "Web",
@@ -211,7 +214,7 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
         </header>
 
         <main className="mx-auto max-w-5xl px-5 sm:px-6 py-16 sm:py-24 space-y-20">
-          {/* DEFINITION SECTION */}
+          {/* DEFINITION SECTION (AEO Question-to-Answer structure) */}
           <section aria-labelledby="definition-heading" className="grid gap-6 md:grid-cols-[240px_1fr] items-start border-b border-[#EFEFEA] pb-16">
             <div>
               <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">01 / Definition</span>
@@ -219,8 +222,15 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
                 {page.definition.heading}
               </h2>
             </div>
-            <div className="text-sm sm:text-base text-[#3B3B40] leading-relaxed max-w-2xl">
-              <p>{page.definition.body}</p>
+            <div className="text-sm sm:text-base text-[#3B3B40] leading-relaxed max-w-2xl space-y-4">
+              <p className="font-normal text-[#121214] bg-[#F4F4F0]/60 p-4 border-l-2 border-[#121214]">
+                {page.definition.body}
+              </p>
+              {page.definition.expanded && (
+                <p className="text-[#66666E]">
+                  {page.definition.expanded}
+                </p>
+              )}
             </div>
           </section>
 
@@ -237,17 +247,92 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
               {page.checks.map((check, idx) => (
                 <div
                   key={check.title}
-                  className="border border-[#EFEFEA] bg-white p-6 space-y-2 hover:border-[#D4D4D0] transition-colors"
+                  className="border border-[#EFEFEA] bg-white p-6 space-y-2.5 hover:border-[#D4D4D0] transition-colors flex flex-col justify-between"
                 >
-                  <span className="font-mono text-[10px] text-[#B9B9B4] block">
-                    {String(idx + 1).padStart(2, "0")}
-                  </span>
-                  <h3 className="text-base font-medium text-[#121214]">{check.title}</h3>
-                  <p className="text-xs sm:text-sm text-[#66666E] leading-relaxed">{check.description}</p>
+                  <div>
+                    <span className="font-mono text-[10px] text-[#B9B9B4] block">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    <h3 className="mt-1 text-base font-medium text-[#121214]">{check.title}</h3>
+                    <p className="mt-2 text-xs sm:text-sm text-[#66666E] leading-relaxed">{check.description}</p>
+                  </div>
+                  {check.detail && (
+                    <p className="pt-2 border-t border-[#F5F5F0] font-mono text-[11px] text-[#8C8C94] leading-normal">
+                      {check.detail}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
           </section>
+
+          {/* METHODOLOGY & DISTINCTIONS (If present) */}
+          {page.methodology && page.methodology.length > 0 && (
+            <section aria-labelledby="methodology-heading" className="space-y-8 border-b border-[#EFEFEA] pb-16">
+              <div>
+                <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">03 / Methodological Framework</span>
+                <h2 id="methodology-heading" className="mt-2 text-2xl sm:text-3xl font-light text-[#121214] tracking-tight">
+                  {page.methodologyHeading || "How this fits into modern website visibility"}
+                </h2>
+              </div>
+
+              <div className="grid gap-6 sm:grid-cols-2">
+                {page.methodology.map((m, idx) => (
+                  <div key={idx} className="border border-[#EFEFEA] bg-white p-6 space-y-2.5">
+                    <div className="flex items-center gap-2">
+                      <Layers className="h-4 w-4 text-violet-700 shrink-0" />
+                      <h3 className="text-sm font-medium text-[#121214]">{m.title}</h3>
+                    </div>
+                    <p className="text-xs sm:text-sm text-[#66666E] leading-relaxed">{m.description}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* COMMON MISTAKES & HOW TO FIX THEM (If present) */}
+          {page.commonMistakes && page.commonMistakes.length > 0 && (
+            <section aria-labelledby="mistakes-heading" className="space-y-8 border-b border-[#EFEFEA] pb-16">
+              <div>
+                <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">04 / Pitfalls & Corrections</span>
+                <h2 id="mistakes-heading" className="mt-2 text-2xl sm:text-3xl font-light text-[#121214] tracking-tight">
+                  {page.commonMistakesHeading || "Common mistakes and how to fix them"}
+                </h2>
+              </div>
+
+              <div className="space-y-4">
+                {page.commonMistakes.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="border border-[#EFEFEA] bg-white p-5 sm:p-6 grid gap-4 md:grid-cols-2 items-start"
+                  >
+                    <div className="flex items-start gap-3">
+                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-mono text-[10px] uppercase tracking-widest text-amber-700 font-semibold block">
+                          Common Mistake
+                        </span>
+                        <p className="mt-1 text-xs sm:text-sm text-[#121214] font-medium leading-relaxed">
+                          {item.mistake}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-3 border-t md:border-t-0 md:border-l border-[#EFEFEA] pt-3 md:pt-0 md:pl-6">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-mono text-[10px] uppercase tracking-widest text-emerald-700 font-semibold block">
+                          Recommended Fix
+                        </span>
+                        <p className="mt-1 text-xs sm:text-sm text-[#66666E] leading-relaxed">
+                          {item.fix}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* SCORING & BOUNDARIES */}
           <section aria-labelledby="scoring-heading" className="grid gap-8 lg:grid-cols-2 border-b border-[#EFEFEA] pb-16">
@@ -288,7 +373,7 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
           {/* HOW TO RUN AN ANALYSIS / AUDIT */}
           <section aria-labelledby="steps-heading" className="space-y-8 border-b border-[#EFEFEA] pb-16">
             <div>
-              <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">03 / Recommended Workflow</span>
+              <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">05 / Recommended Workflow</span>
               <h2 id="steps-heading" className="mt-2 text-2xl sm:text-3xl font-light text-[#121214] tracking-tight">
                 {page.stepsHeading}
               </h2>
@@ -310,7 +395,7 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
           {page.resources.length > 0 && (
             <section aria-labelledby="resources-heading" className="space-y-8 border-b border-[#EFEFEA] pb-16">
               <div>
-                <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">04 / Practical Reference</span>
+                <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">06 / Practical Reference</span>
                 <h2 id="resources-heading" className="mt-2 text-2xl sm:text-3xl font-light text-[#121214] tracking-tight">
                   Relevant guides and checklists
                 </h2>
@@ -345,7 +430,7 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
           {/* SIBLING TOPICAL CLUSTER */}
           <section aria-labelledby="cluster-heading" className="space-y-8 border-b border-[#EFEFEA] pb-16">
             <div>
-              <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">05 / Topic Graph</span>
+              <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">07 / Topic Graph</span>
               <h2 id="cluster-heading" className="mt-2 text-2xl sm:text-3xl font-light text-[#121214] tracking-tight">
                 Explore related visibility analyzers
               </h2>
@@ -365,7 +450,7 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
                       {relPage.eyebrow.replace("Rankly / ", "")}
                     </span>
                     <h3 className="text-sm font-medium text-[#121214] group-hover:underline underline-offset-2 line-clamp-1">
-                      {relPage.metaTitle.split(":")[0]}
+                      {relPage.metaTitle.split("—")[0].trim()}
                     </h3>
                     <p className="text-xs text-[#66666E] line-clamp-2 leading-relaxed">
                       {relPage.description}
@@ -379,7 +464,7 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
           {/* FREQUENTLY ASKED QUESTIONS */}
           <section aria-labelledby="faq-heading" className="space-y-8">
             <div>
-              <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">06 / Questions & Clarifications</span>
+              <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">08 / Questions & Clarifications</span>
               <h2 id="faq-heading" className="mt-2 text-2xl sm:text-3xl font-light text-[#121214] tracking-tight">
                 Frequently asked questions
               </h2>
@@ -404,11 +489,13 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
                         aria-hidden="true"
                       />
                     </button>
-                    {isOpen && (
-                      <div className="px-6 pb-5 pt-1 text-xs sm:text-sm text-[#66666E] leading-relaxed border-t border-[#F5F5F0] bg-[#FAFAF8]">
-                        <p>{faq.answer}</p>
-                      </div>
-                    )}
+                    <div
+                      className={`px-6 pb-5 pt-1 text-xs sm:text-sm text-[#66666E] leading-relaxed border-t border-[#F5F5F0] bg-[#FAFAF8] ${
+                        isOpen ? "block" : "hidden"
+                      }`}
+                    >
+                      <p>{faq.answer}</p>
+                    </div>
                   </div>
                 );
               })}

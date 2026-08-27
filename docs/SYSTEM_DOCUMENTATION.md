@@ -242,26 +242,27 @@ firestore/
 ## 8. Search Growth, Routing & Content Graph
 
 ### 8.1 Search-Intent Landing Pages
-Rankly provides 8 distinct, content-rich landing pages targeting specific search intents:
-- `/website-analyzer`: Full-spectrum website visibility audit.
-- `/seo-analyzer`: Technical, metadata, and HTML crawler auditing.
-- `/aeo-analyzer`: Question subheadings and direct answer extraction.
-- `/geo-analyzer`: Generative entity clarity and Schema.org graphs.
-- `/seo-audit`: Actionable technical SEO auditing checklist and tool.
-- `/aeo-audit`: Answer engine optimization framework.
-- `/geo-audit`: AI visibility and RAG ingestion assessment.
-- `/ai-visibility`: Deep-dive into AI search mechanics.
+Rankly provides 8 distinct, content-rich landing pages targeting specific search intents without keyword cannibalization:
+- `/website-analyzer`: `Website Analyzer — SEO, AEO & GEO Visibility Audit | Rankly` (Broad intent combining all three discovery paradigms).
+- `/seo-analyzer`: `SEO Analyzer — Technical Website Visibility Checker | Rankly` (Technical on-page, crawlability, and metadata diagnostic).
+- `/aeo-analyzer`: `AEO Analyzer — Answer Engine Optimization & Question Readiness Checker | Rankly` (Question-to-answer architecture, direct answer proximity, and extractability).
+- `/geo-analyzer`: `GEO Analyzer — Generative Visibility & Entity Clarity Checker | Rankly` (Entity clarity, Organization schema, sameAs links, and structured context).
+- `/seo-audit`: `SEO Audit — Technical Website Diagnostic & Remediation Guide | Rankly` (Remediation prioritization, root cause diagnosis, and foundational ceilings).
+- `/aeo-audit`: `AEO Audit — Answer Engine Optimization Diagnostic Framework | Rankly` (Answer readiness framework, question coverage, and visible FAQ synchronization).
+- `/geo-audit`: `GEO Audit — Generative Engine Visibility Diagnostic & Entity Framework | Rankly` (Entity disambiguation, knowledge graph corroboration, and attribution markers).
+- `/ai-visibility`: `AI Visibility — Generative Search, Entity Recognition & Discoverability Guide | Rankly` (Educational guide on AI search retrieval, vector chunking, and RAG pipelines).
 
 ### 8.2 Editorial Blog
-- `/blog`: Blog listing with category tags and reading times.
+- `/blog`: `Editorial Blog — Search, Answers & AI Visibility | Rankly` (Blog index with category tags and reading times).
 - `/blog/why-we-built-rankly`: "Why We Built Rankly: Rethinking Website Visibility for Search, Answers, and AI".
-- `/blog/seo-vs-aeo-vs-geo-guide`: "SEO vs AEO vs GEO: A Practical Guide to Modern Website Visibility".
+- `/blog/seo-vs-aeo-vs-geo-guide`: "SEO, AEO and GEO: A Practical Framework for Modern Website Visibility".
 - All posts feature dynamic `generateStaticParams`, Open Graph, `Article` JSON-LD schema, and `BreadcrumbList` schema.
 
-### 8.3 Curated Resource Library
-- `/resources`: Resource directory.
-- `/resources/library/[id]`: Individual guides including official Google Search Central docs, Schema.org references, WebAIM WAVE tools, and the featured Nyxen AI Visibility guide.
-- `/resources/[category]/[slug]`: In-depth Rankly technical checklists.
+### 8.3 Curated Resource Library & Guides
+- `/resources`: Curated directory of authoritative documentation, standards (RFC 9309, W3C, Schema.org), and free tools.
+- `/resources/library/[id]`: Individual curated guides including official Google Search Central docs, Schema.org references, WebAIM WAVE tools, and the featured Nyxen AI Visibility guide.
+- `/resources/[category]/[slug]`: In-depth Rankly technical checklists and practical guides.
+- External Nyxen publication: "SEO, GEO & AEO: The Triad of Modern Website Visibility in the AI Era" (`https://nyxen.in/blog/seo-geo-aeo-modern-website-visibility`).
 
 ---
 

@@ -7,7 +7,7 @@ import { BLOG_POSTS } from "@/content/blog";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 export const metadata: Metadata = {
-  title: "Blog | Rankly",
+  title: "Editorial Blog — Search, Answers & AI Visibility",
   description:
     "Practical writing on SEO, AEO, GEO, and website visibility in the AI search era — from the team behind Rankly.",
   alternates: { canonical: "/blog" },

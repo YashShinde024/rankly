@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { ArrowRight, Check, AlertCircle } from "lucide-react";
+import { ArrowRight, AlertCircle, ShieldCheck, HelpCircle } from "lucide-react";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { Reveal } from "@/components/ui/reveal";
 import { SpectralFlowLine } from "@/components/ui/motion-primitives";
@@ -553,6 +553,136 @@ export function OutcomesSection() {
               </AnimatePresence>
             </div>
           </Reveal>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ─────────────── VERIFICATION SCOPE (What Rankly checks & boundaries) ─────────────── */
+
+export function VerificationScopeSection() {
+  return (
+    <section aria-labelledby="verification-scope-heading" className="border-t border-[#EFEFEA] py-16 sm:py-24 bg-[#FAFAF8]">
+      <div className="mx-auto max-w-6xl px-6">
+        <div className="max-w-2xl mb-12">
+          <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">
+            Diagnostic Scope & Boundaries
+          </span>
+          <h2 id="verification-scope-heading" className="mt-3 text-3xl sm:text-4xl font-light tracking-tight leading-tight text-[#121214]">
+            What Rankly can verify — and{" "}
+            <SpectralEnding>what we never claim.</SpectralEnding>
+          </h2>
+          <p className="mt-4 text-sm sm:text-base text-[#66666E] leading-relaxed">
+            Rankly is built on verifiable, deterministic analysis. We test explicit public signals and distinguish verified facts from speculation.
+          </p>
+        </div>
+
+        <div className="grid gap-8 lg:grid-cols-2">
+          {/* What Rankly Verifies */}
+          <div className="border border-[#EFEFEA] bg-white p-7 sm:p-8 space-y-5">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-emerald-700 shrink-0" />
+              <h3 className="text-lg font-medium text-[#121214]">What Rankly Verifies Automatically</h3>
+            </div>
+            <ul className="space-y-3.5 text-xs sm:text-sm text-[#3B3B40]">
+              <li className="flex items-start gap-2.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 shrink-0 mt-2" />
+                <span>
+                  <strong className="font-medium text-[#121214]">Technical SEO signals:</strong> HTTP response codes, SSL/TLS transport security, meta title tags, meta descriptions, canonical declarations, robots.txt directives, XML sitemaps, heading hierarchy (H1–H3), internal/external links, image alt-text, and Open Graph previews.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 shrink-0 mt-2" />
+                <span>
+                  <strong className="font-medium text-[#121214]">Answer engine optimization (AEO):</strong> Explicit question-shaped headings, 40–60 word direct answer summaries, answer proximity, visible FAQ structures, and Schema.org FAQPage JSON-LD synchronization.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 shrink-0 mt-2" />
+                <span>
+                  <strong className="font-medium text-[#121214]">Generative visibility readiness (GEO):</strong> Organization and WebSite schema graphs, official sameAs profile links, author and publisher attribution, and semantic data tables (<code className="font-mono text-xs bg-[#F4F4F0] px-1 py-0.5">&lt;table&gt;</code>).
+                </span>
+              </li>
+            </ul>
+          </div>
+
+          {/* What Rankly Cannot Verify */}
+          <div className="border border-dashed border-[#D4D4D0] bg-[#FCFCFB] p-7 sm:p-8 space-y-5">
+            <div className="flex items-center gap-2">
+              <HelpCircle className="h-5 w-5 text-[#8C8C94] shrink-0" />
+              <h3 className="text-lg font-medium text-[#121214]">Honest Technical Boundaries</h3>
+            </div>
+            <ul className="space-y-3.5 text-xs sm:text-sm text-[#66666E]">
+              <li className="flex items-start gap-2.5">
+                <span className="text-[#8C8C94] font-mono text-xs shrink-0 mt-0.5">—</span>
+                <span>
+                  <strong className="font-medium text-[#121214]">No keyword ranking guarantees:</strong> Rankly measures on-page and crawlable signals; it does not connect to private Google Search Console data or guarantee SERP positions.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="text-[#8C8C94] font-mono text-xs shrink-0 mt-0.5">—</span>
+                <span>
+                  <strong className="font-medium text-[#121214]">No guaranteed AI citations:</strong> Proprietary models (ChatGPT, Gemini, Claude, Perplexity) use closed retrieval pipelines. Rankly measures discoverability readiness, not model outputs.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="text-[#8C8C94] font-mono text-xs shrink-0 mt-0.5">—</span>
+                <span>
+                  <strong className="font-medium text-[#121214]">Public page analysis:</strong> Audits inspect the submitted public URL and auxiliary crawl files, not password-protected pages or complete private intranets.
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        {/* Contextual navigation grid to analyzers */}
+        <div className="mt-10 pt-8 border-t border-[#EFEFEA]">
+          <span className="font-mono text-[10px] uppercase tracking-widest text-[#8C8C94] block mb-4">
+            Targeted Diagnostic Tools
+          </span>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Link
+              href="/seo-analyzer"
+              className="group border border-[#EFEFEA] bg-white p-4 hover:border-[#B9B9B4] transition-colors"
+            >
+              <div className="flex items-center justify-between text-xs font-medium text-[#121214] group-hover:text-violet-700">
+                <span>Inspect SEO signals</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </div>
+              <p className="mt-1 text-xs text-[#66666E]">Technical crawlability, metadata, canonicals, and schema.</p>
+            </Link>
+            <Link
+              href="/aeo-analyzer"
+              className="group border border-[#EFEFEA] bg-white p-4 hover:border-[#B9B9B4] transition-colors"
+            >
+              <div className="flex items-center justify-between text-xs font-medium text-[#121214] group-hover:text-violet-700">
+                <span>Analyze answer readiness</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </div>
+              <p className="mt-1 text-xs text-[#66666E]">Question subheadings, direct answers, and FAQ schema.</p>
+            </Link>
+            <Link
+              href="/geo-analyzer"
+              className="group border border-[#EFEFEA] bg-white p-4 hover:border-[#B9B9B4] transition-colors"
+            >
+              <div className="flex items-center justify-between text-xs font-medium text-[#121214] group-hover:text-violet-700">
+                <span>Explore GEO analyzer</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </div>
+              <p className="mt-1 text-xs text-[#66666E]">Entity clarity, sameAs profiles, and attribution context.</p>
+            </Link>
+            <Link
+              href="/ai-visibility"
+              className="group border border-[#EFEFEA] bg-white p-4 hover:border-[#B9B9B4] transition-colors"
+            >
+              <div className="flex items-center justify-between text-xs font-medium text-[#121214] group-hover:text-violet-700">
+                <span>Read AI visibility guide</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </div>
+              <p className="mt-1 text-xs text-[#66666E]">Learn how generative search engines ingest web entities.</p>
+            </Link>
+          </div>
         </div>
       </div>
     </section>
