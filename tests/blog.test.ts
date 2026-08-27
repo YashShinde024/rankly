@@ -40,7 +40,7 @@ describe("Rankly Editorial Blog", () => {
   it("Article 2 covers SEO vs AEO vs GEO and links to GEO/AEO/AI visibility", () => {
     const p2 = getBlogPost("seo-vs-aeo-vs-geo-guide");
     expect(p2).toBeDefined();
-    expect(p2!.title).toContain("SEO vs AEO vs GEO");
+    expect(p2!.title).toContain("SEO, AEO and GEO");
     expect(p2!.relatedAnalyzers.map((a) => a.href)).toContain("/geo-analyzer");
     expect(p2!.relatedAnalyzers.map((a) => a.href)).toContain("/aeo-analyzer");
     expect(p2!.relatedAnalyzers.map((a) => a.href)).toContain("/ai-visibility");

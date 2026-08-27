@@ -1,17 +1,28 @@
 import { Navbar } from "@/components/navbar/navbar";
 import { HeroSection } from "@/components/hero/hero-section";
 import type { Metadata } from "next";
-import { DiscoveryChanged, ReportExplorer, OutcomesSection, TrustSection, MeetRankly } from "@/components/landing/story-sections";
+import {
+  DiscoveryChanged,
+  ReportExplorer,
+  OutcomesSection,
+  TrustSection,
+  MeetRankly,
+  VerificationScopeSection,
+} from "@/components/landing/story-sections";
 import { PillarsSection } from "@/components/landing/pillar-triptych";
 import { ScoreExample } from "@/components/ui/score-example";
 import { HowItWorksSection } from "@/components/how-it-works/how-it-works-section";
 import { SampleReportPreview } from "@/components/report-preview/sample-report-preview";
 import { FaqAccordion } from "@/components/faq/faq-accordion";
+import { HOMEPAGE_FAQS } from "@/content/homepage-faqs";
 import { FinalCta } from "@/components/cta/final-cta";
 import { Footer } from "@/components/footer/footer";
 import { Reveal } from "@/components/ui/reveal";
 
 export const metadata: Metadata = {
+  title: "Rankly — Website Audit for SEO, AEO & GEO Visibility",
+  description:
+    "Rankly is a website visibility analyzer evaluating technical Search Engine Optimization (SEO), Answer Engine Optimization (AEO), and Generative Engine Optimization (GEO) signals from public pages.",
   alternates: { canonical: "/" },
   openGraph: {
     title: "Rankly — Website Audit for SEO, AEO & GEO Visibility",
@@ -20,68 +31,18 @@ export const metadata: Metadata = {
   },
 };
 
-// Mirrors the visible FAQ accordion content exactly.
+// Mirrors the visible FAQ accordion content exactly for search & answer engines.
 const faqJsonLd = {
   "@context": "https://schema.org",
   "@type": "FAQPage",
-  mainEntity: [
-    {
-      "@type": "Question",
-      name: "What is Rankly?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "Rankly is a website intelligence platform. It analyzes publicly accessible signals from any website and produces a structured report on how clearly that site performs across three discovery systems: traditional search, answer engines, and generative AI.",
-      },
+  mainEntity: HOMEPAGE_FAQS.map((faq) => ({
+    "@type": "Question",
+    name: faq.q,
+    acceptedAnswer: {
+      "@type": "Answer",
+      text: faq.a,
     },
-    {
-      "@type": "Question",
-      name: "What is SEO, AEO, and GEO?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "SEO is search engine optimization — how discoverable your website is in traditional search results. AEO is answer engine optimization — how easily systems can extract clear, direct answers from your content. GEO is generative engine optimization — how well AI systems can understand your entities, context, and trustworthiness. Rankly scores all three.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "How does Rankly calculate a score?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "Scores come from deterministic checks against publicly available signals: HTTPS, response timing, canonical tags, robots.txt, sitemaps, metadata, heading structure, schema markup, and more. Every point deduction traces to a specific finding you can inspect. An AI layer explains and prioritizes verified findings — it never invents scores.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "Do I need an account?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "No. Your first analysis is free without signing up — just enter a URL. Creating a free account unlocks continued analyses, keeps your full audit history in My Reports, and lets you manage your saved reports.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "How often can a website be analyzed?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "Each domain can receive one new public audit every 7 days. This cooldown keeps the analysis fair and prevents abuse. Re-requesting within the window returns the existing report instantly.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "Does Rankly store my reports?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "Yes. Every report has a shareable link. Guest reports are treated as expired after 7 days; authenticated accounts keep their full audit history in My Reports according to the current retention policy.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "How does Rankly analyze a website?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "Rankly performs read-only fetches of publicly available resources — the page HTML, robots.txt, sitemap.xml, and related public files — then runs deterministic checks against explicit rules. Nothing is injected into your site, no credentials are requested, and your end users are never tracked.",
-      },
-    },
-  ],
+  })),
 };
 
 export default function HomePage() {
@@ -153,6 +114,11 @@ export default function HomePage() {
       {/* Transparency */}
       <Reveal>
         <TrustSection />
+      </Reveal>
+
+      {/* Diagnostic Scope & Boundaries (What Rankly checks & cannot check) */}
+      <Reveal>
+        <VerificationScopeSection />
       </Reveal>
 
       <Reveal>

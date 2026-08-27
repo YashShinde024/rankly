@@ -108,6 +108,8 @@ const jsonLd = [
     "@type": "Organization",
     name: "Rankly",
     url: SITE_URL,
+    logo: `${SITE_URL}/favicons/web-app-manifest-512x512.png`,
+    image: `${SITE_URL}/branding/og-image.png`,
     description:
       "Rankly is a website intelligence platform by Nyxen that audits websites for SEO, AEO and GEO visibility.",
     parentOrganization: { "@type": "Organization", name: "Nyxen", url: "https://nyxen.in" },
