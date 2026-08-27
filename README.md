@@ -56,7 +56,7 @@ Copy `.env.example` to `.env.local`. The example file must contain **placeholder
 | `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | Yes (server) | Firebase Admin SDK service account. Keep literal `\n` sequences in the private key — `src/lib/firebase/admin.ts` converts them to newlines. Never prefix with `NEXT_PUBLIC_`. |
 | `GUEST_COOKIE_SECRET` | Yes (prod) | Secret used to sign httpOnly guest identity cookies. Generate: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `GEMINI_API_KEY` | Optional | Enables AI recommendations; the engine falls back to deterministic output without it |
-| `BLOB_READ_WRITE_TOKEN` (+ `BLOB_STORE_ID`) | Optional | Vercel Blob for profile photo uploads and durable audit blobs. Without it `/api/me/photo` answers 503 and users skip photos. |
+| `BLOB_READ_WRITE_TOKEN` (+ `BLOB_STORE_ID`) | Required for profile photos | Server-only Vercel Blob credentials. Configure the exact token name in every Vercel environment serving `/api/me/photo`; without it the endpoint returns `503 PHOTO_STORAGE_UNAVAILABLE`. |
 | `RESEND_API_KEY`, `CONTACT_EMAIL_TO`, `CONTACT_EMAIL_FROM` | Optional | Contact-form delivery. Without Firestore AND Resend the endpoint reports `DELIVERY_UNAVAILABLE` rather than storing PII publicly. |
 | `DIAG_SECRET` | Optional | Gates `GET /api/diag/net`; requests need an `x-diag-key` header match or receive an indistinguishable 404. Leave unset to keep the endpoint locked. |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_*`) | Optional | Extra KV replication layer for audits/cooldowns |

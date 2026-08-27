@@ -124,7 +124,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let onboarding: { websiteType?: string; goals?: string } | undefined;
+  let onboarding: { websiteType?: string; goals?: string; website?: string } | undefined;
   if (body.onboarding && typeof body.onboarding === "object" && !Array.isArray(body.onboarding)) {
     const ob = body.onboarding as Record<string, unknown>;
     onboarding = {};
@@ -133,6 +133,9 @@ export async function POST(req: NextRequest) {
     }
     if (typeof ob.goals === "string" && VALID_GOALS.has(ob.goals)) {
       onboarding.goals = ob.goals;
+    }
+    if (typeof ob.website === "string" && ob.website.trim().length > 0 && ob.website.trim().length <= 500) {
+      onboarding.website = ob.website.trim();
     }
     if (Object.keys(onboarding).length === 0) onboarding = undefined;
   }

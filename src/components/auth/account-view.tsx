@@ -25,6 +25,7 @@ import { AccountLifecycleSection } from "@/components/auth/account-lifecycle";
 import { PhotoCropDialog } from "@/components/auth/photo-crop-dialog";
 import { ProfileLinksEditor } from "@/components/auth/profile-links-editor";
 import { MAX_PHOTO_BYTES } from "@/lib/photo/constants";
+import { photoErrorMessage } from "@/lib/photo/error-message";
 import {
   GitHubIcon,
   InstagramIcon,
@@ -227,15 +228,19 @@ export function AccountView() {
         body,
       });
       const data = (await res.json().catch(() => null)) as
-        | { success?: boolean; message?: string }
+        | { success?: boolean; error?: string; message?: string }
         | null;
       if (res.ok && data?.success) {
         await refreshProfile();
       } else {
-        setPhotoError(data?.message ?? "Couldn't update your photo.");
+        const message = photoErrorMessage(data?.error, data?.message ?? "Couldn't update your photo.");
+        setPhotoError(message);
+        throw new Error(message);
       }
-    } catch {
-      setPhotoError("Network issue — please try again.");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Network issue — please try again.";
+      setPhotoError(message);
+      throw new Error(message);
     } finally {
       setPhotoBusy(false);
     }
@@ -251,8 +256,11 @@ export function AccountView() {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = (await res.json().catch(() => null)) as { success?: boolean; message?: string } | null;
-      if (res.ok && data?.success) await refreshProfile();
+      const data = (await res.json().catch(() => null)) as { success?: boolean; blobCleanupPending?: boolean; message?: string } | null;
+      if (res.ok && data?.success) {
+        await refreshProfile();
+        if (data.blobCleanupPending) setPhotoError("Photo removed. Storage cleanup will retry automatically.");
+      }
       else setPhotoError(data?.message ?? "Couldn't remove your photo right now.");
     } catch {
       setPhotoError("Couldn't remove your photo right now.");

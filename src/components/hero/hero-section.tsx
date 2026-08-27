@@ -3,53 +3,32 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowRight, Check, AlertCircle, Clock, ArrowUpRight, Globe } from "lucide-react";
+import { ArrowRight, Check, Globe } from "lucide-react";
 import { AuditHeroPreview } from "./audit-hero-preview";
 import { AuthGateModal } from "@/components/auth/auth-gate-modal";
+import {
+  AnalyzeProgressModal,
+  type AnalyzeStage,
+  type ReusedReportInfo,
+  type CooldownReportInfo,
+  type FinalizeReportInfo,
+} from "@/components/analyzer/analyze-progress-modal";
 import { useAuth } from "@/components/auth/auth-provider";
 import { authenticatedFetch } from "@/lib/firebase/api";
 import { cacheAuditReport } from "@/lib/client/audit-cache";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 
-type ScanStep = "checking_reuse" | "fetching" | "reading" | "evaluating" | "building" | "done";
-
-interface ReuseInfo {
-  domain: string;
-  auditId: string;
-  /** Authoritative Firestore createdAt of the reused report (ISO). */
-  analyzedAt?: string | null;
-}
-
-interface CooldownInfo {
-  domain: string;
-  existingAuditId: string;
-  nextAllowedDate?: string;
-  /** Authoritative Firestore createdAt of the reused report, preformatted. */
-  lastAnalyzedDate?: string;
-}
-
-/** "Aug 24, 2026 · 12:31 AM" */
-function formatAnalyzedAt(iso?: string | null): string | undefined {
-  if (!iso) return undefined;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return undefined;
-  return (
-    d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) +
-    " · " +
-    d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
-  );
-}
-
 export function HeroSection() {
   const [url, setUrl] = useState("");
-  const [activeStep, setActiveStep] = useState<ScanStep | null>(null);
-  const [completedSteps, setCompletedSteps] = useState<Set<ScanStep>>(new Set());
+  const [activeStep, setActiveStep] = useState<AnalyzeStage | null>(null);
+  const [completedSteps, setCompletedSteps] = useState<Set<AnalyzeStage>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const [cooldownInfo, setCooldownInfo] = useState<CooldownInfo | null>(null);
+  const [cooldownInfo, setCooldownInfo] = useState<CooldownReportInfo | null>(null);
   /** Same-domain reuse — a successful read, NEVER an error or a new crawl. */
-  const [reusedInfo, setReusedInfo] = useState<ReuseInfo | null>(null);
+  const [reusedInfo, setReusedInfo] = useState<ReusedReportInfo | null>(null);
   /** Recoverable guest-finalization state: report persisted, status unconfirmed. */
-  const [finalizeInfo, setFinalizeInfo] = useState<{ auditId: string; message: string } | null>(null);
+  const [finalizeInfo, setFinalizeInfo] = useState<FinalizeReportInfo | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
   const [gateOpen, setGateOpen] = useState(false);
   const [gateHostname, setGateHostname] = useState<string | null>(null);
   const router = useRouter();
@@ -88,6 +67,7 @@ export function HeroSection() {
     }
 
     try {
+      setModalOpen(true);
       setActiveStep("checking_reuse");
       setCompletedSteps(new Set());
 
@@ -178,6 +158,7 @@ export function HeroSection() {
 
         // Guest free analysis already consumed → premium conversion gate
         if (response.status === 403 && data?.error === "GUEST_LIMIT_REACHED") {
+          setModalOpen(false);
           setGateOpen(true);
           setGateHostname(inputUrl);
           return;
@@ -430,274 +411,6 @@ export function HeroSection() {
               </Link>
             </div>
 
-            {/* Sequential Scanning State UI with truthful 5-stage spectral progress bar */}
-            {isScanning && (
-              <div
-                className="mt-4 border border-[#EFEFEA] bg-white p-5 space-y-4 text-xs font-mono"
-                aria-live="polite"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                  <div>
-                    <span className="text-[10px] uppercase tracking-widest text-[#66666E] font-semibold block">
-                      Analyzing
-                    </span>
-                    <span className="text-xs font-medium text-[#121214] truncate max-w-[320px] block mt-0.5">
-                      {url.trim() || "website"}
-                    </span>
-                  </div>
-                  <span className="text-[10px] text-[#8C8C94] uppercase tracking-wider">
-                    SEO · AEO · GEO
-                  </span>
-                </div>
-
-                {/* Thin spectral progress bar (Blue → Purple → Pink) */}
-                <div
-                  className="relative h-1.5 w-full overflow-hidden bg-[#EFEFEA]"
-                  role="progressbar"
-                  aria-label="Audit progress"
-                  aria-valuemin={0}
-                  aria-valuemax={5}
-                  aria-valuenow={
-                    activeStep === "checking_reuse"
-                      ? 1
-                      : activeStep === "fetching"
-                      ? 2
-                      : activeStep === "reading"
-                      ? 3
-                      : activeStep === "evaluating"
-                      ? 4
-                      : 5
-                  }
-                  aria-valuetext={
-                    activeStep === "checking_reuse"
-                      ? "Checking recent report"
-                      : activeStep === "fetching"
-                      ? "Fetching public signals"
-                      : activeStep === "reading"
-                      ? "Reading page structure"
-                      : activeStep === "evaluating"
-                      ? "Evaluating visibility signals"
-                      : "Building report"
-                  }
-                >
-                  <div
-                    className="h-full bg-gradient-to-r from-blue-500 via-violet-500 to-pink-500 transition-all duration-500 ease-out"
-                    style={{
-                      width:
-                        activeStep === "checking_reuse"
-                          ? "20%"
-                          : activeStep === "fetching"
-                          ? "40%"
-                          : activeStep === "reading"
-                          ? "60%"
-                          : activeStep === "evaluating"
-                          ? "80%"
-                          : "100%",
-                    }}
-                  />
-                </div>
-
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center gap-2">
-                    {completedSteps.has("checking_reuse") ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                    ) : (
-                      <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-pulse shrink-0 ml-0.5 mr-1" />
-                    )}
-                    <span className={completedSteps.has("checking_reuse") ? "text-[#121214]" : "text-[#66666E]"}>
-                      01 Checking recent report
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {completedSteps.has("fetching") ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                    ) : activeStep === "fetching" ? (
-                      <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-pulse shrink-0 ml-0.5 mr-1" />
-                    ) : (
-                      <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
-                    )}
-                    <span className={completedSteps.has("fetching") ? "text-[#121214]" : activeStep === "fetching" ? "text-[#121214]" : "text-[#9E9EA4]"}>
-                      02 Fetching public signals
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {completedSteps.has("reading") ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                    ) : activeStep === "reading" ? (
-                      <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-pulse shrink-0 ml-0.5 mr-1" />
-                    ) : (
-                      <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
-                    )}
-                    <span className={completedSteps.has("reading") ? "text-[#121214]" : activeStep === "reading" ? "text-[#121214]" : "text-[#9E9EA4]"}>
-                      03 Reading page structure
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {completedSteps.has("evaluating") ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                    ) : activeStep === "evaluating" ? (
-                      <span className="h-2 w-2 rounded-full bg-violet-600 animate-pulse shrink-0 ml-0.5 mr-1" />
-                    ) : (
-                      <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
-                    )}
-                    <span className={completedSteps.has("evaluating") ? "text-[#121214]" : activeStep === "evaluating" ? "text-[#121214] font-medium" : "text-[#9E9EA4]"}>
-                      04 Evaluating visibility signals
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {completedSteps.has("building") ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                    ) : activeStep === "building" ? (
-                      <span className="h-2 w-2 rounded-full bg-violet-600 animate-pulse shrink-0 ml-0.5 mr-1" />
-                    ) : (
-                      <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
-                    )}
-                    <span className={completedSteps.has("building") ? "text-[#121214]" : activeStep === "building" ? "text-[#121214] font-medium" : "text-[#9E9EA4]"}>
-                      05 Building report
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Same-domain reuse — compact confirmation. No analysis ran, so
-                this is deliberately NOT styled as an error and no progress
-                animation is shown for it. */}
-            {reusedInfo && (
-              <div
-                className="mt-4 border border-emerald-200 bg-emerald-50/60 p-4 space-y-2 font-mono text-xs"
-                role="status"
-              >
-                <div className="flex items-center gap-2 text-emerald-800">
-                  <Check className="h-4 w-4 shrink-0" strokeWidth={3} />
-                  <span className="font-semibold uppercase tracking-wider">Recent report found</span>
-                </div>
-                <p className="text-[#66666E] text-[11px] leading-relaxed">
-                  <strong className="text-[#121214]">{reusedInfo.domain}</strong>
-                  {formatAnalyzedAt(reusedInfo.analyzedAt) ? (
-                    <>
-                      {" "}— last analyzed{" "}
-                      <strong className="text-[#121214]">{formatAnalyzedAt(reusedInfo.analyzedAt)}</strong>.
-                    </>
-                  ) : (
-                    " was analyzed recently."
-                  )}{" "}
-                  No new crawl required. Opening the existing report…
-                </p>
-                <div className="pt-2 border-t border-emerald-100 flex flex-wrap items-center justify-between gap-y-2">
-                  <span className="text-[11px] text-[#8C8C94]">7-day audit cooldown</span>
-                  <Link
-                    href={`/audit/${encodeURIComponent(reusedInfo.auditId)}`}
-                    className="inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 min-h-[36px] text-xs font-medium hover:bg-black transition-colors"
-                  >
-                    <span>Open report</span>
-                    <ArrowUpRight className="h-3 w-3" />
-                  </Link>
-                </div>
-              </div>
-            )}
-
-            {/* Recoverable guest-finalization state: report persisted, free-
-                report status unconfirmed. Offer the saved report directly. */}
-            {finalizeInfo && (
-              <div
-                className="mt-4 border border-amber-200 bg-amber-50/70 p-4 space-y-2 font-mono text-xs"
-                role="status"
-              >
-                <div className="flex items-center gap-2 text-amber-800">
-                  <Clock className="h-4 w-4 shrink-0" />
-                  <span className="font-semibold">Report saved — status pending</span>
-                </div>
-                <p className="text-[#66666E] text-[11px] leading-relaxed">{finalizeInfo.message}</p>
-                <div className="pt-2 border-t border-amber-100 flex flex-wrap items-center justify-end">
-                  <Link
-                    href={`/audit/${encodeURIComponent(finalizeInfo.auditId)}`}
-                    className="inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 min-h-[36px] text-xs font-medium hover:bg-black transition-colors"
-                  >
-                    <span>Open your report</span>
-                    <ArrowRight className="h-3 w-3" />
-                  </Link>
-                </div>
-              </div>
-            )}
-
-            {/* 7-Day Cooldown Notice UX */}
-            {cooldownInfo && (
-              <div
-                className="mt-4 border border-[#EFEFEA] bg-white p-4 space-y-3 font-mono text-xs"
-                role="status"
-              >
-                <div className="flex items-center gap-2 text-amber-700">
-                  <Clock className="h-4 w-4 shrink-0" />
-                  <span className="font-semibold">This website was recently analyzed.</span>
-                </div>
-                <p className="text-[#66666E] text-[11px] leading-relaxed">
-                  {cooldownInfo.lastAnalyzedDate ? (
-                    <>
-                      <strong className="text-[#121214]">{cooldownInfo.domain}</strong> — last analyzed{" "}
-                      <strong className="text-[#121214]">{cooldownInfo.lastAnalyzedDate}</strong>. Opening the
-                      existing report…
-                    </>
-                  ) : (
-                    <>
-                      <strong className="text-[#121214]">{cooldownInfo.domain}</strong> can be analyzed again on:{" "}
-                      <strong className="text-[#121214]">{cooldownInfo.nextAllowedDate || "7 days from scan"}</strong>.
-                    </>
-                  )}
-                </p>
-                <div className="pt-2 border-t border-[#EFEFEA] flex flex-wrap items-center justify-between gap-y-2">
-                  <span className="text-[11px] text-[#8C8C94]">7-day audit cooldown</span>
-                  <Link
-                    href={`/audit/${encodeURIComponent(cooldownInfo.existingAuditId)}`}
-                    className="inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 min-h-[36px] text-xs font-medium hover:bg-black transition-colors"
-                  >
-                    <span>View existing report</span>
-                    <ArrowRight className="h-3 w-3" />
-                  </Link>
-                </div>
-              </div>
-            )}
-
-            {/* Error Message Display */}
-            {error && (
-              <div
-                className="mt-4 border border-rose-200 bg-rose-50/70 p-4 font-mono text-xs text-rose-900 space-y-2"
-                role="alert"
-              >
-                <div className="flex items-center gap-2 font-semibold">
-                  <AlertCircle className="h-4 w-4 text-rose-700 shrink-0" />
-                  <span>Unable to complete this audit</span>
-                </div>
-                <p className="text-rose-800 text-[11px] leading-relaxed">
-                  {error}
-                </p>
-                <div className="pt-2 flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={(e) => handleAnalyze(e)}
-                    className="inline-flex items-center gap-1.5 bg-[#121214] text-white px-3 py-1.5 text-xs font-medium hover:bg-black transition-colors cursor-pointer"
-                  >
-                    <span>Try again</span>
-                    <ArrowRight className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError(null);
-                      setUrl("");
-                    }}
-                    className="text-[11px] text-[#66666E] hover:text-[#121214] underline underline-offset-2"
-                  >
-                    Clear URL
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Compact pillar signals — explanatory, not feature cards */}
             <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2">
               {[
@@ -742,6 +455,31 @@ export function HeroSection() {
       </div>
 
       <AuthGateModal open={gateOpen} onClose={() => setGateOpen(false)} contextHostname={gateHostname} />
+
+      <AnalyzeProgressModal
+        isOpen={modalOpen}
+        url={url}
+        activeStage={activeStep}
+        completedStages={completedSteps}
+        error={error}
+        reusedInfo={reusedInfo}
+        cooldownInfo={cooldownInfo}
+        finalizeInfo={finalizeInfo}
+        onRetry={() => {
+          setError(null);
+          const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
+          handleAnalyze(fakeEvent);
+        }}
+        onClose={() => {
+          setModalOpen(false);
+          setActiveStep(null);
+          setCompletedSteps(new Set());
+          setError(null);
+          setCooldownInfo(null);
+          setReusedInfo(null);
+          setFinalizeInfo(null);
+        }}
+      />
     </section>
   );
 }

@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { MailOpen, RefreshCw, ArrowLeft, ShieldCheck } from "lucide-react";
 import { RanklyLogo } from "@/components/ui/rankly-logo";
-import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { useAuth } from "@/components/auth/auth-provider";
 import {
   OnboardingExperience,
@@ -48,13 +47,6 @@ export function OnboardingGate() {
       router.replace("/login?next=/onboarding");
     }
   }, [loading, user, router]);
-
-  useEffect(() => {
-    if (profile && profile.onboardingCompleted) {
-      // Returning, already-set-up users go straight to analyzing.
-      router.replace("/");
-    }
-  }, [profile, router]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -224,8 +216,32 @@ export function OnboardingGate() {
     return <OnboardingSkeleton label="Preparing your workspace…" />;
   }
 
+  return <OnboardingGateReady profile={profile} user={user} />;
+}
+
+interface UserAuthSubset {
+  email: string | null;
+}
+
+function OnboardingGateReady({
+  profile,
+  user,
+}: {
+  profile: NonNullable<ReturnType<typeof useAuth>["profile"]>;
+  user: UserAuthSubset;
+}) {
+  const router = useRouter();
+  const [alreadyCompleted] = useState(() => profile.onboardingCompleted);
+
+  useEffect(() => {
+    if (alreadyCompleted) {
+      // Returning, already-set-up users go straight to home.
+      router.replace("/");
+    }
+  }, [alreadyCompleted, router]);
+
   /* ─── completed users never see the wizard ─── */
-  if (profile.onboardingCompleted) {
+  if (alreadyCompleted) {
     return (
       <div className="min-h-screen bg-[#FBFBFA] flex items-center justify-center px-4">
         <Link href="/" className="inline-flex hover:opacity-80 transition-opacity">
@@ -236,8 +252,6 @@ export function OnboardingGate() {
   }
 
   /* ─── wizard with restored progress ─── */
-  // Resume at the EXACT persisted step — including Review (step 5) for users
-  // whose audit never completed. No onboardingStep → start at Step 1.
   const initial: OnboardingInitial = {
     nickname: profile.nickname ?? undefined,
     bio: profile.bio ?? undefined,
@@ -245,6 +259,7 @@ export function OnboardingGate() {
     photoURL: profile.photoURL ?? undefined,
     websiteType: profile.onboarding.websiteType ?? undefined,
     goals: profile.onboarding.goals ?? undefined,
+    website: profile.onboarding.website ?? undefined,
     step: Math.max(1, Math.min(6, profile.onboardingStep || 1)),
   };
 

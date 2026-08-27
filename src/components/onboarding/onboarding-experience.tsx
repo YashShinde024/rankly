@@ -30,6 +30,7 @@ import { cacheAuditReport } from "@/lib/client/audit-cache";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { PhotoCropDialog } from "@/components/auth/photo-crop-dialog";
 import { MAX_PHOTO_BYTES } from "@/lib/photo/constants";
+import { photoErrorMessage } from "@/lib/photo/error-message";
 
 /* ------------------------------------------------------------------ */
 /*  Canonical step model                                               */
@@ -167,6 +168,7 @@ export interface OnboardingInitial {
   photoURL?: string;
   websiteType?: string;
   goals?: string;
+  website?: string;
   step?: number;
 }
 
@@ -223,7 +225,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
   const [websiteType, setWebsiteType] = useState<string | null>(
     initial?.websiteType && TYPE_LABELS[initial.websiteType] ? initial.websiteType : null
   );
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(initial?.website ?? "");
   const [urlTouched, setUrlTouched] = useState(false);
   const [goals, setGoals] = useState<string | null>(
     initial?.goals && FOCUS_LABELS[initial.goals] ? initial.goals : null
@@ -319,7 +321,15 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
   const draftBody = (targetStep: number): Record<string, unknown> => ({
     ...(userName.trim() ? { nickname: userName.trim() } : {}),
     ...(bio.trim() ? { bio: bio.trim() } : {}),
-    ...(websiteType || goals ? { onboarding: { ...(websiteType ? { websiteType } : {}), ...(goals ? { goals } : {}) } } : {}),
+    ...(websiteType || goals || url.trim()
+      ? {
+          onboarding: {
+            ...(websiteType ? { websiteType } : {}),
+            ...(goals ? { goals } : {}),
+            ...(url.trim() ? { website: url.trim() } : {}),
+          },
+        }
+      : {}),
     onboardingStep: targetStep,
   });
 
@@ -351,16 +361,20 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
         body,
       });
       const data = (await res.json().catch(() => null)) as
-        | { success?: boolean; photoURL?: string; message?: string }
+        | { success?: boolean; error?: string; photoURL?: string; message?: string }
         | null;
       if (res.ok && data?.success && data.photoURL) {
         setPhotoUrl(data.photoURL);
         void refreshProfile();
       } else {
-        setPhotoError(data?.message ?? "Couldn't save your photo right now.");
+        const message = photoErrorMessage(data?.error, data?.message ?? "Couldn't save your photo right now.");
+        setPhotoError(message);
+        throw new Error(message);
       }
-    } catch {
-      setPhotoError("Network issue — please try again.");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Network issue — please try again.";
+      setPhotoError(message);
+      throw new Error(message);
     } finally {
       setPhotoUploading(false);
     }
@@ -372,12 +386,18 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
     if (!token) return;
     setPhotoUploading(true);
     try {
-      await fetch("/api/me/photo", {
+      const res = await fetch("/api/me/photo", {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-      setPhotoUrl("");
-      void refreshProfile();
+      const data = (await res.json().catch(() => null)) as { success?: boolean; blobCleanupPending?: boolean; error?: string; message?: string } | null;
+      if (res.ok && data?.success) {
+        setPhotoUrl("");
+        void refreshProfile();
+        if (data.blobCleanupPending) setPhotoError("Photo removed. Storage cleanup will retry automatically.");
+      } else {
+        setPhotoError(photoErrorMessage(data?.error, data?.message ?? "Couldn't remove your photo right now."));
+      }
     } finally {
       setPhotoUploading(false);
     }
@@ -495,17 +515,36 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
     }
     setStep(TOTAL_STEPS);
 
-    // 2. Authenticated user must exist.
+    // 2. Mark onboarding complete in database FIRST.
+    setPhase("completing");
+    let completed = false;
+    try {
+      const r = await authenticatedFetch("/api/me/onboarding-complete", { method: "POST" });
+      completed = r.ok;
+    } catch {
+      completed = false;
+    }
+
+    if (!completed) {
+      setPhase("idle");
+      setCompletionFailed(true);
+      setErrorMsg("Setup couldn't be completed. Please try again.");
+      return;
+    }
+
+    // Refresh profile in background so auth state reflects onboardingCompleted
+    void refreshProfile();
+
+    // 3. Authenticated user token check
     const token = await getIdToken();
     if (!token) {
       setPhase("idle");
       setAuditFailed(true);
-      setErrorMsg("Your session expired. Please sign in again, then retry the analysis.");
+      setErrorMsg("Your workspace is ready, but the audit couldn't be started.");
       return;
     }
 
-    // 3. Start the audit. Only url / websiteType / goals are sent — identity
-    // comes from the Firebase ID token, never client state.
+    // 4. Start the audit.
     setPhase("analyzing");
     let auditId: string | null = null;
     let wasReused = false;
@@ -547,58 +586,39 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
     if (!auditId) {
       setPhase("idle");
       setAuditFailed(true);
-      setErrorMsg("Your setup is saved, but the analysis couldn't be completed.");
+      setErrorMsg("Your workspace is ready, but the audit couldn't be started.");
       return;
     }
 
-    // 4. Audit succeeded — new OR reused existing report (the server already
-    // verified persistence/read-back in both cases). Only NOW may onboarding
-    // become complete.
+    // 5. Audit succeeded → navigate directly to the audit report!
     setReusedReport(wasReused);
-    setPhase("completing");
-    let completed = false;
-    try {
-      const r = await authenticatedFetch("/api/me/onboarding-complete", { method: "POST" });
-      completed = r.ok;
-    } catch {
-      completed = false;
-    }
-
-    if (!completed) {
-      // The report EXISTS — never delete or hide it. Surface a recoverable
-      // state instead of pretending everything finished.
-      setPendingAuditId(auditId);
-      setPhase("idle");
-      setCompletionFailed(true);
-      setErrorMsg("Your report is ready, but we couldn't finish updating your workspace.");
-      return;
-    }
-
-    // 5. Refresh profile (now completed) and open the report.
-    await refreshProfile();
-    router.push(`/audit/${auditId}?onboarded=true`);
+    router.push(`/audit/${encodeURIComponent(auditId)}?onboarded=true`);
   };
 
   const retryCompletion = async () => {
-    if (isWorking || !pendingAuditId) return;
-    setErrorMsg(null);
-    setPhase("completing");
-    let completed = false;
-    try {
-      const r = await authenticatedFetch("/api/me/onboarding-complete", { method: "POST" });
-      completed = r.ok;
-    } catch {
-      completed = false;
+    if (isWorking) return;
+    if (pendingAuditId) {
+      setErrorMsg(null);
+      setPhase("completing");
+      let completed = false;
+      try {
+        const r = await authenticatedFetch("/api/me/onboarding-complete", { method: "POST" });
+        completed = r.ok;
+      } catch {
+        completed = false;
+      }
+      if (!completed) {
+        setPhase("idle");
+        setCompletionFailed(true);
+        setErrorMsg("Your report is ready, but we couldn't finish updating your workspace.");
+        return;
+      }
+      setCompletionFailed(false);
+      await refreshProfile();
+      router.push(`/audit/${encodeURIComponent(pendingAuditId)}?onboarded=true`);
+    } else {
+      await startAnalysis();
     }
-    if (!completed) {
-      setPhase("idle");
-      setCompletionFailed(true);
-      setErrorMsg("Your report is ready, but we couldn't finish updating your workspace.");
-      return;
-    }
-    setCompletionFailed(false);
-    await refreshProfile();
-    router.push(`/audit/${pendingAuditId}?onboarded=true`);
   };
 
   const openReportAnyway = () => {
@@ -1508,29 +1528,31 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
           className="mt-5 p-4 bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-3"
           role="alert"
         >
-          <div className="flex items-start gap-2 font-mono">
-            <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" aria-hidden="true" />
-            <span>{errorMsg}</span>
+          <div className="space-y-1 font-mono">
+            <div className="flex items-center gap-2 text-emerald-800 font-semibold text-[11px] uppercase tracking-wider">
+              <Check className="h-3.5 w-3.5" />
+              <span>Onboarding complete</span>
+            </div>
+            <div className="flex items-start gap-2 pt-1 text-amber-900">
+              <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0 text-amber-700" aria-hidden="true" />
+              <span>{errorMsg || "Your workspace is ready, but the audit couldn't be started."}</span>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
               onClick={startAnalysis}
-              className="inline-flex items-center gap-1 bg-[#121214] text-white px-3 py-1.5 text-[11px] font-medium hover:bg-black transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 bg-[#121214] text-white px-4 py-2 min-h-[40px] text-xs font-medium hover:bg-black transition-colors cursor-pointer"
             >
-              Retry analysis
+              <span>Analyze your website</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuditFailed(false);
-                setErrorMsg(null);
-                void goTo(3);
-              }}
-              className="inline-flex items-center gap-1 border border-[#D4D4D0] bg-white text-[#121214] px-3 py-1.5 text-[11px] font-medium hover:border-[#B9B9B4] transition-colors cursor-pointer"
+            <Link
+              href={`/?url=${encodeURIComponent(url.trim())}`}
+              className="inline-flex items-center gap-1 border border-[#D4D4D0] bg-white text-[#121214] px-4 py-2 min-h-[40px] text-xs font-medium hover:border-[#B9B9B4] transition-colors cursor-pointer"
             >
-              Edit website
-            </button>
+              Analyze from homepage
+            </Link>
           </div>
         </motion.div>
       );

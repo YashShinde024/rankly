@@ -35,16 +35,20 @@ vi.mock("@/lib/firebase/admin", () => ({
 const state: {
   photoPath: string | null;
   setUserPhotoCalls: Array<{ url?: string; path?: string } | null>;
+  cleanupTasks: Array<{ uid: string; blobPath?: string | null }>;
   __failSetUserPhoto?: boolean;
 } = {
   photoPath: "avatars/user-uid/old.png",
   setUserPhotoCalls: [],
+  cleanupTasks: [],
 };
 
 vi.mock("@/lib/firebase/firestore-repo", () => ({
   FirestoreUnavailableError: class extends Error {},
   getAccountStatus: vi.fn(async () => "active"),
+  getUserPhoto: vi.fn(async () => state.photoPath ? { url: "https://blob.test/old.png", path: state.photoPath } : null),
   getUserPhotoPath: vi.fn(async () => state.photoPath),
+  recordCleanupTask: vi.fn(async (uid: string, task: { blobPath?: string | null }) => state.cleanupTasks.push({ uid, blobPath: task.blobPath })),
   setUserPhoto: vi.fn(async (_uid: string, photo: { url: string; path: string } | null) => {
     state.setUserPhotoCalls.push(photo);
     if (state.__failSetUserPhoto) throw new Error("firestore write failed");
@@ -88,6 +92,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.photoPath = "avatars/user-uid/old.png";
   state.setUserPhotoCalls = [];
+  state.cleanupTasks = [];
   delete (state as unknown as { __failSetUserPhoto?: boolean }).__failSetUserPhoto;
   globalThis.__blobUrl = undefined;
   globalThis.__blobPath = undefined;
@@ -96,7 +101,10 @@ beforeEach(() => {
     uid: "user-uid", email: null, name: null, picture: null,
     provider: "password", authTime: Date.now() - 1000,
   });
-  blobMock.put.mockResolvedValue({ url: "https://blob.test/new.png" });
+  blobMock.put.mockResolvedValue({
+    url: "https://blob.test/new.png",
+    pathname: "avatars/user-uid/new.png",
+  });
   blobMock.del.mockResolvedValue({});
 });
 
@@ -130,6 +138,10 @@ describe("photo replacement safety", () => {
     // New blob cleaned up, old blob untouched.
     expect(deletedPaths.some((p) => p !== "avatars/user-uid/old.png")).toBe(true);
     expect(deletedPaths).not.toContain("avatars/user-uid/old.png");
+    expect(state.setUserPhotoCalls).toEqual([
+      expect.objectContaining({ path: expect.stringContaining("avatars/user-uid/") }),
+      { url: "https://blob.test/old.png", path: "avatars/user-uid/old.png" },
+    ]);
     delete (globalThis as { __readbackOverride?: string }).__readbackOverride;
   });
 
@@ -151,6 +163,19 @@ describe("photo replacement safety", () => {
     const res = await photoDELETE(req);
     expect(res.status).toBe(200);
     expect(blobMock.del).toHaveBeenCalledWith("avatars/user-uid/old.png", expect.anything());
+    expect(state.setUserPhotoCalls.at(-1)).toBeNull();
+  });
+
+  it("DELETE records cleanup when Blob deletion fails instead of claiming full cleanup", async () => {
+    blobMock.del.mockRejectedValueOnce(new Error("blob unavailable"));
+    const req = new NextRequest("http://localhost:3000/api/me/photo", {
+      method: "DELETE",
+      headers: { authorization: "Bearer t" },
+    });
+    const res = await photoDELETE(req);
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ success: true, blobCleanupPending: true });
+    expect(state.cleanupTasks).toEqual([{ uid: "user-uid", blobPath: "avatars/user-uid/old.png" }]);
     expect(state.setUserPhotoCalls.at(-1)).toBeNull();
   });
 

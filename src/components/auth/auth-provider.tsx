@@ -68,7 +68,7 @@ export interface RanklyProfile {
   links: Record<string, string> | null;
   onboardingCompleted: boolean;
   onboardingStep: number;
-  onboarding: { websiteType: string | null; goals: string | null };
+  onboarding: { websiteType: string | null; goals: string | null; website: string | null };
   /** Server-managed lifecycle state — never a localStorage value. */
   accountStatus: "active" | "deactivated" | "deleting";
 }
@@ -209,7 +209,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           links: null,
           onboardingCompleted: false,
           onboardingStep: 1,
-          onboarding: { websiteType: null, goals: null },
+          onboarding: { websiteType: null, goals: null, website: null },
           accountStatus: data?.error === "ACCOUNT_DELETING" ? "deleting" : "deactivated",
         });
         setProfileError(false);
@@ -219,7 +219,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Normalize the server subset onto RanklyProfile (photoURL/bio/links
         // power the optional profile layer; absent → null, never undefined).
         const p = data.profile as Partial<RanklyProfile> & {
-          onboarding?: { websiteType: string | null; goals: string | null };
+          onboarding?: { websiteType: string | null; goals: string | null; website: string | null };
         };
         setProfile({
           nickname: p.nickname ?? null,
@@ -231,6 +231,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           onboarding: {
             websiteType: p.onboarding?.websiteType ?? null,
             goals: p.onboarding?.goals ?? null,
+            website: p.onboarding?.website ?? null,
           },
           accountStatus:
             p.accountStatus === "deactivated" || p.accountStatus === "deleting"
