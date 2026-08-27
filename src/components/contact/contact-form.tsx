@@ -43,9 +43,12 @@ export function ContactForm() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
+  const [copied, setCopied] = useState(false);
+  const [mailtoLink, setMailtoLink] = useState("");
+
   const isSending = status === "sending";
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (isSending) return;
 
@@ -68,72 +71,91 @@ export function ContactForm() {
     setServerError(null);
     setFieldErrors({});
 
+    const categoryObj = CATEGORIES.find((c) => c.id === category);
+    const categoryLabel = categoryObj ? categoryObj.label : "General";
+    const mailSubject = `Rankly — ${categoryLabel}${subject.trim() ? `: ${subject.trim()}` : ""}`;
+    const mailBody = `From: ${name.trim()} (${email.trim()})\nCategory: ${categoryLabel}\n\n${message.trim()}`;
+    const mailto = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(mailSubject)}&body=${encodeURIComponent(mailBody)}`;
+
+    setMailtoLink(mailto);
+    setStatus("success");
+
+    // Open user's default email client
     try {
-      const res = await fetch("/api/contact", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, subject, message, category, company, product: "Rankly" }),
-      });
-      const data = await res.json().catch(() => null);
-
-      if (res.ok && data?.success) {
-        setStatus("success");
-        return;
-      }
-
-      if (data?.fieldErrors) setFieldErrors(data.fieldErrors);
-      setServerError(data?.message || "Your message couldn't be sent. Please try again shortly.");
-      setStatus("error");
+      window.location.href = mailto;
     } catch {
-      setServerError("Network issue — please check your connection and try again.");
-      setStatus("error");
+      // Fallback handled by the UI
     }
   }
+
+  const copyEmail = async () => {
+    try {
+      await navigator.clipboard.writeText(SUPPORT_EMAIL);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore
+    }
+  };
 
   if (status === "success") {
     return (
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        className="border border-[#EFEFEA] bg-white p-10 text-center space-y-4"
+        className="border border-[#EFEFEA] bg-white p-8 sm:p-10 text-center space-y-5 font-mono text-xs"
         role="status"
       >
         <div className="inline-flex items-center justify-center h-11 w-11 border border-[#EFEFEA] bg-[#FBFBFA]">
-          <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+          <CheckCircle2 className="h-5 w-5 text-violet-600" />
         </div>
-        <h2 className="text-xl font-light tracking-tight text-[#121214]">Message received.</h2>
-        <p className="text-sm text-[#66666E] max-w-sm mx-auto leading-relaxed">
-          Thanks for reaching out. We&apos;ll get back to you through the email you
-          provided.
-        </p>
-        <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+        <div className="space-y-1">
+          <h2 className="text-xl font-light tracking-tight text-[#121214] font-sans">
+            Opening your email client…
+          </h2>
+          <p className="text-xs text-[#66666E] max-w-md mx-auto leading-relaxed">
+            Your message was prepared for <strong className="text-[#121214]">{SUPPORT_EMAIL}</strong>. If your email app didn&apos;t open automatically, you can copy the address below:
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <a
+            href={mailtoLink}
+            className="inline-flex items-center justify-center min-h-[44px] bg-[#121214] text-white px-5 text-xs font-medium hover:bg-black transition-colors"
+          >
+            Open email client again
+          </a>
+          <button
+            type="button"
+            onClick={() => void copyEmail()}
+            className="inline-flex items-center justify-center min-h-[44px] border border-[#D4D4D0] bg-white px-5 text-xs font-medium text-[#121214] hover:border-[#121214] transition-colors cursor-pointer"
+          >
+            {copied ? "Copied address!" : `Copy ${SUPPORT_EMAIL}`}
+          </button>
+        </div>
+
+        <div className="pt-4 border-t border-[#EFEFEA] flex flex-col sm:flex-row items-center justify-center gap-3">
           <Link
             href="/my-reports"
-            className="inline-flex items-center justify-center min-h-[44px] bg-[#121214] text-white px-5 text-xs font-medium hover:bg-black transition-colors w-full sm:w-auto"
+            className="text-xs text-[#66666E] hover:text-[#121214] underline underline-offset-4"
           >
-            Back to Rankly
+            Back to my workspace
           </Link>
-          <Link
-            href="/"
-            className="group inline-flex items-center justify-center gap-1.5 min-h-[44px] border border-[#D4D4D0] bg-white px-5 text-xs font-medium text-[#121214] hover:border-[#B9B9B4] transition-colors w-full sm:w-auto"
+          <span className="hidden sm:inline text-[#D4D4D0]">·</span>
+          <button
+            type="button"
+            onClick={() => {
+              setName("");
+              setEmail("");
+              setSubject("");
+              setMessage("");
+              setStatus("idle");
+            }}
+            className="text-xs text-[#66666E] hover:text-[#121214] underline underline-offset-4 cursor-pointer"
           >
-            <span>Analyze website</span>
-            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-          </Link>
+            Edit message
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setName("");
-            setEmail("");
-            setSubject("");
-            setMessage("");
-            setStatus("idle");
-          }}
-          className="block mx-auto text-xs font-mono text-[#66666E] underline underline-offset-4 hover:text-[#121214] transition-colors cursor-pointer min-h-[44px]"
-        >
-          Send another message
-        </button>
       </motion.div>
     );
   }

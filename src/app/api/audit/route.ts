@@ -6,7 +6,7 @@ import { fetchAuxiliaryFile, fetchWebsite, FetchError } from "@/lib/seo/fetcher"
 import { parseHtml } from "@/lib/seo/parser";
 import { analyzeSeo } from "@/lib/seo/analyzer";
 import { calculateIntelligenceScores } from "@/lib/seo/scorer";
-import { analyzeWithGemini } from "@/lib/ai/gemini";
+import { analyzeWithGemini, generateDeterministicAiFallback } from "@/lib/ai/gemini";
 import { auditStore } from "@/lib/store/audit-store";
 import {
   getAdminDb,
@@ -25,6 +25,7 @@ import {
   tryClaimGuestAudit,
   finalizeGuestAudit,
   releaseGuestClaim,
+  consumeRateLimit,
   refundRateLimit,
   peekRateLimit,
   reserveRateLimits,
@@ -312,14 +313,15 @@ export async function POST(req: NextRequest) {
 
   const limitWindows: Array<{ key: string; max: number; windowMs: number }> = authCtx
     ? [
-        { key: rateLimitKey("audit-uid", authCtx.uid), max: 12, windowMs: 60 * 60 * 1000 },
-        { key: rateLimitKey("audit-ip", clientIp), max: 20, windowMs: 60 * 60 * 1000 },
+        { key: rateLimitKey("audit-uid", authCtx.uid), max: 5, windowMs: 60 * 60 * 1000 },
+        { key: rateLimitKey("audit-ip", clientIp), max: 10, windowMs: 60 * 60 * 1000 },
+        { key: rateLimitKey("audit-pacing-uid", authCtx.uid), max: 1, windowMs: 2 * 60 * 1000 },
       ]
-    : [{ key: rateLimitKey("audit-ip", clientIp), max: 5, windowMs: 60 * 60 * 1000 }];
-  const guestIpKey = rateLimitKey("guest-audit-ip", clientIp);
-  if (!authCtx && db) {
-    limitWindows.push({ key: guestIpKey, max: 3, windowMs: 24 * 60 * 60 * 1000 });
-  }
+    : [
+        { key: rateLimitKey("audit-ip", clientIp), max: 2, windowMs: 60 * 60 * 1000 },
+        { key: rateLimitKey("guest-audit-ip", clientIp), max: 2, windowMs: 24 * 60 * 60 * 1000 },
+        { key: rateLimitKey("audit-pacing-ip", clientIp), max: 1, windowMs: 2 * 60 * 1000 },
+      ];
 
   // Read-only distributed previews. A definitive rejection answers 429 here;
   // an infrastructure failure defers to the fail-closed reservation below.
@@ -388,10 +390,15 @@ export async function POST(req: NextRequest) {
   }
 
   /** Release every claim/reservation taken so far (failure path helper). */
+  let geminiConsumedWindows: string[] = [];
   const rollbackAll = async () => {
     if (reservedWindows.length > 0) {
       for (const w of reservedWindows) await refundRateLimit(w.key);
       reservedWindows = [];
+    }
+    if (geminiConsumedWindows.length > 0) {
+      for (const k of geminiConsumedWindows) await refundRateLimit(k);
+      geminiConsumedWindows = [];
     }
     if (guestClaimed) {
       void releaseGuestClaim(guestId!);
@@ -652,39 +659,59 @@ export async function POST(req: NextRequest) {
       }
     );
 
-    // 12. AI Layer (Gemini with Resilient Fallback + hard budget).
+    // 12. AI Layer (Gemini with Resilient Fallback + hard budget + app safety caps).
     // The AI call can never consume the whole Vercel runtime: a bounded
     // timeout falls back to deterministic output instead of failing.
     currentStage = "GENERATING_AI_INSIGHTS";
     let aiInsightResult: { aiInsight: SeoAuditReport["aiInsight"]; recommendations: SeoAuditReport["recommendations"] };
-    try {
-      const AI_BUDGET_MS = 12_000;
-      let aiTimer: ReturnType<typeof setTimeout> | undefined;
-      const aiTimeout = new Promise<never>((_, reject) => {
-        aiTimer = setTimeout(() => reject(new Error("AI_TIMEOUT")), AI_BUDGET_MS);
-      });
-      try {
-        aiInsightResult = await Promise.race([
-          analyzeWithGemini(canonicalHostname, overallScore, categories, checks),
-          aiTimeout,
-        ]);
-      } finally {
-        if (aiTimer) clearTimeout(aiTimer);
+
+    // Application-level safety caps: 5 calls / hour / project, 50 calls / day / project
+    let geminiSafetyAllowed = true;
+    if (db && process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "your_gemini_api_key_here") {
+      const geminiHourKey = rateLimitKey("gemini-app-hour", "global");
+      const geminiDayKey = rateLimitKey("gemini-app-day", "global");
+      const hourRes = await consumeRateLimit(geminiHourKey, 5, 60 * 60 * 1000);
+      if (hourRes && !hourRes.allowed) {
+        console.warn("[POST /api/audit] Gemini hourly safety cap reached (5/hr) — falling back to deterministic synthesis");
+        geminiSafetyAllowed = false;
+      } else if (hourRes?.allowed) {
+        geminiConsumedWindows.push(geminiHourKey);
+        const dayRes = await consumeRateLimit(geminiDayKey, 50, 24 * 60 * 60 * 1000);
+        if (dayRes && !dayRes.allowed) {
+          console.warn("[POST /api/audit] Gemini daily safety cap reached (50/day) — falling back to deterministic synthesis");
+          geminiSafetyAllowed = false;
+          await refundRateLimit(geminiHourKey);
+          geminiConsumedWindows = [];
+        } else if (dayRes?.allowed) {
+          geminiConsumedWindows.push(geminiDayKey);
+        }
       }
-    } catch (aiErr) {
-      console.warn(
-        "[POST /api/audit] Gemini AI error or timeout (falling back to deterministic):",
-        aiErr instanceof Error ? aiErr.message : aiErr
-      );
-      aiInsightResult = {
-        aiInsight: {
-          isAvailable: false,
-          overview: `Website technical health for ${canonicalHostname} scored ${overallScore}/100. AI synthesis fell back to deterministic rules.`,
-          strengths: ["Core web structure analyzed."],
-          topPriorities: ["Review technical recommendations."],
-        },
-        recommendations: [],
-      };
+    }
+
+    if (!geminiSafetyAllowed) {
+      aiInsightResult = generateDeterministicAiFallback(canonicalHostname, overallScore, categories, checks);
+    } else {
+      try {
+        const AI_BUDGET_MS = 12_000;
+        let aiTimer: ReturnType<typeof setTimeout> | undefined;
+        const aiTimeout = new Promise<never>((_, reject) => {
+          aiTimer = setTimeout(() => reject(new Error("AI_TIMEOUT")), AI_BUDGET_MS);
+        });
+        try {
+          aiInsightResult = await Promise.race([
+            analyzeWithGemini(canonicalHostname, overallScore, categories, checks),
+            aiTimeout,
+          ]);
+        } finally {
+          if (aiTimer) clearTimeout(aiTimer);
+        }
+      } catch (aiErr) {
+        console.warn(
+          "[POST /api/audit] Gemini AI error or timeout (falling back to deterministic):",
+          aiErr instanceof Error ? aiErr.message : aiErr
+        );
+        aiInsightResult = generateDeterministicAiFallback(canonicalHostname, overallScore, categories, checks);
+      }
     }
 
     const { aiInsight, recommendations } = aiInsightResult;

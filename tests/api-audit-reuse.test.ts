@@ -184,6 +184,7 @@ function auditReq(body: unknown): NextRequest {
 
 const GUEST_DAILY_KEY = "guest-audit-ip|203.0.113.9";
 const IP_HOURLY_KEY = "audit-ip|203.0.113.9";
+const IP_PACING_KEY = "audit-pacing-ip|203.0.113.9";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -370,19 +371,25 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
     expect(res.status).toBe(200);
     expect(data.success).toBe(true);
     // Reservation consumes each window exactly once, AFTER both atomic claims:
-    // the hourly IP window + the 24h anti-cookie-clearing guest window.
-    expect(consumeRateLimit).toHaveBeenCalledTimes(2);
+    // the hourly IP window + the 24h anti-cookie-clearing guest window + 2min pacing.
+    expect(consumeRateLimit).toHaveBeenCalledTimes(3);
     const hourly = vi
       .mocked(consumeRateLimit)
       .mock.calls.find((c) => c[0] === IP_HOURLY_KEY);
     const dailyCalls = vi
       .mocked(consumeRateLimit)
       .mock.calls.filter((c) => c[0] === GUEST_DAILY_KEY);
+    const pacingCalls = vi
+      .mocked(consumeRateLimit)
+      .mock.calls.filter((c) => c[0] === IP_PACING_KEY);
     expect(hourly).toBeDefined();
-    expect(hourly![1]).toBe(5); // guests: 5 audits / IP / hour
+    expect(hourly![1]).toBe(2); // guests: 2 audits / IP / hour
     expect(dailyCalls).toHaveLength(1); // exactly once
-    expect(dailyCalls[0][1]).toBe(3);
+    expect(dailyCalls[0][1]).toBe(2); // guests: 2 audits / 24 hours
     expect(dailyCalls[0][2]).toBe(24 * 60 * 60 * 1000);
+    expect(pacingCalls).toHaveLength(1); // 2-min pacing
+    expect(pacingCalls[0][1]).toBe(1);
+    expect(pacingCalls[0][2]).toBe(2 * 60 * 1000);
     expect(finalizeGuestAudit).toHaveBeenCalledTimes(1);
     expect(refundRateLimit).not.toHaveBeenCalled();
     expect(releaseGuestClaim).not.toHaveBeenCalled();

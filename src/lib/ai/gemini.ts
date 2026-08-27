@@ -189,8 +189,9 @@ async function runGemini(
       checks,
     });
 
+    const modelName = process.env.GEMINI_MODEL || "gemini-2.5-flash";
     const response = await ai.models.generateContent({
-      model: "gemini-1.5-flash",
+      model: modelName,
       contents: [
         {
           role: "user",
