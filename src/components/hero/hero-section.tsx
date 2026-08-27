@@ -430,80 +430,136 @@ export function HeroSection() {
               </Link>
             </div>
 
-            {/* Sequential Scanning State UI with truthful 5-stage progress */}
+            {/* Sequential Scanning State UI with truthful 5-stage spectral progress bar */}
             {isScanning && (
               <div
-                className="mt-4 border border-[#EFEFEA] bg-white p-4 space-y-2.5 text-xs font-mono"
+                className="mt-4 border border-[#EFEFEA] bg-white p-5 space-y-4 text-xs font-mono"
                 aria-live="polite"
               >
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-2">
-                  <span className="text-[10px] uppercase tracking-wider text-[#66666E] font-semibold">
-                    Analyzing Website
-                  </span>
-                  <span className="text-[10px] text-[#8C8C94]">SEO · AEO · GEO</span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {completedSteps.has("checking_reuse") ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                  ) : (
-                    <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-pulse shrink-0 ml-0.5 mr-1" />
-                  )}
-                  <span className={completedSteps.has("checking_reuse") ? "text-[#121214]" : "text-[#66666E]"}>
-                    01 Checking recent report
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <div>
+                    <span className="text-[10px] uppercase tracking-widest text-[#66666E] font-semibold block">
+                      Analyzing
+                    </span>
+                    <span className="text-xs font-medium text-[#121214] truncate max-w-[320px] block mt-0.5">
+                      {url.trim() || "website"}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-[#8C8C94] uppercase tracking-wider">
+                    SEO · AEO · GEO
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {completedSteps.has("fetching") ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                  ) : activeStep === "fetching" ? (
-                    <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-pulse shrink-0 ml-0.5 mr-1" />
-                  ) : (
-                    <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
-                  )}
-                  <span className={completedSteps.has("fetching") ? "text-[#121214]" : activeStep === "fetching" ? "text-[#121214]" : "text-[#9E9EA4]"}>
-                    02 Fetching public signals
-                  </span>
+                {/* Thin spectral progress bar (Blue → Purple → Pink) */}
+                <div
+                  className="relative h-1.5 w-full overflow-hidden bg-[#EFEFEA]"
+                  role="progressbar"
+                  aria-label="Audit progress"
+                  aria-valuemin={0}
+                  aria-valuemax={5}
+                  aria-valuenow={
+                    activeStep === "checking_reuse"
+                      ? 1
+                      : activeStep === "fetching"
+                      ? 2
+                      : activeStep === "reading"
+                      ? 3
+                      : activeStep === "evaluating"
+                      ? 4
+                      : 5
+                  }
+                  aria-valuetext={
+                    activeStep === "checking_reuse"
+                      ? "Checking recent report"
+                      : activeStep === "fetching"
+                      ? "Fetching public signals"
+                      : activeStep === "reading"
+                      ? "Reading page structure"
+                      : activeStep === "evaluating"
+                      ? "Evaluating visibility signals"
+                      : "Building report"
+                  }
+                >
+                  <div
+                    className="h-full bg-gradient-to-r from-blue-500 via-violet-500 to-pink-500 transition-all duration-500 ease-out"
+                    style={{
+                      width:
+                        activeStep === "checking_reuse"
+                          ? "20%"
+                          : activeStep === "fetching"
+                          ? "40%"
+                          : activeStep === "reading"
+                          ? "60%"
+                          : activeStep === "evaluating"
+                          ? "80%"
+                          : "100%",
+                    }}
+                  />
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {completedSteps.has("reading") ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                  ) : activeStep === "reading" ? (
-                    <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-pulse shrink-0 ml-0.5 mr-1" />
-                  ) : (
-                    <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
-                  )}
-                  <span className={completedSteps.has("reading") ? "text-[#121214]" : activeStep === "reading" ? "text-[#121214]" : "text-[#9E9EA4]"}>
-                    03 Reading page structure
-                  </span>
-                </div>
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center gap-2">
+                    {completedSteps.has("checking_reuse") ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                    ) : (
+                      <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-pulse shrink-0 ml-0.5 mr-1" />
+                    )}
+                    <span className={completedSteps.has("checking_reuse") ? "text-[#121214]" : "text-[#66666E]"}>
+                      01 Checking recent report
+                    </span>
+                  </div>
 
-                <div className="flex items-center gap-2">
-                  {completedSteps.has("evaluating") ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                  ) : activeStep === "evaluating" ? (
-                    <span className="h-2 w-2 rounded-full bg-violet-600 animate-pulse shrink-0 ml-0.5 mr-1" />
-                  ) : (
-                    <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
-                  )}
-                  <span className={completedSteps.has("evaluating") ? "text-[#121214]" : activeStep === "evaluating" ? "text-[#121214] font-medium" : "text-[#9E9EA4]"}>
-                    04 Evaluating visibility signals
-                  </span>
-                </div>
+                  <div className="flex items-center gap-2">
+                    {completedSteps.has("fetching") ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                    ) : activeStep === "fetching" ? (
+                      <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-pulse shrink-0 ml-0.5 mr-1" />
+                    ) : (
+                      <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
+                    )}
+                    <span className={completedSteps.has("fetching") ? "text-[#121214]" : activeStep === "fetching" ? "text-[#121214]" : "text-[#9E9EA4]"}>
+                      02 Fetching public signals
+                    </span>
+                  </div>
 
-                <div className="flex items-center gap-2">
-                  {completedSteps.has("building") ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                  ) : activeStep === "building" ? (
-                    <span className="h-2 w-2 rounded-full bg-violet-600 animate-pulse shrink-0 ml-0.5 mr-1" />
-                  ) : (
-                    <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
-                  )}
-                  <span className={completedSteps.has("building") ? "text-[#121214]" : activeStep === "building" ? "text-[#121214] font-medium" : "text-[#9E9EA4]"}>
-                    05 Building report
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {completedSteps.has("reading") ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                    ) : activeStep === "reading" ? (
+                      <span className="h-2 w-2 rounded-full bg-[#2563EB] animate-pulse shrink-0 ml-0.5 mr-1" />
+                    ) : (
+                      <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
+                    )}
+                    <span className={completedSteps.has("reading") ? "text-[#121214]" : activeStep === "reading" ? "text-[#121214]" : "text-[#9E9EA4]"}>
+                      03 Reading page structure
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {completedSteps.has("evaluating") ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                    ) : activeStep === "evaluating" ? (
+                      <span className="h-2 w-2 rounded-full bg-violet-600 animate-pulse shrink-0 ml-0.5 mr-1" />
+                    ) : (
+                      <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
+                    )}
+                    <span className={completedSteps.has("evaluating") ? "text-[#121214]" : activeStep === "evaluating" ? "text-[#121214] font-medium" : "text-[#9E9EA4]"}>
+                      04 Evaluating visibility signals
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {completedSteps.has("building") ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                    ) : activeStep === "building" ? (
+                      <span className="h-2 w-2 rounded-full bg-violet-600 animate-pulse shrink-0 ml-0.5 mr-1" />
+                    ) : (
+                      <span className="h-2 w-2 rounded-full bg-[#D4D4D0] shrink-0 ml-0.5 mr-1" />
+                    )}
+                    <span className={completedSteps.has("building") ? "text-[#121214]" : activeStep === "building" ? "text-[#121214] font-medium" : "text-[#9E9EA4]"}>
+                      05 Building report
+                    </span>
+                  </div>
                 </div>
               </div>
             )}

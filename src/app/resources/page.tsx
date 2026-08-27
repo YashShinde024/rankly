@@ -45,6 +45,15 @@ function FeaturedMark({ mark }: { mark: LibraryResource["mark"] }) {
       </span>
     );
   }
+  if (mark === "nyxen") {
+    return (
+      <span className={dot}>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" className="h-4 w-4 text-violet-600" aria-hidden="true">
+          <path d="M3 13V3l10 10V3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
+    );
+  }
   return (
     <span className={dot} aria-hidden="true">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className={svg}>

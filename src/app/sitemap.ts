@@ -1,10 +1,12 @@
 import type { MetadataRoute } from "next";
 import { RESOURCES, resourceHref } from "@/content/resources";
+import { RESOURCE_LIBRARY, libraryHref } from "@/content/resource-library";
+import { BLOG_POSTS } from "@/content/blog";
 
 const SITE_URL = "https://rankly.nyxen.in";
 
 /**
- * Static marketing/informational pages + free resources.
+ * Static marketing/informational pages + free resources + editorial blog.
  *
  * Public audit reports (/audit/[id]) are intentionally NOT listed here:
  * they are ephemeral (30-day retention), risk thin/duplicate content at
@@ -32,8 +34,18 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "monthly" as const,
       priority: 0.5,
     })),
+    ...RESOURCE_LIBRARY.map((r) => ({
+      url: `${SITE_URL}${libraryHref(r)}`,
+      changeFrequency: "monthly" as const,
+      priority: 0.5,
+    })),
     { url: `${SITE_URL}/about`, changeFrequency: "monthly", priority: 0.6 },
-    { url: `${SITE_URL}/blog`, changeFrequency: "weekly", priority: 0.5 },
+    { url: `${SITE_URL}/blog`, changeFrequency: "weekly", priority: 0.6 },
+    ...BLOG_POSTS.map((p) => ({
+      url: `${SITE_URL}/blog/${p.slug}`,
+      changeFrequency: "monthly" as const,
+      priority: 0.6,
+    })),
     { url: `${SITE_URL}/contact`, changeFrequency: "yearly", priority: 0.4 },
     { url: `${SITE_URL}/legal?tab=privacy`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE_URL}/legal?tab=terms`, changeFrequency: "yearly", priority: 0.3 },

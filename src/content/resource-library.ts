@@ -49,7 +49,8 @@ export interface LibraryResource {
     | "w3c"
     | "wave"
     | "mdn"
-    | "rankly";
+    | "rankly"
+    | "nyxen";
   tags: string[];
   /** Original Rankly framing for the detail page. */
   whyItMatters: string;
@@ -357,6 +358,27 @@ export const RESOURCE_LIBRARY: LibraryResource[] = [
     whatItHelps: [
       "Stating identity and relationships consistently everywhere",
       "Disambiguating your brand from similar names",
+    ],
+  },
+  {
+    id: "nyxen-seo-geo-aeo-visibility-triad",
+    title: "SEO, GEO & AEO: The Triad of Modern Website Visibility in the AI Era",
+    source: "Nyxen",
+    description:
+      "A deep dive into how classical search optimization, generative AI citations, and direct-answer extraction form a unified discoverability flywheel.",
+    url: "https://nyxen.in/blog/seo-geo-aeo-modern-website-visibility",
+    category: "geo",
+    type: "Guide",
+    freeStatus: "Free",
+    official: true,
+    mark: "nyxen",
+    tags: ["geo", "aeo", "seo", "ai visibility", "citations", "rag"],
+    whyItMatters:
+      "Explains why website discoverability now spans three concurrent paradigms — traditional ranking, generative AI synthesis, and direct answer extraction.",
+    whatItHelps: [
+      "Understanding how SEO, GEO, and AEO reinforce one another",
+      "Structuring content for LLM retrieval and direct snippet extraction",
+      "Building a complete modern visibility roadmap for the AI search era",
     ],
   },
 

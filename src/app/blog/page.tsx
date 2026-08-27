@@ -50,6 +50,14 @@ export default function BlogPage() {
                       })}
                     </time>
                     <span className="min-w-0">
+                      <div className="flex items-center gap-2 mt-1 mb-1">
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-[#66666E] border border-[#EFEFEA] bg-white px-1.5 py-0.5">
+                          {post.tag}
+                        </span>
+                        <span className="font-mono text-[10px] text-[#8C8C94]">
+                          {post.readingMinutes} min read
+                        </span>
+                      </div>
                       <span className="block text-base font-medium text-[#121214] group-hover:underline underline-offset-4 decoration-[#D4D4D0]">
                         {post.title}
                       </span>

@@ -1,0 +1,369 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Clock, User } from "lucide-react";
+import { Navbar } from "@/components/navbar/navbar";
+import { Footer } from "@/components/footer/footer";
+import { SpectralEnding } from "@/components/ui/spectral-ending";
+import { BLOG_POSTS, getBlogPost } from "@/content/blog";
+
+const SITE_URL = "https://rankly.nyxen.in";
+
+interface BlogPostPageProps {
+  params: Promise<{ slug: string }>;
+}
+
+export function generateStaticParams() {
+  return BLOG_POSTS.map((post) => ({
+    slug: post.slug,
+  }));
+}
+
+export async function generateMetadata({
+  params,
+}: BlogPostPageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const post = getBlogPost(slug);
+  if (!post) return {};
+
+  const canonicalUrl = `${SITE_URL}/blog/${post.slug}`;
+
+  return {
+    title: `${post.title} | Rankly Blog`,
+    description: post.description,
+    alternates: { canonical: `/blog/${post.slug}` },
+    openGraph: {
+      title: `${post.title} | Rankly`,
+      description: post.description,
+      url: canonicalUrl,
+      type: "article",
+      publishedTime: post.date,
+      authors: [post.author.name],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${post.title} | Rankly`,
+      description: post.description,
+    },
+    robots: {
+      index: true,
+      follow: true,
+    },
+  };
+}
+
+export default async function BlogPostPage({ params }: BlogPostPageProps) {
+  const { slug } = await params;
+  const post = getBlogPost(slug);
+  if (!post) notFound();
+
+  const articleJsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Article",
+        headline: post.title,
+        description: post.description,
+        datePublished: post.date,
+        dateModified: post.date,
+        author: {
+          "@type": "Person",
+          name: post.author.name,
+        },
+        publisher: {
+          "@type": "Organization",
+          name: "Rankly",
+          url: SITE_URL,
+        },
+        mainEntityOfPage: {
+          "@type": "WebPage",
+          "@id": `${SITE_URL}/blog/${post.slug}`,
+        },
+        url: `${SITE_URL}/blog/${post.slug}`,
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: "Home",
+            item: SITE_URL,
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: "Blog",
+            item: `${SITE_URL}/blog`,
+          },
+          {
+            "@type": "ListItem",
+            position: 3,
+            name: post.title,
+            item: `${SITE_URL}/blog/${post.slug}`,
+          },
+        ],
+      },
+    ],
+  };
+
+  const formattedDate = new Date(post.date).toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+
+  return (
+    <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col justify-between">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(articleJsonLd) }}
+      />
+      <div>
+        <Navbar />
+        <main className="mx-auto w-full max-w-3xl px-6 py-12 sm:py-20">
+          {/* Back link & Breadcrumb */}
+          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-mono text-[#66666E]">
+            <Link
+              href="/blog"
+              className="inline-flex items-center gap-1.5 hover:text-[#121214] transition-colors"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Back to Blog</span>
+            </Link>
+            <span aria-hidden="true" className="text-[#B9B9B4]">/</span>
+            <span className="uppercase tracking-wider text-[11px]">{post.tag}</span>
+          </nav>
+
+          {/* Article Header */}
+          <header className="mt-8 border-b border-[#EFEFEA] pb-8">
+            <h1 className="text-3xl sm:text-5xl font-light tracking-tight text-[#121214] leading-[1.12] text-balance">
+              {post.title}
+            </h1>
+
+            <p className="mt-5 text-base sm:text-lg text-[#66666E] leading-relaxed">
+              {post.description}
+            </p>
+
+            <div className="mt-6 flex flex-wrap items-center gap-4 text-xs font-mono text-[#8C8C94]">
+              <div className="flex items-center gap-1.5 text-[#121214]">
+                <User className="h-3.5 w-3.5 text-[#66666E]" aria-hidden="true" />
+                <span>{post.author.name}</span>
+                <span className="text-[#8C8C94]">· {post.author.role}</span>
+              </div>
+              <span aria-hidden="true">·</span>
+              <time dateTime={post.date}>{formattedDate}</time>
+              <span aria-hidden="true">·</span>
+              <div className="flex items-center gap-1">
+                <Clock className="h-3.5 w-3.5 text-[#66666E]" aria-hidden="true" />
+                <span>{post.readingMinutes} min read</span>
+              </div>
+            </div>
+          </header>
+
+          {/* Article Content Blocks */}
+          <article className="mt-10 space-y-7 text-[#27272A] leading-relaxed">
+            {post.blocks.map((block, idx) => {
+              if (block.type === "p") {
+                return (
+                  <p key={idx} className="text-sm sm:text-base leading-relaxed text-[#3B3B40]">
+                    {block.text}
+                  </p>
+                );
+              }
+              if (block.type === "h2") {
+                return (
+                  <h2
+                    key={idx}
+                    id={block.id}
+                    className="pt-6 text-xl sm:text-2xl font-light tracking-tight text-[#121214] border-t border-[#EFEFEA]"
+                  >
+                    {block.text}
+                  </h2>
+                );
+              }
+              if (block.type === "h3") {
+                return (
+                  <h3
+                    key={idx}
+                    id={block.id}
+                    className="pt-4 text-lg font-medium text-[#121214]"
+                  >
+                    {block.text}
+                  </h3>
+                );
+              }
+              if (block.type === "ul" || block.type === "ol") {
+                return (
+                  <ul key={idx} className="space-y-3 pl-1 text-sm sm:text-base text-[#3B3B40]">
+                    {block.items.map((item, iIdx) => (
+                      <li key={iIdx} className="flex items-start gap-2.5">
+                        <span
+                          aria-hidden="true"
+                          className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-gradient-to-r from-blue-500 via-violet-500 to-pink-500 opacity-80"
+                        />
+                        <span>
+                          {item.strong && (
+                            <strong className="font-semibold text-[#121214] mr-1">
+                              {item.strong}
+                            </strong>
+                          )}
+                          {item.text}
+                          {item.link && (
+                            <Link
+                              href={item.link.href}
+                              className="font-medium text-violet-700 hover:text-violet-900 underline underline-offset-2 ml-1"
+                            >
+                              {item.link.label}
+                            </Link>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                );
+              }
+              if (block.type === "table") {
+                return (
+                  <div key={idx} className="my-6 overflow-x-auto border border-[#EFEFEA] bg-white">
+                    <table className="w-full text-left text-xs font-mono">
+                      <thead className="bg-[#F6F6F4] border-b border-[#EFEFEA] text-[#121214]">
+                        <tr>
+                          {block.headers.map((h, hIdx) => (
+                            <th key={hIdx} className="p-3 uppercase tracking-wider font-semibold">
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EFEFEA]">
+                        {block.rows.map((r, rIdx) => (
+                          <tr key={rIdx} className="hover:bg-[#FAFAFA]">
+                            {r.map((c, cIdx) => (
+                              <td
+                                key={cIdx}
+                                className={`p-3 text-[#3B3B40] ${
+                                  cIdx === 0 ? "font-semibold text-[#121214]" : ""
+                                }`}
+                              >
+                                {c}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              }
+              if (block.type === "callout") {
+                return (
+                  <div
+                    key={idx}
+                    className="my-6 border border-[#EFEFEA] bg-gradient-to-r from-violet-50/50 via-white to-pink-50/30 p-5 space-y-2"
+                  >
+                    <div className="font-mono text-xs font-semibold uppercase tracking-wider text-[#121214]">
+                      {block.title}
+                    </div>
+                    <p className="text-xs sm:text-sm text-[#66666E] leading-relaxed">{block.text}</p>
+                    {block.link && (
+                      <div className="pt-2">
+                        <Link
+                          href={block.link.href}
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-violet-700 hover:text-violet-900 underline underline-offset-2"
+                        >
+                          <span>{block.link.label}</span>
+                          <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                        </Link>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+              return null;
+            })}
+          </article>
+
+          {/* Related Analyzers */}
+          {post.relatedAnalyzers && post.relatedAnalyzers.length > 0 && (
+            <section className="mt-14 border-t border-[#EFEFEA] pt-10">
+              <span className="font-mono text-[11px] uppercase tracking-widest text-[#66666E]">
+                Auditing Tools
+              </span>
+              <h2 className="mt-2 text-xl font-light text-[#121214]">
+                Related Analyzers on Rankly
+              </h2>
+              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {post.relatedAnalyzers.map((tool) => (
+                  <Link
+                    key={tool.href}
+                    href={tool.href}
+                    className="group border border-[#EFEFEA] bg-white p-4 hover:border-[#D4D4D0] transition-colors"
+                  >
+                    <div className="flex items-center justify-between text-xs font-medium text-[#121214] group-hover:text-violet-700">
+                      <span>{tool.label}</span>
+                      <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                    </div>
+                    <p className="mt-1.5 text-xs text-[#66666E] leading-relaxed">
+                      {tool.description}
+                    </p>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Related Resources */}
+          {post.relatedResources && post.relatedResources.length > 0 && (
+            <section className="mt-10 border-t border-[#EFEFEA] pt-8">
+              <span className="font-mono text-[11px] uppercase tracking-widest text-[#66666E]">
+                Further Reading
+              </span>
+              <h2 className="mt-2 text-xl font-light text-[#121214]">
+                Related Guides & Resources
+              </h2>
+              <ul className="mt-4 divide-y divide-[#EFEFEA] border-t border-b border-[#EFEFEA]">
+                {post.relatedResources.map((res, rIdx) => (
+                  <li key={rIdx}>
+                    <Link
+                      href={res.href}
+                      className="group flex items-center justify-between gap-3 py-3 hover:bg-white px-2 -mx-2 transition-colors"
+                    >
+                      <span className="text-xs font-medium text-[#121214] group-hover:text-violet-700">
+                        {res.label}
+                      </span>
+                      <span className="font-mono text-[10px] text-[#8C8C94] shrink-0 flex items-center gap-1">
+                        <span>{res.source}</span>
+                        <ArrowUpRight className="h-3 w-3" />
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* Final Analyze Callout */}
+          <section className="mt-12 border border-[#EFEFEA] bg-white p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+            <div className="space-y-1.5 max-w-md">
+              <h3 className="text-base font-medium text-[#121214]">
+                Analyze your website with <SpectralEnding>Rankly.</SpectralEnding>
+              </h3>
+              <p className="text-xs text-[#66666E] leading-relaxed">
+                Run an instant audit for technical SEO, question-answer readiness, and generative AI discoverability.
+              </p>
+            </div>
+            <Link
+              href="/"
+              className="inline-flex items-center justify-center gap-2 bg-[#121214] px-6 py-3 min-h-[44px] text-xs font-medium text-white hover:bg-black transition-colors shrink-0"
+            >
+              <span>Analyze website</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </section>
+        </main>
+      </div>
+      <Footer />
+    </div>
+  );
+}
