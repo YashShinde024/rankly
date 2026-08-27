@@ -141,3 +141,18 @@ Guest audit documents (and, under `"all-7d"`, every audit document) carry an
 Audits created before Firebase integration live in Vercel Blob / local `.data`.
 Read paths fall back to the legacy store, so existing report URLs keep working until they
 naturally expire under the old 30-day retention.
+
+## 10. Profile photo storage
+
+Profile photo bytes are stored in **Vercel Blob**; Firestore stores only the
+`photoURL` and `photoPath` metadata fields. Set `BLOB_READ_WRITE_TOKEN` (and
+the matching `BLOB_STORE_ID`) in Vercel for Production, Preview, and
+Development as appropriate. Keep both server-only—never use a `NEXT_PUBLIC_`
+prefix. Missing Blob configuration returns `503 PHOTO_STORAGE_UNAVAILABLE`.
+
+The browser crops and compresses to a 512×512 JPEG before sending multipart
+form data. JPEG, PNG, and WebP inputs are accepted after server-side
+magic-byte validation; the single size limit is 10 MB. Replacements upload,
+persist, and read-back verify the new object before deleting the previous one.
+If a write or verification fails, the prior metadata is restored and the new
+object is cleaned up (or queued for cleanup).

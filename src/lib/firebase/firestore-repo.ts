@@ -1003,7 +1003,7 @@ export async function ensureUserProfile(
     nickname?: string;
     markLogin?: boolean;
     /** Partial onboarding draft — persisted so users can resume midway. */
-    onboarding?: { websiteType?: string; goals?: string };
+    onboarding?: { websiteType?: string; goals?: string; website?: string };
     onboardingStep?: number;
     onboardingCompleted?: boolean;
     /** Optional short bio — already sanitized/length-capped by the route. */
@@ -1044,6 +1044,7 @@ export async function ensureUserProfile(
       // Merge draft fields individually so partial updates never erase siblings.
       if (opts.onboarding.websiteType) patch["onboarding.websiteType"] = opts.onboarding.websiteType;
       if (opts.onboarding.goals) patch["onboarding.goals"] = opts.onboarding.goals;
+      if (opts.onboarding.website) patch["onboarding.website"] = opts.onboarding.website;
       patch["onboarding.updatedAt"] = now;
     }
     if (typeof opts?.onboardingStep === "number") {
@@ -1159,7 +1160,7 @@ export async function getUserProfileSubset(uid: string): Promise<{
   links: Record<string, string> | null;
   onboardingCompleted: boolean;
   onboardingStep: number;
-  onboarding: { websiteType: string | null; goals: string | null };
+  onboarding: { websiteType: string | null; goals: string | null; website: string | null };
   accountStatus: AccountStatus;
 } | null> {
   // Throws (never returns a fake "no profile") when Firestore is unavailable;
@@ -1168,7 +1169,7 @@ export async function getUserProfileSubset(uid: string): Promise<{
   const snap = await db.collection("users").doc(uid).get();
   if (!snap.exists) return null;
   const d = snap.data() ?? {};
-  const ob = (d.onboarding ?? {}) as { websiteType?: string; goals?: string };
+  const ob = (d.onboarding ?? {}) as { websiteType?: string; goals?: string; website?: string };
   return {
     nickname: d.nickname ?? null,
     displayName: d.displayName ?? null,
@@ -1184,7 +1185,7 @@ export async function getUserProfileSubset(uid: string): Promise<{
         : null,
     onboardingCompleted: Boolean(d.onboardingCompleted),
     onboardingStep: typeof d.onboardingStep === "number" ? d.onboardingStep : 1,
-    onboarding: { websiteType: ob.websiteType ?? null, goals: ob.goals ?? null },
+    onboarding: { websiteType: ob.websiteType ?? null, goals: ob.goals ?? null, website: ob.website ?? null },
     accountStatus:
       d.accountStatus === "deactivated"
         ? "deactivated"
@@ -1399,6 +1400,18 @@ export async function setUserPhoto(
     },
     { merge: true }
   );
+}
+
+/** Returns the stored photo metadata (URL and blob path) for the user, if any. */
+export async function getUserPhoto(uid: string): Promise<{ url: string; path: string } | null> {
+  const db = requireDb();
+  const snap = await db.collection("users").doc(uid).get();
+  if (!snap.exists) return null;
+  const data = snap.data();
+  if (typeof data?.photoURL === "string" && typeof data?.photoPath === "string") {
+    return { url: data.photoURL, path: data.photoPath };
+  }
+  return null;
 }
 
 /** Returns the stored blob path for the user's current photo, if any. */

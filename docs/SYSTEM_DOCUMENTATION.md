@@ -283,8 +283,8 @@ Rankly provides 8 distinct, content-rich landing pages targeting specific search
 ### Account & Profile
 - **`GET /api/me/profile`**: Fetch current user profile.
 - **`PATCH /api/me/profile`**: Update display name, profile links.
-- **`POST /api/me/photo`**: Upload 512×512 square profile photo (Vercel Blob).
-- **`DELETE /api/me/photo`**: Delete custom avatar.
+- **`POST /api/me/photo`**: Crop/compress upload to Vercel Blob (JPEG, PNG, or WebP; 10 MB maximum). Firestore stores only `photoURL` and `photoPath`; new objects are read-back verified before old ones are deleted.
+- **`DELETE /api/me/photo`**: Delete custom avatar and clear metadata; failed Blob cleanup is recorded in `cleanupQueue`.
 - **`GET /api/me/reports`**: List audits owned by authenticated user.
 - **`POST /api/account/deactivate`**: Deactivate account.
 - **`POST /api/account/reactivate`**: Reactivate account.

@@ -5,6 +5,7 @@ import {
   isProductionDeployment,
 } from "@/lib/firebase/admin";
 import {
+  getUserPhoto,
   getUserPhotoPath,
   recordCleanupTask,
   setUserPhoto,
@@ -112,8 +113,10 @@ export async function POST(req: NextRequest) {
   console.log(`[photo] stage=VALIDATE status=ok mime=${detected.mime} size=${buffer.length} dims=${detected.width}x${detected.height}`);
 
   try {
-    // REMEMBER the previous photo path FIRST (never delete yet).
-    const previousPath = await getUserPhotoPath(uid);
+    // Remember the full previous pointer FIRST (never delete yet). It is
+    // needed to undo a failed metadata verification safely.
+    const previousPhoto = await getUserPhoto(uid);
+    const previousPath = previousPhoto?.path ?? null;
 
     const { put, del } = await import("@vercel/blob");
 
@@ -130,7 +133,14 @@ export async function POST(req: NextRequest) {
         addRandomSuffix: false,
       });
       blobUrl = blob.url;
-      blobPathname = path;
+      // Persist the provider-returned canonical pathname, never a value from
+      // the browser. It must still remain inside this user's server prefix.
+      blobPathname = blob.pathname;
+      if (!blobPathname.startsWith(`avatars/${uid}/`)) {
+        await del(blobPathname, { token: blobToken }).catch(() => {});
+        console.error("[photo] stage=BLOB_PUT status=error code=PHOTO_STORAGE_PATH_INVALID");
+        return jsonError(502, "PHOTO_STORAGE_PATH_INVALID", "Couldn't save your photo right now. Please try again.");
+      }
       console.log(`[photo] stage=BLOB_PUT status=ok path=${blobPathname}`);
     } catch (putErr) {
       console.error("[photo] stage=BLOB_PUT status=error code=PHOTO_BLOB_UPLOAD_FAILED:", putErr instanceof Error ? putErr.message : putErr);
@@ -168,12 +178,25 @@ export async function POST(req: NextRequest) {
       console.error("[photo] stage=READ_BACK status=error code=PHOTO_PROFILE_READBACK_FAILED:", readErr instanceof Error ? readErr.message : readErr);
     }
     if (!readBackOk) {
-      // Metadata not verifiably persisted — remove the new blob; old state stands.
-      await del(blobPathname, { token: blobToken }).catch((cleanupErr) =>
-        console.error("[photo] stage=CLEANUP_NEW_BLOB failed:", cleanupErr instanceof Error ? cleanupErr.message : cleanupErr)
-      );
+      // Do not remove a blob while Firestore may still point at it. Restore
+      // the old pointer first, then clean up the new object.
+      try {
+        await setUserPhoto(uid, previousPhoto);
+        console.error("[photo] stage=ROLLBACK_METADATA status=ok code=PHOTO_PROFILE_READBACK_FAILED");
+      } catch (rollbackErr) {
+        console.error("[photo] stage=ROLLBACK_METADATA status=error code=PHOTO_PROFILE_ROLLBACK_FAILED:", rollbackErr instanceof Error ? rollbackErr.message : rollbackErr);
+        return jsonError(500, "PHOTO_PROFILE_ROLLBACK_FAILED", "We couldn't confirm your photo. Please retry.");
+      }
+      await del(blobPathname, { token: blobToken }).catch(async (cleanupErr) => {
+        console.error("[photo] stage=CLEANUP_NEW_BLOB status=error:", cleanupErr instanceof Error ? cleanupErr.message : cleanupErr);
+        await recordCleanupTask(uid, {
+          type: "photo-blob",
+          blobPath: blobPathname,
+          detail: "new blob cleanup failed after profile read-back rollback",
+        }).catch(() => {});
+      });
       return NextResponse.json(
-        { success: false, error: "PHOTO_PROFILE_READBACK_FAILED", message: "Your photo was uploaded but couldn't be confirmed. Please retry." },
+        { success: false, error: "PHOTO_PROFILE_READBACK_FAILED", message: "We couldn't save your photo. Your previous photo is still intact." },
         { status: 500 }
       );
     }
