@@ -29,19 +29,19 @@ export function FaqAccordion() {
             const isOpen = openIndex === idx;
             return (
               <div key={idx} className="py-6">
-                <button
-                  type="button"
-                  onClick={() => toggle(idx)}
-                  aria-expanded={isOpen}
-                  className="flex w-full items-start justify-between gap-6 text-left cursor-pointer"
-                >
-                  <span className="text-sm font-medium text-[#121214]">
-                    {faq.q}
-                  </span>
-                  <span className="text-[#66666E] shrink-0 mt-0.5 font-mono text-xs" aria-hidden="true">
-                    {isOpen ? <Minus className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-                  </span>
-                </button>
+                <h3 className="text-sm font-medium text-[#121214]">
+                  <button
+                    type="button"
+                    onClick={() => toggle(idx)}
+                    aria-expanded={isOpen}
+                    className="flex w-full items-start justify-between gap-6 text-left cursor-pointer font-inherit"
+                  >
+                    <span>{faq.q}</span>
+                    <span className="text-[#66666E] shrink-0 mt-0.5 font-mono text-xs" aria-hidden="true">
+                      {isOpen ? <Minus className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                    </span>
+                  </button>
+                </h3>
 
                 <div
                   className={`mt-3 max-w-3xl text-xs sm:text-sm leading-relaxed text-[#66666E] ${

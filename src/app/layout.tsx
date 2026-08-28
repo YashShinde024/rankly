@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     template: "%s | Rankly",
   },
   description:
-    "Free website intelligence tool that audits your site for traditional SEO, answer engine optimization (AEO), and generative engine optimization (GEO) — with deterministic checks and AI-prioritized fixes.",
+    "Free website intelligence tool auditing SEO, AEO, and GEO signals with deterministic checks and AI-prioritized fixes.",
   keywords: [
     "website audit",
     "SEO analysis",
