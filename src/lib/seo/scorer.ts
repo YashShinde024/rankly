@@ -755,25 +755,28 @@ export function calculateIntelligenceScores(
     return "FAIL";
   };
 
+  const matrixEntry = (signal: string, id: string, impact: "high" | "medium" | "low"): SignalMatrixEntry => {
+    const check = checkMap.get(id);
+    const status = matrixStatus(id);
+    return {
+      signal,
+      pillar: check?.area ?? "SEO",
+      status,
+      impact,
+      evidence: check?.actual ?? check?.details ?? "Rankly could not collect reliable evidence for this signal.",
+      ...(status === "PASS" || !check?.recommendation ? {} : { recommendation: check.recommendation }),
+    };
+  };
   const signalMatrix: SignalMatrixEntry[] = [
-    { signal: "HTTPS", status: matrixStatus("tech-https"), impact: "high" },
-    { signal: "HTTP status", status: matrixStatus("tech-status"), impact: "high" },
-    { signal: "Canonical", status: matrixStatus("tech-canonical"), impact: "high" },
-    { signal: "Mobile viewport", status: matrixStatus("tech-viewport"), impact: "high" },
-    { signal: "Indexability", status: matrixStatus("tech-indexability"), impact: "high" },
-    { signal: "robots.txt", status: matrixStatus("tech-robots"), impact: "medium" },
-    { signal: "Sitemap", status: matrixStatus("tech-sitemap"), impact: "medium" },
-    { signal: "Title tag", status: matrixStatus("onpage-title"), impact: "high" },
-    { signal: "Meta description", status: matrixStatus("onpage-meta-desc"), impact: "medium" },
-    { signal: "H1 structure", status: matrixStatus("onpage-h1"), impact: "high" },
-    { signal: "Internal links", status: matrixStatus("onpage-links-internal"), impact: "medium" },
-    { signal: "Image alt text", status: matrixStatus("onpage-images-alt"), impact: "medium" },
-    { signal: "Open Graph", status: matrixStatus("social-og-image"), impact: "medium" },
-    { signal: "Twitter card", status: matrixStatus("social-twitter-card"), impact: "low" },
-    { signal: "Structured data", status: matrixStatus("geo-structured-data"), impact: "high" },
-    { signal: "Organization entity", status: matrixStatus("geo-entity-corroboration"), impact: "high" },
-    { signal: "FAQ structure", status: matrixStatus("aeo-faq-pattern"), impact: "medium" },
-    { signal: "Answer blocks", status: matrixStatus("aeo-answer-blocks"), impact: "high" },
+    matrixEntry("HTTPS", "tech-https", "high"), matrixEntry("HTTP status", "tech-status", "high"),
+    matrixEntry("Canonical", "tech-canonical", "high"), matrixEntry("Mobile viewport", "tech-viewport", "high"),
+    matrixEntry("Indexability", "tech-indexability", "high"), matrixEntry("robots.txt", "tech-robots", "medium"),
+    matrixEntry("Sitemap", "tech-sitemap", "medium"), matrixEntry("Title tag", "onpage-title", "high"),
+    matrixEntry("Meta description", "onpage-meta-desc", "medium"), matrixEntry("H1 structure", "onpage-h1", "high"),
+    matrixEntry("Internal links", "onpage-links-internal", "medium"), matrixEntry("Image alt text", "onpage-images-alt", "medium"),
+    matrixEntry("Open Graph", "social-og-image", "medium"), matrixEntry("Twitter card", "social-twitter-card", "low"),
+    matrixEntry("Structured data", "geo-structured-data", "high"), matrixEntry("Organization entity", "geo-entity-corroboration", "high"),
+    matrixEntry("FAQ structure", "aeo-faq-pattern", "medium"), matrixEntry("Answer blocks", "aeo-answer-blocks", "high"),
   ];
 
   /* ---------------------------------------------------------------- */

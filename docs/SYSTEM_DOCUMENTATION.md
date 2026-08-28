@@ -49,6 +49,8 @@ Rankly enforces strict deterministic scoring rules, immutable evidence-based fin
 | **Testing** | Vitest | Unit, integration, and API contract test suites (28 files, 239+ tests) |
 | **Type System** | TypeScript 5 | Strict mode enabled, zero `any` leaks |
 
+Dependency security: `package.json` overrides transitive `uuid` to `^11.1.1`. This remediates GHSA-w5hq-g745-h8pq / CVE-2026-41907 in the Firebase Admin → Cloud Storage HTTP dependency path (checked 2026-08-28). The affected libraries use UUID v4 boundaries; no application code imports UUID or uses v3/v5/v6.
+
 ---
 
 ## 3. Audit Engine & Visibility Pillars
@@ -307,7 +309,7 @@ Rankly provides 8 distinct, content-rich landing pages targeting specific search
 - **`PATCH /api/me/profile`**: Update display name, profile links.
 - **`POST /api/me/photo`**: Crop/compress upload to Vercel Blob (JPEG, PNG, or WebP; 10 MB maximum). Firestore stores only `photoURL` and `photoPath`; new objects are read-back verified before old ones are deleted.
 - **`DELETE /api/me/photo`**: Delete custom avatar and clear metadata; failed Blob cleanup is recorded in `cleanupQueue`.
-- **`GET /api/profile-photo/[uid]`**: Streams the private Blob object resolved from server-owned Firestore metadata; clients never receive Blob credentials or control a Blob pathname.
+- **`GET /api/profile-photo/[uid]`**: Verifies a Firebase bearer token and serves only the matching user's private Blob object resolved from server-owned Firestore metadata. Responses are `private, no-store`; clients never receive Blob credentials or control a Blob pathname.
 - **`GET /api/me/reports`**: List audits owned by authenticated user.
 - **`POST /api/account/deactivate`**: Deactivate account.
 - **`POST /api/account/reactivate`**: Reactivate account.

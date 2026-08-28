@@ -206,5 +206,9 @@ describe("signal matrix", () => {
     expect(bySignal["HTTPS"]).toBe("PASS");
     expect(bySignal["HTTP status"]).toBe("PASS");
     expect(bySignal["Sitemap"]).toBe("WARN"); // definitively absent
+    const sitemap = result.signalMatrix.find((s) => s.signal === "Sitemap");
+    expect(sitemap?.pillar).toBe("SEO");
+    expect(sitemap?.evidence.length).toBeGreaterThan(0);
+    expect(sitemap?.recommendation).toBeTruthy();
   });
 });

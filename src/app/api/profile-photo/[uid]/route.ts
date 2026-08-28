@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { get } from "@vercel/blob";
+import { FirebaseAdminUnavailableError, verifyAuthToken } from "@/lib/firebase/admin";
 import { FirestoreUnavailableError, getUserPhoto } from "@/lib/firebase/firestore-repo";
 
 export const dynamic = "force-dynamic";
@@ -12,12 +13,23 @@ const FIREBASE_UID = /^[A-Za-z0-9_-]{1,128}$/;
  * can be controlled or observed by the browser.
  */
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ uid: string }> }
 ) {
   const { uid } = await params;
   if (!FIREBASE_UID.test(uid)) {
     return new NextResponse(null, { status: 404 });
+  }
+
+  // Private Blob objects are retrieved only by their owner. A browser fetches
+  // this route with its Firebase ID token and displays a local object URL.
+  try {
+    const viewer = await verifyAuthToken(req.headers.get("authorization"));
+    if (!viewer || viewer.uid !== uid) return new NextResponse(null, { status: 404 });
+  } catch (err) {
+    if (err instanceof FirebaseAdminUnavailableError) return new NextResponse(null, { status: 503 });
+    console.error("[GET /api/profile-photo/[uid]] Authentication failed:", err instanceof Error ? err.message : err);
+    return new NextResponse(null, { status: 503 });
   }
 
   const token = process.env.BLOB_READ_WRITE_TOKEN;
@@ -40,7 +52,7 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": result.blob.contentType || "application/octet-stream",
-        "Cache-Control": "public, max-age=31536000, immutable",
+        "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
       },
     });

@@ -235,21 +235,26 @@ export function SignalMatrixSection({ matrix }: { matrix?: SignalMatrixEntry[] }
       title="Signal matrix"
       subtitle="Every evaluated signal at a glance. “Not verified” means Rankly could not collect reliable evidence."
     >
-      <div className="border border-[#EFEFEA] bg-white divide-y divide-[#EFEFEA] sm:grid sm:grid-cols-2 sm:gap-x-8 sm:divide-y-0">
+      <div className="border border-[#EFEFEA] bg-white divide-y divide-[#EFEFEA]">
         {matrix.map((s) => (
           <div
             key={s.signal}
-            className="flex items-baseline justify-between gap-4 px-5 py-2.5 text-xs border-b border-[#EFEFEA] sm:border-b"
+            className="px-5 py-3 text-xs"
           >
-            <span className="text-[#121214] truncate">{s.signal}</span>
-            <span className="flex items-center gap-3 shrink-0">
+            <div className="flex items-baseline justify-between gap-4">
+              <span className="text-[#121214] truncate">{s.signal}</span>
+              <span className="flex items-center gap-3 shrink-0">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-[#66666E]">{s.pillar}</span>
               <span className="font-mono text-[9px] uppercase tracking-wider text-[#B9B9B4] capitalize">
                 {s.impact}
               </span>
               <span className={`font-mono text-[10px] font-medium ${STATUS_STYLES[s.status] ?? ""}`}>
                 {s.status.replace("_", " ")}
               </span>
-            </span>
+              </span>
+            </div>
+            <p className="mt-1 text-[#66666E] leading-relaxed">{s.evidence}</p>
+            {s.recommendation && <p className="mt-1 text-[#121214] leading-relaxed"><span className="font-mono text-[10px] uppercase tracking-wider text-[#8C8C94]">Recommended: </span>{s.recommendation}</p>}
           </div>
         ))}
       </div>

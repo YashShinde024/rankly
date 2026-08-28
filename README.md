@@ -137,8 +137,10 @@ The browser crops and JPEG-compresses a 512×512 avatar, then sends the real
 accepts JPEG, PNG, and WebP magic bytes up to 10 MB, writes the binary to the
 private Vercel Blob store, and stores only `photoPath` plus a Rankly avatar URL
 in Firestore. `GET /api/profile-photo/[uid]` resolves that server-owned path
-and streams the private blob; no Blob token or provider URL is sent to the
-browser.
+only for the authenticated owner and streams the private blob with
+`Cache-Control: private, no-store`; browser code uses a bearer-authenticated
+fetch and a page-local object URL. No Blob token or provider URL is sent to
+the browser.
 
 Replacement is transactional in order: upload new blob, merge Firestore
 metadata, read it back, then delete the old blob. Failed metadata/read-back
@@ -179,6 +181,7 @@ All routes live under `src/app/api/`. Auth is enforced server-side against verif
 - **Guest identity:** signed httpOnly cookies derived from `GUEST_COOKIE_SECRET`.
 - **Account lifecycle:** deactivate/reactivate/delete transitions run exclusively in token-verified routes with recent-login enforcement.
 - **Headers:** `Cross-Origin-Opener-Policy: same-origin-allow-popups` globally for Firebase popup auth compatibility.
+- **Dependency advisory:** On 2026-08-28, `uuid` is overridden to `^11.1.1` to remediate GHSA-w5hq-g745-h8pq / CVE-2026-41907 in Firebase Admin's optional Cloud Storage dependency path. Keep `npm audit --omit=dev` at zero findings when updating this graph.
 
 See `firestore.rules` and `FIREBASE-SETUP.md` for the full policy.
 

@@ -29,6 +29,7 @@ import { authenticatedFetch } from "@/lib/firebase/api";
 import { cacheAuditReport } from "@/lib/client/audit-cache";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { PhotoCropDialog } from "@/components/auth/photo-crop-dialog";
+import { PrivateAvatar } from "@/components/auth/private-avatar";
 import { MAX_PHOTO_BYTES } from "@/lib/photo/constants";
 import { photoErrorMessage } from "@/lib/photo/error-message";
 
@@ -832,8 +833,7 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
             <div className="flex items-center gap-4">
               {photoUrl ? (
                 <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <PrivateAvatar
                     src={photoUrl}
                     alt="Your profile"
                     width={64}
