@@ -285,16 +285,54 @@ describe("photo replacement safety", () => {
     });
 
     const res = await profilePhotoGET(
-      new NextRequest("http://localhost:3000/api/profile-photo/user-uid"),
+      new NextRequest("http://localhost:3000/api/profile-photo/user-uid", { headers: { authorization: "Bearer t" } }),
       { params: Promise.resolve({ uid: "user-uid" }) }
     );
 
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(blobMock.get).toHaveBeenCalledWith(
       "avatars/user-uid/old.png",
       expect.objectContaining({ access: "private" })
     );
+  });
+
+  it("does not reveal a private avatar to an unauthenticated or another-user viewer", async () => {
+    vi.mocked(verifyAuthToken).mockResolvedValueOnce(null);
+    const anonymous = await profilePhotoGET(
+      new NextRequest("http://localhost:3000/api/profile-photo/user-uid"),
+      { params: Promise.resolve({ uid: "user-uid" }) }
+    );
+    expect(anonymous.status).toBe(404);
+    expect(blobMock.get).not.toHaveBeenCalled();
+
+    vi.mocked(verifyAuthToken).mockResolvedValueOnce({
+      uid: "another-user", email: null, name: null, picture: null, provider: "password", authTime: Date.now(),
+    });
+    const crossUser = await profilePhotoGET(
+      new NextRequest("http://localhost:3000/api/profile-photo/user-uid", { headers: { authorization: "Bearer other" } }),
+      { params: Promise.resolve({ uid: "user-uid" }) }
+    );
+    expect(crossUser.status).toBe(404);
+    expect(blobMock.get).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid uid and stored paths before reading Blob", async () => {
+    const traversal = await profilePhotoGET(
+      new NextRequest("http://localhost:3000/api/profile-photo/%2E%2E%2Fother", { headers: { authorization: "Bearer t" } }),
+      { params: Promise.resolve({ uid: "../other" }) }
+    );
+    expect(traversal.status).toBe(404);
+    expect(blobMock.get).not.toHaveBeenCalled();
+
+    state.photoPath = "avatars/another-user/private.png";
+    const invalidStoredPath = await profilePhotoGET(
+      new NextRequest("http://localhost:3000/api/profile-photo/user-uid", { headers: { authorization: "Bearer t" } }),
+      { params: Promise.resolve({ uid: "user-uid" }) }
+    );
+    expect(invalidStoredPath.status).toBe(404);
+    expect(blobMock.get).not.toHaveBeenCalled();
   });
 
   it("returns explicit 503 PHOTO_STORAGE_UNAVAILABLE when BLOB_READ_WRITE_TOKEN is unset", async () => {

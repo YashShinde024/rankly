@@ -8,6 +8,7 @@ import { ArrowRight, Menu, X, FileText, Settings, LogOut, ChevronDown } from "lu
 import { AiAccent } from "@/components/ui/ai-accent";
 import { RanklyLogo } from "@/components/ui/rankly-logo";
 import { useAuth } from "@/components/auth/auth-provider";
+import { PrivateAvatar } from "@/components/auth/private-avatar";
 
 const NAV_LINKS = [
   { href: "/how-it-works", label: "How it works", match: (p: string) => p === "/how-it-works" },
@@ -189,8 +190,7 @@ export function Navbar() {
                   className="flex items-center gap-1.5 border border-[#EFEFEA] bg-white pl-1 pr-2 py-1 hover:border-[#D4D4D0] transition-colors cursor-pointer outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
                 >
                   {user.photoURL ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={user.photoURL} alt="" width={24} height={24} className="h-6 w-6 rounded-full object-cover" />
+                    <PrivateAvatar src={user.photoURL} alt="" width={24} height={24} className="h-6 w-6 rounded-full object-cover" />
                   ) : (
                     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#121214] text-white text-[10px] font-mono font-semibold">
                       {initials}
@@ -318,8 +318,7 @@ export function Navbar() {
                   className="flex items-center gap-3 pb-3 mb-1 border-b border-[#EFEFEA]"
                 >
                   {user.photoURL ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={user.photoURL} alt="" width={34} height={34} className="h-[34px] w-[34px] rounded-full object-cover" />
+                    <PrivateAvatar src={user.photoURL} alt="" width={34} height={34} className="h-[34px] w-[34px] rounded-full object-cover" />
                   ) : (
                     <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[#121214] text-white text-xs font-mono font-semibold">
                       {initials}

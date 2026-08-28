@@ -72,8 +72,13 @@ export type SignalStatus = "PASS" | "WARN" | "FAIL" | "NOT_VERIFIED";
 
 export interface SignalMatrixEntry {
   signal: string;
+  pillar: PillarArea;
   status: SignalStatus;
   impact: "high" | "medium" | "low";
+  /** Deterministic evidence from the corresponding audit check. */
+  evidence: string;
+  /** Empty for passing signals; otherwise the check's specific remediation. */
+  recommendation?: string;
 }
 
 /** Something Rankly genuinely could not inspect — trust section. */

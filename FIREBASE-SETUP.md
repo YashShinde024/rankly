@@ -165,9 +165,10 @@ naturally expire under the old 30-day retention.
 Rankly uses a **private Vercel Blob store** for avatar bytes. `POST
 /api/me/photo` accepts a token-authenticated multipart `File`, validates its
 magic bytes and 10 MB maximum, then writes the binary under a server-generated
-user path. `GET /api/profile-photo/[uid]` looks up only the server-stored path
-and streams the private object, so neither a Blob token nor a provider URL is
-exposed to the browser.
+user path. `GET /api/profile-photo/[uid]` verifies the Firebase bearer token
+and permits only the matching UID before looking up the server-stored path. It
+streams with `Cache-Control: private, no-store`, so neither a Blob token nor a
+provider URL is exposed to the browser or shared cache.
 
 Profile photo bytes are stored in **Vercel Blob**; Firestore stores only the
 `photoURL` and `photoPath` metadata fields. Set `BLOB_READ_WRITE_TOKEN` (and

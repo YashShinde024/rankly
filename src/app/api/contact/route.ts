@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAdminDb } from "@/lib/firebase/admin";
+import { getAdminDb, isProductionDeployment } from "@/lib/firebase/admin";
 import { consumeRateLimit, rateLimitKey } from "@/lib/firebase/firestore-repo";
 import { cleanStringField } from "@/lib/api/validate";
 import { pickTrustedClientIp } from "@/lib/security/rate-limiter";
@@ -70,7 +70,14 @@ export async function POST(req: NextRequest) {
   // validation + server-only storage still bound abuse.
   const dist = await consumeRateLimit(rateLimitKey("contact-ip", extractIp(req)), MAX_PER_WINDOW, WINDOW_MS);
   if (dist === null) {
-    console.error("[POST /api/contact] Distributed limiter unavailable — using in-memory fallback only.");
+    if (isProductionDeployment()) {
+      console.error("[POST /api/contact] Distributed limiter unavailable — failing closed.");
+      return NextResponse.json(
+        { success: false, error: "RATE_LIMITER_UNAVAILABLE", message: "Contact protection is temporarily unavailable. Please try again shortly." },
+        { status: 503 }
+      );
+    }
+    console.warn("[POST /api/contact] Distributed limiter unavailable in local development; using instance-local fallback only.");
   } else if (!dist.allowed) {
     return NextResponse.json(
       {

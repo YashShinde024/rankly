@@ -23,6 +23,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { authenticatedFetch } from "@/lib/firebase/api";
 import { AccountLifecycleSection } from "@/components/auth/account-lifecycle";
 import { PhotoCropDialog } from "@/components/auth/photo-crop-dialog";
+import { PrivateAvatar } from "@/components/auth/private-avatar";
 import { ProfileLinksEditor } from "@/components/auth/profile-links-editor";
 import { MAX_PHOTO_BYTES } from "@/lib/photo/constants";
 import { photoErrorMessage } from "@/lib/photo/error-message";
@@ -381,8 +382,7 @@ export function AccountView() {
             {/* Photo — large circular identity with inline actions */}
             <div className="shrink-0">
               {profile.photoURL ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
+                <PrivateAvatar
                   src={profile.photoURL}
                   alt=""
                   width={80}

@@ -15,7 +15,7 @@ export interface DomainCooldownRecord {
  * Pure, testable client-IP picker (see AntiAbuseManager.extractClientIp for
  * the trust-order rationale). Strips ports and normalizes whitespace.
  */
-export function pickTrustedClientIp(headers: Headers): string {
+export function pickTrustedClientIp(headers: Headers, deployed = Boolean(process.env.VERCEL_ENV)): string {
   const clean = (raw: string | null): string | null => {
     if (!raw) return null;
     let value = raw.trim();
@@ -35,12 +35,16 @@ export function pickTrustedClientIp(headers: Headers): string {
     return value || null;
   };
 
-  return (
-    clean(headers.get("x-real-ip")) ??
-    clean(headers.get("x-forwarded-for")?.split(",")[0] ?? null) ??
-    clean(headers.get("cf-connecting-ip")) ??
-    "127.0.0.1"
-  );
+  if (deployed) {
+    // Vercel documents this as its platform-generated client address. Do not
+    // trust CF-Connecting-IP, X-Real-IP, or ordinary XFF: direct Vercel
+    // aliases make those client-provided headers forgeable.
+    return clean(headers.get("x-vercel-forwarded-for")) ?? "unknown";
+  }
+
+  // Development has no trusted edge. This fallback exists only for local
+  // tooling and tests and is never used by a Vercel deployment.
+  return clean(headers.get("x-forwarded-for")?.split(",")[0] ?? null) ?? clean(headers.get("x-real-ip")) ?? "127.0.0.1";
 }
 
 class AntiAbuseManager {

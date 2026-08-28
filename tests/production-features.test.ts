@@ -4,6 +4,7 @@ import { sanitizeFilename } from "../src/app/api/audit/[id]/pdf/route";
 import { auditStore } from "../src/lib/store/audit-store";
 import { generateAuditPdfHtml } from "../src/lib/pdf/generate-pdf";
 import { DEMO_AUDIT } from "../src/lib/demo-data";
+import nextConfig from "../next.config";
 
 describe("Production Audit Engine & PDF Tests", () => {
   it("enforces 5 audits per IP rate limiting strictly", () => {
@@ -25,13 +26,17 @@ describe("Production Audit Engine & PDF Tests", () => {
       "x-forwarded-for": "6.6.6.6", // attacker-supplied
       "x-real-ip": "1.2.3.4", // Vercel-controlled — wins
     });
-    expect(pickTrustedClientIp(headers)).toBe("1.2.3.4");
+    headers.set("x-vercel-forwarded-for", "7.7.7.7");
+    headers.set("cf-connecting-ip", "2.2.2.2");
+    expect(pickTrustedClientIp(headers, true)).toBe("7.7.7.7");
 
     const xffOnly = new Headers({ "x-forwarded-for": "5.5.5.5:1234, 10.0.0.1" });
-    expect(pickTrustedClientIp(xffOnly)).toBe("5.5.5.5"); // port stripped
+    expect(pickTrustedClientIp(xffOnly, true)).toBe("unknown");
+    expect(pickTrustedClientIp(xffOnly, false)).toBe("5.5.5.5"); // port stripped locally
 
     const none = new Headers();
-    expect(pickTrustedClientIp(none)).toBe("127.0.0.1");
+    expect(pickTrustedClientIp(none, true)).toBe("unknown");
+    expect(pickTrustedClientIp(none, false)).toBe("127.0.0.1");
   });
 
   it("sanitizes filenames safely for PDF downloads", () => {
@@ -56,5 +61,19 @@ describe("Production Audit Engine & PDF Tests", () => {
     const stored = await auditStore.get(DEMO_AUDIT.id);
     expect(stored?.overallScore).toBe(DEMO_AUDIT.overallScore);
     expect((auditStore as unknown as { getRecent?: unknown }).getRecent).toBeUndefined();
+  });
+
+  it("applies defense-in-depth response headers without changing popup COOP", async () => {
+    const configured = await nextConfig.headers?.();
+    const headers = configured?.[0]?.headers ?? [];
+    const get = (key: string) => headers.find((h) => h.key === key)?.value;
+
+    expect(get("Cross-Origin-Opener-Policy")).toBe("same-origin-allow-popups");
+    expect(get("Strict-Transport-Security")).toContain("includeSubDomains");
+    expect(get("X-Content-Type-Options")).toBe("nosniff");
+    expect(get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
+    expect(get("Permissions-Policy")).toContain("camera=()");
+    expect(get("Content-Security-Policy")).toBe("frame-ancestors 'none'");
+    expect(get("X-Frame-Options")).toBe("DENY");
   });
 });
