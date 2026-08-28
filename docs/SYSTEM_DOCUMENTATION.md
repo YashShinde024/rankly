@@ -155,6 +155,23 @@ To protect user quota against failures that occur *after* rate checks:
 
 ---
 
+### 4.3 Internal domain cooldown bypass
+
+`RANKLY_COOLDOWN_BYPASS_DOMAINS` is an optional, server-only comma-separated
+allowlist for Rankly-controlled properties used in development and testing. It
+matches normalized lowercase hostnames exactly and ignores one trailing dot;
+there is no prefix, suffix, wildcard, or client-controlled matching. Thus an
+entry for `nyxen.in` does not also allow `www.nyxen.in` or
+`nyxen.in.evil.example`.
+
+The setting changes only the completed-report portion of the 7-day domain
+reuse window. Firestore is still read first and its domain transaction remains
+the concurrency lock. A bypassed request remains a normal new audit and still
+requires authentication where applicable, consumes guest and UID/IP/distributed
+rate-limit quota, passes SSRF checks, runs deterministic analysis before any
+Gemini work, and persists normally. If Firestore cannot provide authoritative
+domain state, a bypassed request fails closed. Unset is an empty allowlist.
+
 ## 5. SSRF & Network Security Architecture
 
 Rankly implements zero-trust outbound fetching:
@@ -281,10 +298,16 @@ Rankly provides 8 distinct, content-rich landing pages targeting specific search
   - Generates print-ready HTML/PDF representation of the audit.
 
 ### Account & Profile
+- Profile photo flow: browser crop/compress -> authenticated multipart ->
+  private Vercel Blob -> Firestore `photoURL`/`photoPath` metadata -> read-back
+  -> server avatar stream. The 10 MB limit and JPEG/PNG/WebP magic-byte checks
+  apply before storage. On replacement, the new Blob and metadata are verified
+  before the old object is deleted; failures roll back or enter `cleanupQueue`.
 - **`GET /api/me/profile`**: Fetch current user profile.
 - **`PATCH /api/me/profile`**: Update display name, profile links.
 - **`POST /api/me/photo`**: Crop/compress upload to Vercel Blob (JPEG, PNG, or WebP; 10 MB maximum). Firestore stores only `photoURL` and `photoPath`; new objects are read-back verified before old ones are deleted.
 - **`DELETE /api/me/photo`**: Delete custom avatar and clear metadata; failed Blob cleanup is recorded in `cleanupQueue`.
+- **`GET /api/profile-photo/[uid]`**: Streams the private Blob object resolved from server-owned Firestore metadata; clients never receive Blob credentials or control a Blob pathname.
 - **`GET /api/me/reports`**: List audits owned by authenticated user.
 - **`POST /api/account/deactivate`**: Deactivate account.
 - **`POST /api/account/reactivate`**: Reactivate account.
@@ -324,8 +347,39 @@ npm run build
 
 ### CI / CD Verification Checklist
 Before deploying to production:
-1. `npm test` — Ensure all 28 test suites (239+ tests) pass.
+1. `npm test` — Ensure all test suites pass.
 2. `npx tsc --noEmit` — Ensure 0 type errors.
 3. `npm run lint` — Ensure 0 ESLint errors.
-4. `npm run build` — Verify static generation (`SSG`) of all 65 routes.
+4. `npm run build` — Verify static generation (`SSG`) of all routes.
 5. Deploy to Vercel with configured environment variables.
+
+---
+
+## 11. Curated Free Resource Library Architecture
+
+Rankly provides a curated, trustworthy resource library (`/resources`) designed to help web developers and site owners master SEO, AEO, GEO, accessibility, web performance, and structured data without commercial bias.
+
+### Categories
+- **SEO**: Search engine crawlability, indexability, protocols, and Google Search Central guides.
+- **AEO**: Answer engine extractability, semantic HTML, and people-first clarity.
+- **GEO**: Generative engine optimization, entity resolution, Schema.org, and citation attribution.
+- **Accessibility**: WCAG 2.2, W3C WAI guidelines, and WebAIM WAVE diagnostics.
+- **Performance**: Core Web Vitals, PageSpeed Insights, Lighthouse, and browser optimization.
+- **Structured Data**: JSON-LD specifications, Google rich results testing, and Schema.org vocabularies.
+- **Tools**: Free diagnostic and testing utilities.
+- **Videos**: High-quality educational videos from Google Search Central, Moz, and W3C.
+
+### Source-Quality & Trust Taxonomy
+- **`OFFICIAL`**: Published directly by official platforms or standards organizations (Google, Bing, W3C, Chrome).
+- **`STANDARD`**: Formal internet and web standards (Schema.org, W3C WCAG, IETF RFC 9309, Open Graph).
+- **`EDUCATIONAL`**: Trusted learning materials from developer documentation hubs (MDN Web Docs).
+- **`TOOL`**: Free or free-tier testing and validation tools (Google Search Console, PageSpeed Insights, WAVE).
+- **`VIDEO`**: Authoritative educational video sessions.
+- **`FIRST-PARTY`**: Original Rankly technical guides and Nyxen foundational research.
+
+### UX & Rendering
+- **Featured Section**: Curated 6 foundational starting points at the top of `/resources`.
+- **Search & Filters**: Real-time category filtering and case-insensitive search across title, source, description, and tags.
+- **Pagination**: Deterministic "View more" batches (PAGE_SIZE = 8), with no auto-scrolling traps.
+- **Attribution & Security**: External links use explicit `target="_blank"`, `rel="noopener noreferrer"`, and visual external link affordances (`ArrowUpRight`).
+- **Structured Data**: `CollectionPage` on `/resources` and `WebPage` + `BreadcrumbList` on individual detail pages (`/resources/library/[id]`).

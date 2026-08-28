@@ -125,8 +125,8 @@ describe("Rankly Self-Optimization & Entity Audit", () => {
       }
     });
 
-    it("verifies the two foundational blog articles have authentic metadata and depth", () => {
-      expect(BLOG_POSTS).toHaveLength(2);
+    it("verifies the foundational and authority blog articles have authentic metadata and depth", () => {
+      expect(BLOG_POSTS.length).toBeGreaterThanOrEqual(6);
 
       const a1 = getBlogPost("why-we-built-rankly");
       expect(a1).toBeDefined();
@@ -139,6 +139,26 @@ describe("Rankly Self-Optimization & Entity Audit", () => {
       expect(a2?.title).toContain("SEO, AEO and GEO");
       expect(a2?.author.name).toBe("Yash Shinde");
       expect(a2?.readingMinutes).toBeGreaterThanOrEqual(5);
+
+      const aeoArticle = getBlogPost("what-is-answer-engine-optimization-aeo-guide");
+      expect(aeoArticle).toBeDefined();
+      expect(aeoArticle?.title).toContain("What Is Answer Engine Optimization (AEO)?");
+      expect(aeoArticle?.author.name).toBe("Yash Shinde");
+
+      const seoArticle = getBlogPost("technical-seo-audit-guide");
+      expect(seoArticle).toBeDefined();
+      expect(seoArticle?.title).toContain("Technical SEO Audit");
+      expect(seoArticle?.author.name).toBe("Yash Shinde");
+
+      const geoArticle = getBlogPost("generative-engine-optimization-geo-guide");
+      expect(geoArticle).toBeDefined();
+      expect(geoArticle?.title).toContain("Generative Engine Optimization (GEO)");
+      expect(geoArticle?.author.name).toBe("Yash Shinde");
+
+      const pillarArticle = getBlogPost("seo-vs-aeo-vs-geo-modern-website-visibility");
+      expect(pillarArticle).toBeDefined();
+      expect(pillarArticle?.title).toContain("SEO vs AEO vs GEO");
+      expect(pillarArticle?.author.name).toBe("Yash Shinde");
     });
 
     it("includes the Nyxen external publication in the resource library", () => {

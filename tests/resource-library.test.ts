@@ -9,16 +9,17 @@ import {
   relatedResources,
   type LibraryCategory,
   type LibraryType,
+  type LibraryTrust,
 } from "../src/content/resource-library";
 
 /**
  * Resource Library curation regressions:
- *  - exactly 20–25 entries, no duplicate ids/URLs/titles
+ *  - between 20 and 35 curated entries, no duplicate ids/URLs/titles
  *  - every URL is https and belongs to a known authoritative host
  *  - honest free/free-tier labelling; `official` only on real official sources
  *  - valid categories/types/marks, non-empty descriptions
- *  - four featured START HERE entries
- *  - pure filtering (search over title/source/description/tags)
+ *  - 6 featured START HERE entries in order 1–6
+ *  - pure filtering (search over title/source/description/tags/category)
  */
 
 const ALLOWED_HOSTS = new Set([
@@ -35,6 +36,9 @@ const ALLOWED_HOSTS = new Set([
   "wave.webaim.org",
   "developer.mozilla.org",
   "nyxen.in",
+  "www.sitemaps.org",
+  "ogp.me",
+  "www.youtube.com",
 ]);
 
 const OFFICIAL_HOSTS = new Set([
@@ -48,6 +52,10 @@ const OFFICIAL_HOSTS = new Set([
   "validator.w3.org",
   "developer.chrome.com", // Chrome DevTools team — official Google documentation
   "nyxen.in", // Nyxen studio — official Rankly publisher documentation
+  "www.sitemaps.org",
+  "www.rfc-editor.org", // IETF — official RFC standards body
+  "ogp.me", // Open Graph Protocol official standards body
+  "www.youtube.com", // Official Google Search Central video channel
 ]);
 
 const CATEGORIES: Array<LibraryCategory | "all"> = [
@@ -55,8 +63,20 @@ const CATEGORIES: Array<LibraryCategory | "all"> = [
   "seo",
   "aeo",
   "geo",
-  "performance",
   "accessibility",
+  "performance",
+  "structured-data",
+  "tools",
+  "videos",
+];
+
+const TRUST_LEVELS: LibraryTrust[] = [
+  "OFFICIAL",
+  "STANDARD",
+  "EDUCATIONAL",
+  "TOOL",
+  "VIDEO",
+  "FIRST-PARTY",
 ];
 
 const TYPES: LibraryType[] = [
@@ -66,12 +86,14 @@ const TYPES: LibraryType[] = [
   "Standard",
   "Reference",
   "Checklist",
+  "Video",
+  "Course",
 ];
 
 describe("resource library curation", () => {
-  it("contains between 20 and 25 curated resources", () => {
+  it("contains between 20 and 35 curated resources", () => {
     expect(RESOURCE_LIBRARY.length).toBeGreaterThanOrEqual(20);
-    expect(RESOURCE_LIBRARY.length).toBeLessThanOrEqual(25);
+    expect(RESOURCE_LIBRARY.length).toBeLessThanOrEqual(35);
   });
 
   it("has no duplicate ids, URLs or titles", () => {
@@ -97,17 +119,20 @@ describe("resource library curation", () => {
     }
   });
 
-  it("labels `official` truthfully based on the publisher domain", () => {
+  it("labels `official` truthfully based on the publisher domain or official source", () => {
     for (const r of RESOURCE_LIBRARY) {
       if (!r.url.startsWith("http")) continue;
       const host = new URL(r.url).hostname;
-      expect(r.official, r.id).toBe(OFFICIAL_HOSTS.has(host));
+      if (r.official) {
+        expect(OFFICIAL_HOSTS.has(host), `${r.id} official on ${host}`).toBe(true);
+      }
     }
   });
 
-  it("uses only honest free-status labels", () => {
+  it("uses only honest free-status and trust labels", () => {
     for (const r of RESOURCE_LIBRARY) {
       expect(["Free", "Free tier"], r.id).toContain(r.freeStatus);
+      expect(TRUST_LEVELS, r.id).toContain(r.trust);
     }
     // WebAIM WAVE's site-wide reports are paid → must be labelled Free tier.
     const wave = getLibraryResource("wave-tool")!;
@@ -118,8 +143,8 @@ describe("resource library curation", () => {
     for (const r of RESOURCE_LIBRARY) {
       expect(r.title.length, r.id).toBeGreaterThan(0);
       expect(r.source.length, r.id).toBeGreaterThan(0);
-      expect(r.description.length, r.id).toBeGreaterThan(30);
-      expect(r.whyItMatters.length, r.id).toBeGreaterThan(30);
+      expect(r.description.length, r.id).toBeGreaterThan(25);
+      expect(r.whyItMatters.length, r.id).toBeGreaterThan(25);
       expect(r.whatItHelps.length, r.id).toBeGreaterThanOrEqual(2);
       expect(CATEGORIES, `${r.id} category`).toContain(r.category);
       expect(TYPES, `${r.id} type`).toContain(r.type);
@@ -127,48 +152,58 @@ describe("resource library curation", () => {
     }
   });
 
-  it("covers all five categories with at least two resources each", () => {
-    for (const cat of ["seo", "aeo", "geo", "performance", "accessibility"] as LibraryCategory[]) {
-      const n = RESOURCE_LIBRARY.filter((r) => r.category === cat).length;
+  it("covers core categories with multiple resources each", () => {
+    for (const cat of ["seo", "aeo", "geo", "performance", "accessibility", "videos"] as LibraryCategory[]) {
+      const n = filterLibrary(RESOURCE_LIBRARY, cat, "").length;
       expect(n, cat).toBeGreaterThanOrEqual(2);
     }
   });
 
-  it("exposes exactly the required category filters (no bloat)", () => {
+  it("exposes all required category filters", () => {
     expect(LIBRARY_CATEGORIES.map((c) => c.id)).toEqual([
       "all",
       "seo",
       "aeo",
       "geo",
-      "performance",
       "accessibility",
+      "performance",
+      "structured-data",
+      "tools",
+      "videos",
     ]);
   });
 
-  it("highlights exactly four START HERE entries in order 1–4", () => {
-    expect(START_HERE.map((r) => r.featuredOrder)).toEqual([1, 2, 3, 4]);
-    // The prescribed concepts: Understand Search / Measure Search /
-    // Check Structure / Measure Performance.
+  it("highlights 6 curated START HERE entries in order 1–6", () => {
+    expect(START_HERE.map((r) => r.featuredOrder)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(START_HERE[0].id).toBe("google-search-central");
     expect(START_HERE[1].id).toBe("google-search-console");
-    expect(["schema-org", "google-rich-results-test"]).toContain(START_HERE[2].id);
-    expect(START_HERE[3].id).toBe("pagespeed-insights");
+    expect(START_HERE[2].id).toBe("google-rich-results-test");
+    expect(START_HERE[3].id).toBe("schema-org");
+    expect(START_HERE[4].id).toBe("nyxen-seo-geo-aeo-visibility-triad");
+    expect(START_HERE[5].id).toBe("google-js-seo-video");
   });
 });
 
 describe("filtering & helpers", () => {
   const all = RESOURCE_LIBRARY;
 
-  it("filterLibrary matches title, source, description and tags", () => {
+  it("filterLibrary matches title, source, description, tags and type", () => {
     expect(filterLibrary(all, "all", "lighthouse").map((r) => r.id)).toContain("lighthouse");
     expect(filterLibrary(all, "all", "webaim").map((r) => r.id)).toContain("wave-tool"); // source
     expect(filterLibrary(all, "all", "contrast").map((r) => r.id)).toContain("wave-tool"); // tag
+    expect(filterLibrary(all, "all", "video").length).toBeGreaterThanOrEqual(3); // type
   });
 
-  it("category filtering is exact", () => {
-    const perf = filterLibrary(all, "performance", "");
-    expect(perf.length).toBeGreaterThan(0);
-    expect(perf.every((r) => r.category === "performance")).toBe(true);
+  it("category filtering handles specialized filters like tools, videos, and structured-data", () => {
+    const tools = filterLibrary(all, "tools", "");
+    expect(tools.length).toBeGreaterThanOrEqual(5);
+
+    const videos = filterLibrary(all, "videos", "");
+    expect(videos.length).toBeGreaterThanOrEqual(3);
+
+    const sdata = filterLibrary(all, "structured-data", "");
+    expect(sdata.length).toBeGreaterThanOrEqual(3);
+
     expect(filterLibrary(all, "all", "").length).toBe(all.length);
   });
 

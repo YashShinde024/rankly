@@ -2,8 +2,9 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, ArrowUpRight, Search } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Search, Video, ShieldCheck, BookOpen, Wrench, Sparkles, Layers } from "lucide-react";
 import {
   filterLibrary,
   LIBRARY_CATEGORIES,
@@ -11,16 +12,16 @@ import {
   RESOURCE_LIBRARY,
   type LibraryCategory,
   type LibraryResource,
+  type LibraryTrust,
 } from "@/content/resource-library";
 
 /** Resources revealed per "View more" click — never auto-loading on scroll. */
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 8;
 
-function SourceMark({ mark }: { mark: LibraryResource["mark"] }) {
+export function SourceMark({ mark }: { mark: LibraryResource["mark"] }) {
   const cls = "h-4 w-4 text-[#66666E]";
   switch (mark) {
     case "google-search":
-      return <Search className={cls} aria-hidden="true" />;
     case "search-console":
       return <Search className={cls} aria-hidden="true" />;
     case "bing":
@@ -39,17 +40,46 @@ function SourceMark({ mark }: { mark: LibraryResource["mark"] }) {
       return <RanklyDot />;
     case "nyxen":
       return <NyxenMark />;
+    case "youtube":
+      return <VideoMark />;
+    case "moz":
+      return <MozMark />;
+    case "ietf":
+      return <IetfMark />;
+    case "ogp":
+      return <OgpMark />;
+    default:
+      return <GlobeMark />;
   }
 }
 
 /* Lightweight inline marks — consistent, local, no external logo requests. */
 function NyxenMark() {
   return (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" className="h-4 w-4 text-violet-600" aria-hidden="true">
-      <path d="M3 13V3l10 10V3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <Image
+      src="/branding/nyxen-logo.png"
+      alt="Nyxen"
+      width={48}
+      height={16}
+      draggable={false}
+      className="h-3.5 w-auto max-w-[28px] object-contain select-none"
+    />
   );
 }
+
+function RanklyDot() {
+  return (
+    <Image
+      src="/branding/rankly-mark.png"
+      alt="Rankly"
+      width={16}
+      height={16}
+      draggable={false}
+      className="h-4 w-4 object-contain select-none"
+    />
+  );
+}
+
 function GlobeMark() {
   return (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="h-4 w-4" aria-hidden="true">
@@ -58,6 +88,7 @@ function GlobeMark() {
     </svg>
   );
 }
+
 function BracesMark() {
   return (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="h-4 w-4" aria-hidden="true">
@@ -65,6 +96,7 @@ function BracesMark() {
     </svg>
   );
 }
+
 function GaugeMark() {
   return (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="h-4 w-4" aria-hidden="true">
@@ -74,6 +106,7 @@ function GaugeMark() {
     </svg>
   );
 }
+
 function StandardsMark() {
   return (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="h-4 w-4" aria-hidden="true">
@@ -82,6 +115,7 @@ function StandardsMark() {
     </svg>
   );
 }
+
 function AccessibilityIcon() {
   return (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="h-4 w-4" aria-hidden="true">
@@ -90,6 +124,7 @@ function AccessibilityIcon() {
     </svg>
   );
 }
+
 function BookMark() {
   return (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="h-4 w-4" aria-hidden="true">
@@ -97,12 +132,87 @@ function BookMark() {
     </svg>
   );
 }
-function RanklyDot() {
+
+function VideoMark() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="h-4 w-4 text-red-600" aria-hidden="true">
+      <rect x="2" y="3.5" width="12" height="9" rx="1.5" />
+      <path d="M6.5 6.2v3.6L9.8 8 6.5 6.2z" fill="currentColor" />
+    </svg>
+  );
+}
+
+function MozMark() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" className="h-4 w-4 text-blue-600" aria-hidden="true">
+      <path d="M2 13V3l4 6 4-6v10M14 8h-4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function IetfMark() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="h-4 w-4 text-neutral-700" aria-hidden="true">
+      <rect x="2" y="2" width="12" height="12" rx="1" />
+      <path d="M5 5h6M8 5v6M5 11h6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function OgpMark() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="h-4 w-4 text-emerald-600" aria-hidden="true">
+      <circle cx="8" cy="8" r="5" />
+      <circle cx="8" cy="8" r="1.5" />
+      <path d="M8 3v2M8 11v2M3 8h2M11 8h2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+
+function TrustBadge({ trust }: { trust: LibraryTrust }) {
+  const badgeStyles: Record<LibraryTrust, { text: string; bg: string; icon: React.ReactNode }> = {
+    OFFICIAL: {
+      text: "text-blue-700 border-blue-200 bg-blue-50/50",
+      bg: "OFFICIAL",
+      icon: <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />,
+    },
+    STANDARD: {
+      text: "text-emerald-700 border-emerald-200 bg-emerald-50/50",
+      bg: "STANDARD",
+      icon: <Layers className="h-2.5 w-2.5" aria-hidden="true" />,
+    },
+    EDUCATIONAL: {
+      text: "text-amber-700 border-amber-200 bg-amber-50/50",
+      bg: "EDUCATIONAL",
+      icon: <BookOpen className="h-2.5 w-2.5" aria-hidden="true" />,
+    },
+    TOOL: {
+      text: "text-neutral-700 border-neutral-200 bg-neutral-50",
+      bg: "TOOL",
+      icon: <Wrench className="h-2.5 w-2.5" aria-hidden="true" />,
+    },
+    VIDEO: {
+      text: "text-red-700 border-red-200 bg-red-50/50",
+      bg: "VIDEO",
+      icon: <Video className="h-2.5 w-2.5" aria-hidden="true" />,
+    },
+    "FIRST-PARTY": {
+      text: "text-violet-700 border-violet-200 bg-violet-50/50",
+      bg: "FIRST-PARTY",
+      icon: <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />,
+    },
+  };
+
+  const conf = badgeStyles[trust] ?? badgeStyles.OFFICIAL;
+
   return (
     <span
-      aria-hidden="true"
-      className="inline-block h-3 w-3 rounded-full bg-gradient-to-br from-blue-500 via-violet-500 to-pink-500"
-    />
+      className={`inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider px-1.5 py-0.5 border ${conf.text}`}
+    >
+      {conf.icon}
+      <span>{conf.bg}</span>
+    </span>
   );
 }
 
@@ -120,7 +230,7 @@ export function ResourceLibrary() {
   const visible = filtered.slice(0, visibleCount);
   const remaining = filtered.length - visible.length;
   const allShown = remaining <= 0;
-  // A new filter/search restarts the reveal — deterministic and expected.
+
   const resetReveal = (next: { category?: LibraryCategory | "all"; query?: string }) => {
     if (next.category !== undefined) setCategory(next.category);
     if (next.query !== undefined) setQuery(next.query);
@@ -172,8 +282,33 @@ export function ResourceLibrary() {
         </label>
       </div>
 
+      {/* Dedicated Category Introductions */}
+      {category === "aeo" && (
+        <div className="mt-6 border border-[#EFEFEA] bg-white p-5 space-y-1.5">
+          <div className="font-mono text-xs uppercase tracking-wider text-violet-700 font-semibold">
+            Answer Engine Optimization (AEO)
+          </div>
+          <p className="text-xs sm:text-sm text-[#3B3B40] leading-relaxed">
+            A curated set of foundational resources for understanding clear questions, answer-ready content,
+            semantic HTML hierarchy, and machine-readable documents.
+          </p>
+        </div>
+      )}
+
+      {category === "geo" && (
+        <div className="mt-6 border border-[#EFEFEA] bg-white p-5 space-y-1.5">
+          <div className="font-mono text-xs uppercase tracking-wider text-violet-700 font-semibold">
+            Generative Visibility (GEO)
+          </div>
+          <p className="text-xs sm:text-sm text-[#3B3B40] leading-relaxed">
+            Resources covering entity resolution, Schema.org vocabulary, organization identity, author attribution,
+            and semantic context for Large Language Model RAG pipelines.
+          </p>
+        </div>
+      )}
+
       {/* Result metadata — quiet, monospace */}
-      <p aria-live="polite" className="mt-4 font-mono text-[10px] uppercase tracking-widest text-[#9E9EA4]">
+      <p aria-live="polite" className="mt-5 font-mono text-[10px] uppercase tracking-widest text-[#9E9EA4]">
         Showing {visible.length} of {filtered.length} resource{filtered.length === 1 ? "" : "s"}
       </p>
 
@@ -181,7 +316,7 @@ export function ResourceLibrary() {
       <ul className="mt-3 divide-y divide-[#EFEFEA] border-t border-b border-[#EFEFEA]" aria-label="Resource library">
         {filtered.length === 0 ? (
           <li className="py-10 space-y-3">
-            <p className="text-sm text-[#66666E]">No resources in this category yet.</p>
+            <p className="text-sm text-[#66666E]">No resources found matching your query.</p>
             <button
               onClick={() => resetReveal({ category: "all", query: "" })}
               className="inline-flex items-center gap-1.5 min-h-[44px] px-4 border border-[#D4D4D0] bg-white text-xs font-medium text-[#121214] hover:border-[#121214] transition-colors"
@@ -202,10 +337,11 @@ export function ResourceLibrary() {
 
                 {/* Identity + description */}
                 <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
+                  <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
                     <span className="text-sm font-medium leading-snug group-hover:text-[#2563EB] transition-colors break-words">
                       {r.title}
                     </span>
+                    <TrustBadge trust={r.trust} />
                     <span className="font-mono text-[9px] uppercase tracking-widest text-[#9E9EA4] break-words">
                       {r.type} · {r.freeStatus}
                     </span>
@@ -255,23 +391,17 @@ export function ResourceLibrary() {
         )}
       </ul>
 
-      {/* View more — explicit clicks only, appends in place (no scroll jump,
-          no URL change, no reload). */}
-      {!allShown && filtered.length > 0 && (
-        <div className="mt-6 flex justify-center">
+      {/* Deterministic "View more" */}
+      {!allShown && (
+        <div className="mt-8 text-center">
           <button
-            onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+            onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
             className="inline-flex items-center gap-2 min-h-[44px] px-6 border border-[#D4D4D0] bg-white text-xs font-medium text-[#121214] hover:border-[#121214] transition-colors"
           >
-            View {Math.min(PAGE_SIZE, remaining)} more resource{remaining === 1 ? "" : "s"}
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>View {Math.min(remaining, PAGE_SIZE)} more resources</span>
+            <span className="font-mono text-[10px] text-[#8C8C94]">({remaining} remaining)</span>
           </button>
         </div>
-      )}
-      {allShown && filtered.length > PAGE_SIZE && (
-        <p className="mt-6 text-center font-mono text-[10px] uppercase tracking-widest text-[#9E9EA4]" role="status">
-          All resources shown
-        </p>
       )}
     </div>
   );

@@ -8,6 +8,7 @@
 export interface BlogParagraph {
   type: "p";
   text: string;
+  link?: { href: string; label: string };
 }
 
 export interface BlogHeading {
@@ -40,6 +41,11 @@ export interface BlogTable {
 
 export type BlogBlock = BlogParagraph | BlogHeading | BlogList | BlogCallout | BlogTable;
 
+export interface BlogFaqItem {
+  question: string;
+  answer: string;
+}
+
 export interface BlogPostMeta {
   slug: string;
   title: string;
@@ -55,11 +61,1428 @@ export interface BlogPostMeta {
 
 export interface BlogPost extends BlogPostMeta {
   blocks: BlogBlock[];
+  faq?: BlogFaqItem[];
   relatedAnalyzers: Array<{ href: string; label: string; description: string }>;
   relatedResources: Array<{ href: string; label: string; source: string }>;
 }
 
 export const BLOG_POSTS: BlogPost[] = [
+  // =========================================================================
+  // ARTICLE 1: What Is Answer Engine Optimization (AEO)?
+  // =========================================================================
+  {
+    slug: "what-is-answer-engine-optimization-aeo-guide",
+    title: "What Is Answer Engine Optimization (AEO)? A Deep Guide to Answer-Ready Content",
+    description:
+      "A comprehensive technical guide to Answer Engine Optimization (AEO). Learn how answer engines parse questions, extract structured knowledge units, evaluate answer proximity, and why FAQ schema alone is not enough.",
+    date: "2026-08-28",
+    readingMinutes: 14,
+    tag: "aeo",
+    author: {
+      name: "Yash Shinde",
+      role: "Lead Engineer, Rankly",
+    },
+    blocks: [
+      {
+        type: "p",
+        text: "The mechanics of web discovery have undergone a fundamental transformation. For over two decades, search engines functioned as retrieval indexes, matching search query tokens against an inverted keyword index and returning a ranked list of ten blue links. In this classical model, the human user carried the cognitive burden of clicking through multiple pages, scanning prose, and assembling their own answer.",
+      },
+      {
+        type: "p",
+        text: "Today, search engines, conversational AI assistants, and voice interfaces increasingly operate as answer engines. Whether a user submits a query to Google AI Overviews, Perplexity, ChatGPT Search, Claude, or a voice assistant, the system's objective is extraction and synthesis: identifying the single most accurate, self-contained response and delivering it directly in the interface. To thrive in this environment, technical teams and content creators must understand Answer Engine Optimization (AEO).",
+      },
+      {
+        type: "h2",
+        id: "what-is-aeo",
+        text: "What Is AEO (Answer Engine Optimization)?",
+      },
+      {
+        type: "p",
+        text: "Answer Engine Optimization (AEO) is the practice of structuring, authoring, and marking up web content so that natural language processing (NLP) extractors and AI systems can immediately identify, isolate, and present direct answers to specific user questions.",
+      },
+      {
+        type: "p",
+        text: "Where traditional SEO optimizes an entire document to rank for broad topic clusters, AEO optimizes discrete information units within that document. An answer engine does not ingest a 3,000-word article as an undivided blob; it segments the Document Object Model (DOM) into semantic chunks, identifies heading-question boundaries, evaluates the proximity of direct declarative answers, and scores the confidence of candidate text snippets.",
+      },
+      {
+        type: "h2",
+        id: "how-is-aeo-different-from-seo",
+        text: "How Is AEO Different from Traditional SEO?",
+      },
+      {
+        type: "p",
+        text: "While AEO builds upon the foundation of technical SEO, the two disciplines optimize for different stages of the information retrieval lifecycle and satisfy distinct user behaviors:",
+      },
+      {
+        type: "table",
+        headers: ["Dimension", "Traditional SEO", "Answer Engine Optimization (AEO)"],
+        rows: [
+          [
+            "Primary Objective",
+            "Achieve high organic ranking positions on Search Engine Results Pages (SERPs) to earn clicks.",
+            "Enable frictionless algorithmic extraction of concise, direct answers for zero-click and conversational results.",
+          ],
+          [
+            "Primary Consumer",
+            "Search crawler indexers (Googlebot, Bingbot) evaluating document-level signals and backlink authority.",
+            "NLP extraction pipelines, question-answering models, voice assistants, and RAG chunk extractors.",
+          ],
+          [
+            "Unit of Optimization",
+            "The full URL, document theme, meta titles, internal link topology, and page authority.",
+            "Discrete question-and-answer pairs, definition blocks, tabular data, and semantic subheadings.",
+          ],
+          [
+            "Content Structure",
+            "Long-form narrative prose designed for human session duration and on-page dwell time.",
+            "Modular, question-headed blocks featuring an immediate 40–60 word declarative answer lead.",
+          ],
+          [
+            "Success Metrics",
+            "Keyword rankings, organic click-through rate (CTR), impressions, and domain authority.",
+            "Featured snippet capture, voice answer delivery, direct quote extraction, and zero-click resolution.",
+          ],
+        ],
+      },
+      {
+        type: "p",
+        text: "It is critical to recognize that AEO is not a replacement for SEO. An answer engine cannot extract an answer from a page that search engine crawlers cannot index or parse due to broken canonical tags, robots.txt blocks, or severe latency. SEO ensures discovery; AEO ensures extractability.",
+        link: { href: "/blog/seo-vs-aeo-vs-geo-modern-website-visibility", label: "Read our full three-layer comparison guide →" },
+      },
+      {
+        type: "h2",
+        id: "how-answer-engines-extract-knowledge",
+        text: "How Answer Engines Extract Content: The Technical Mechanics",
+      },
+      {
+        type: "p",
+        text: "To optimize content for answer engines, you must understand how extraction algorithms evaluate web documents. Modern answer extraction pipelines typically follow a multi-stage process:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "1. DOM Parsing & Semantic Chunking:",
+            text: "The parser strips decorative scripts and boilerplate navigation, converting the HTML body into clean semantic text blocks demarcated by heading tags (H1, H2, H3) and paragraph tags (<p>).",
+          },
+          {
+            strong: "2. Question Intent Classification:",
+            text: "The system analyzes heading text to determine if it represents an interrogative intent (e.g., 'What is...', 'How do you...', 'Why does...', 'Can a website...'). Headings formatted as explicit questions receive higher question-intent weights.",
+          },
+          {
+            strong: "3. Proximity & Boundary Analysis:",
+            text: "The extraction model inspects the immediate sibling elements following the question heading. If the very first paragraph contains a complete, grammatically independent answer, the candidate score increases substantially.",
+          },
+          {
+            strong: "4. Named Entity Recognition (NER) & Disambiguation:",
+            text: "The model identifies named entities (organizations, software tools, specifications, dates) within the candidate answer, cross-referencing them against known knowledge graph nodes.",
+          },
+          {
+            strong: "5. Confidence Scoring & Selection:",
+            text: "Candidate snippets are scored based on answer completeness, absence of dangling pronouns, factual density, and source trustworthiness before being served in featured snippets or AI Overviews.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "what-makes-content-answer-ready",
+        text: "What Makes Content Answer-Ready?",
+      },
+      {
+        type: "p",
+        text: "Answer readiness is a measure of how effortlessly an algorithmic system can isolate a self-contained, factually complete response from your text without having to synthesize disparate sentences across the page. Content becomes answer-ready when it adheres to four structural principles:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "The 40–60 Word Direct Answer Lead:",
+            text: "The opening 1–3 sentences immediately following a question heading should provide a complete, standalone summary. If extracted in total isolation from the rest of the page, this summary must make 100% logical sense to a reader.",
+          },
+          {
+            strong: "Noun-First Declarative Construction:",
+            text: "Start the answer by naming the subject and category explicitly. Avoid starting with introductory filler such as 'In today's fast-paced digital world' or 'To answer this question, we must look at...'.",
+          },
+          {
+            strong: "Elimination of Dangling Context:",
+            text: "Do not rely on unresolved pronouns like 'it', 'they', or 'this tool' in the opening sentence. If an algorithm extracts just that paragraph, a pronoun without a clear referent causes the snippet to be discarded as ambiguous.",
+          },
+          {
+            strong: "Clear Semantic Hierarchy:",
+            text: "Follow the direct summary with deep technical elaboration, ordered steps, code snippets, or comparative data tables to satisfy users who click through for depth.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "realistic-example-weak-vs-strong-answer",
+        text: "Weak vs. Strong Direct Answers: A Realistic Example",
+      },
+      {
+        type: "p",
+        text: "To illustrate how answer readiness operates in practice, consider how an extraction algorithm evaluates two different responses to the question 'What is Rankly?':",
+      },
+      {
+        type: "callout",
+        title: "Question: What is Rankly?",
+        text: "Weak Answer: 'Rankly helps businesses improve visibility and get better results online through smart auditing tools that analyze websites and deliver actionable insights for growth.'",
+      },
+      {
+        type: "p",
+        text: "Why the first answer is weak: It uses generic marketing buzzwords ('improve visibility', 'better results', 'smart auditing', 'growth') without specifying the exact software category, technical mechanism, or measurable outputs. An NLP extractor cannot determine whether Rankly is an SEO agency, a SaaS crawler, a WordPress plugin, or a consulting firm.",
+      },
+      {
+        type: "callout",
+        title: "Question: What is Rankly?",
+        text: "Better Answer: 'Rankly is a website visibility analysis platform that evaluates technical SEO foundations, answer readiness (AEO), and generative AI entity signals (GEO) through deterministic static HTML and HTTP inspection.'",
+        link: { href: "/website-analyzer", label: "Inspect your site with Rankly →" },
+      },
+      {
+        type: "p",
+        text: "Why the second answer is superior: It begins with an explicit noun-first category ('website visibility analysis platform'), details the three specific inspection pillars (SEO, AEO, GEO), and names the deterministic inspection mechanism (static HTML and HTTP inspection). It is self-contained, factually dense, and linguistically unambiguous.",
+      },
+      {
+        type: "h2",
+        id: "how-should-a-page-structure-question-answer-content",
+        text: "How Should a Page Structure Question → Answer Content?",
+      },
+      {
+        type: "p",
+        text: "The optimal HTML layout for answer-ready web pages follows an inverted pyramid architecture within each section:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "1. Explicit Question Heading (H2 or H3):",
+            text: "Use precise natural language queries matching real user search intent (e.g., '<h2>How Does Server Response Time Affect SEO?</h2>').",
+          },
+          {
+            strong: "2. Immediate Direct Answer (<p>):",
+            text: "Place a 40–60 word declarative answer block directly beneath the heading in the DOM. Ensure zero intervening ads, banners, or decorative dividers.",
+          },
+          {
+            strong: "3. Detailed Elaboration & Evidence (<p>, <ul>, <table>):",
+            text: "Provide supporting proof, technical edge cases, benchmarks, or architectural explanations for readers who need deep context.",
+          },
+          {
+            strong: "4. Structured Steps or Lists (<ol> or <ul>):",
+            text: "If the question involves a process, format the steps as an ordered list with bold imperative action verbs at the start of each bullet.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "does-faq-schema-automatically-make-a-page-aeo-optimized",
+        text: "Does FAQ Schema Automatically Make a Page AEO-Optimized?",
+      },
+      {
+        type: "p",
+        text: "A common misconception among web developers is that embedding Schema.org FAQPage JSON-LD markup is equivalent to completing Answer Engine Optimization. This is false.",
+      },
+      {
+        type: "p",
+        text: "Structured data schema is an annotation layer; it is not content. While valid FAQPage JSON-LD provides a machine-readable hint to search bots, modern answer extraction algorithms prioritize the rendered, visible DOM. If the schema contains answers that are hidden, truncated, or absent from the visible page, search engines flag the discrepancy as schema drift or deceptive markup and disregard the data.",
+      },
+      {
+        type: "p",
+        text: "Furthermore, conversational AI systems (like ChatGPT, Perplexity, and Claude) frequently extract answers directly from the raw Markdown or parsed HTML text rather than executing complex JSON-LD graph traversals. True AEO requires content-level readiness in the visible text, with schema serving as complementary metadata corroboration.",
+      },
+      {
+        type: "h2",
+        id: "common-aeo-mistakes",
+        text: "Common AEO Mistakes That Degrade Extractability",
+      },
+      {
+        type: "p",
+        text: "When conducting AEO audits across thousands of web pages, Rankly frequently identifies the following technical and editorial anti-patterns:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "Burying the Answer (Delayed Gratification):",
+            text: "Writing multiple paragraphs of historical background or storytelling before answering the question posed in the section heading.",
+          },
+          {
+            strong: "Vague or Creative Headings:",
+            text: "Using clever metaphors (e.g., 'The Secret Sauce', 'Opening the Black Box') instead of explicit question phrases that match natural language queries.",
+          },
+          {
+            strong: "Dangling Pronouns Across Sections:",
+            text: "Starting section answers with 'This process allows them to...' instead of explicitly restating the entity and action.",
+          },
+          {
+            strong: "Schema-DOM Inconsistency:",
+            text: "Updating on-page copy while forgetting to update the embedded JSON-LD markup, causing confidence penalties in search evaluation algorithms.",
+          },
+          {
+            strong: "Keyword Stuffing Direct Answers:",
+            text: "Forcing repetitive query variants into the 50-word answer block, which damages linguistic coherence scores in modern NLP classifiers.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "how-can-you-audit-answer-readiness",
+        text: "How Can You Audit Answer Readiness?",
+      },
+      {
+        type: "p",
+        text: "Auditing answer readiness requires evaluating both structural HTML signals and linguistic clarity. A robust audit inspects:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "Heading-to-Question Ratio:",
+            text: "What proportion of H2 and H3 headings are framed as interrogative queries versus generic topical labels?",
+          },
+          {
+            strong: "Answer Proximity:",
+            text: "Is each question heading followed immediately by a self-contained paragraph (<p>) or list without intervening decorative DOM elements?",
+          },
+          {
+            strong: "Direct Answer Length:",
+            text: "Do opening response paragraphs fall within the optimal 40–60 word range for natural language extraction?",
+          },
+          {
+            strong: "Structured Data Validation:",
+            text: "Does the page include valid FAQPage or QAPage JSON-LD that matches visible text verbatim?",
+          },
+        ],
+      },
+      {
+        type: "callout",
+        title: "Audit Your Answer Readiness with Rankly",
+        text: "Rankly's AEO Analyzer inspects your public HTML for question-heading density, answer proximity, and structured data consistency in under 15 seconds.",
+        link: { href: "/aeo-analyzer", label: "Run Free AEO Audit →" },
+      },
+      {
+        type: "h2",
+        id: "where-does-aeo-fit-between-seo-and-geo",
+        text: "Where Does AEO Fit Between SEO and GEO?",
+      },
+      {
+        type: "p",
+        text: "Answer Engine Optimization serves as the vital bridge connecting traditional Search Engine Optimization (SEO) with Generative Engine Optimization (GEO):",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "SEO (The Foundation):",
+            text: "Ensures the URL is discoverable, crawlable, indexable, fast, and technically sound.",
+          },
+          {
+            strong: "AEO (The Extraction Layer):",
+            text: "Formats discrete question-answer units so algorithms can extract precise facts and direct definitions without ambiguity.",
+          },
+          {
+            strong: "GEO (The Synthesis Layer):",
+            text: "Enriches the website with organization entity graphs, author credentials, and multi-source corroboration so generative LLMs synthesize the brand accurately.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "what-aeo-can-and-cannot-guarantee",
+        text: "What AEO Can and Cannot Guarantee",
+      },
+      {
+        type: "p",
+        text: "To maintain technical integrity, engineering and marketing teams must be realistic about optimization outcomes. Implementing AEO best practices improves content extractability, clarity, and structural compliance with search engine guidelines. However, no tool or framework can guarantee:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "No Guaranteed Featured Snippets:",
+            text: "Google and Bing dynamically award featured snippets based on algorithmic intent testing, query volatility, and user location.",
+          },
+          {
+            strong: "No Guaranteed AI Overview Inclusion:",
+            text: "Generative search engines select source citations based on real-time vector similarity and proprietary confidence thresholds.",
+          },
+          {
+            strong: "No Fixed Ranking Positions:",
+            text: "AEO optimizes content readiness; it does not control external algorithmic weighting or competitor actions.",
+          },
+        ],
+      },
+      {
+        type: "p",
+        text: "By focusing on measurable, deterministic improvements — such as question density, answer proximity, and schema parity — you build enduring web content that serves both human readers and automated systems with maximum fidelity.",
+      },
+    ],
+    faq: [
+      {
+        question: "What is Answer Engine Optimization (AEO)?",
+        answer:
+          "Answer Engine Optimization (AEO) is the practice of structuring, writing, and marking up web content so that natural language search engines, AI assistants, and voice interfaces can easily identify, extract, and display direct answers to user queries.",
+      },
+      {
+        question: "How does AEO differ from SEO?",
+        answer:
+          "Traditional SEO focuses on document-level ranking, keyword matching, and earning organic clicks from search results pages. AEO focuses on chunk-level answer extractability, question-to-answer proximity, and providing self-contained, zero-click resolutions.",
+      },
+      {
+        question: "Does FAQ schema alone optimize a page for AEO?",
+        answer:
+          "No. Schema is a metadata hint. True AEO requires the visible HTML content to feature clear question headings, immediate 40–60 word declarative summaries, and unambiguous entity references. Schema must match visible text verbatim.",
+      },
+      {
+        question: "Can AEO guarantee a Google Featured Snippet or AI Overview citation?",
+        answer:
+          "No. AEO improves extractability and structural compliance, but search engines award featured snippets and AI citations dynamically based on proprietary real-time algorithms, user intent, and competitive context.",
+      },
+    ],
+    relatedAnalyzers: [
+      {
+        href: "/aeo-analyzer",
+        label: "AEO Analyzer",
+        description: "Evaluate question-heading coverage, direct answer proximity, and FAQ extraction readiness.",
+      },
+      {
+        href: "/aeo-audit",
+        label: "AEO Audit Guide",
+        description: "Learn how to conduct a comprehensive audit for answer engine visibility.",
+      },
+      {
+        href: "/geo-analyzer",
+        label: "GEO Analyzer",
+        description: "Inspect entity signals, organization schema, and generative search discoverability.",
+      },
+      {
+        href: "/website-analyzer",
+        label: "Full Website Analyzer",
+        description: "Audit your website across all three visibility pillars: SEO, AEO, and GEO.",
+      },
+    ],
+    relatedResources: [
+      {
+        href: "/resources/aeo/answer-ready-content-checklist",
+        label: "Answer-Ready Content Checklist",
+        source: "Rankly",
+      },
+      {
+        href: "/resources/library/nyxen-seo-geo-aeo-visibility-triad",
+        label: "SEO, GEO & AEO: The Triad of Modern Website Visibility in the AI Era",
+        source: "Nyxen (External Resource)",
+      },
+      {
+        href: "/blog/seo-vs-aeo-vs-geo-modern-website-visibility",
+        label: "SEO vs AEO vs GEO: How the Three Layers Work Together",
+        source: "Rankly Editorial",
+      },
+    ],
+  },
+
+  // =========================================================================
+  // ARTICLE 2: Technical SEO Audit
+  // =========================================================================
+  {
+    slug: "technical-seo-audit-guide",
+    title: "Technical SEO Audit: A Practical Framework for Finding and Fixing Website Visibility Problems",
+    description:
+      "A rigorous, engineering-focused guide to technical SEO auditing. Learn how to diagnose crawlability, canonicalization, robots.txt, XML sitemaps, indexability, metadata, heading trees, and server latency.",
+    date: "2026-08-28",
+    readingMinutes: 16,
+    tag: "seo",
+    author: {
+      name: "Yash Shinde",
+      role: "Lead Engineer, Rankly",
+    },
+    blocks: [
+      {
+        type: "p",
+        text: "Every search engine interaction begins with technical access. Before Googlebot, Bingbot, or an AI retrieval pipeline can evaluate your editorial prose, assess backlink authority, or parse entity schema, it must successfully fetch, parse, and render your raw web assets. If your technical architecture contains foundational flaws — such as circular redirects, misconfigured canonical tags, or accidental noindex directives — high-quality content remains invisible.",
+      },
+      {
+        type: "p",
+        text: "A technical SEO audit is the systematic process of discovering, prioritizing, and remediating these infrastructure blockers. This guide provides a practical, engineering-first framework for auditing website visibility, avoiding vanity metrics, and fixing root causes.",
+      },
+      {
+        type: "h2",
+        id: "what-is-a-technical-seo-audit",
+        text: "What Is a Technical SEO Audit?",
+      },
+      {
+        type: "p",
+        text: "A technical SEO audit is an in-depth evaluation of a website's server infrastructure, crawl access controls, URL canonicalization, HTML semantic structure, asset hygiene, and response speed to ensure search engines can discover, parse, and index every critical page without friction.",
+      },
+      {
+        type: "p",
+        text: "Unlike content audits (which evaluate keyword intent and topic freshness) or off-page audits (which analyze backlink profiles), a technical audit focuses strictly on the mechanics of the web stack: HTTP response codes, TLS configurations, robots directives, DOM hierarchy, link topology, and structured data validity.",
+      },
+      {
+        type: "h2",
+        id: "the-technical-audit-hierarchy",
+        text: "The Technical SEO Audit Hierarchy: Prioritizing Impact",
+      },
+      {
+        type: "p",
+        text: "Not all technical issues carry equal weight. When auditing a production website, avoid treating a 200-point checklist as a flat list. Organize findings into a strict four-tier remediation hierarchy:",
+      },
+      {
+        type: "table",
+        headers: ["Severity Level", "Issue Characteristics", "Examples", "Business Impact"],
+        rows: [
+          [
+            "CRITICAL",
+            "Completely blocks search bots from crawling, indexing, or resolving the website.",
+            "Site-wide noindex in production, 5xx server outages, expired SSL certificates, circular redirect loops, robots.txt Disallow: /.",
+            "Total index de-listing, catastrophic organic traffic collapse.",
+          ],
+          [
+            "HIGH",
+            "Causes index dilution, keyword cannibalization, or severe discovery failures for key pages.",
+            "Conflicting or missing canonical tags, broken XML sitemap links, orphan money pages, missing <title> tags, empty <h1> elements.",
+            "Search engines index wrong URL variants or fail to discover high-value revenue pages.",
+          ],
+          [
+            "MEDIUM",
+            "Reduces search snippet efficiency, damages user accessibility, or slows crawl budget.",
+            "Sub-optimal title/meta description lengths, heading hierarchy skips (H1 to H3), missing image alt attributes, slow TTFB (>800ms).",
+            "Reduced click-through rates, lower ranking efficiency, poorer user experience.",
+          ],
+          [
+            "LOW",
+            "Minor code hygiene or cosmetic metadata opportunities that do not directly block indexation.",
+            "Missing Open Graph fallback tags, non-trailing slash vanity redirects, minor schema warnings without errors.",
+            "Minimal direct ranking impact; polish for enterprise consistency.",
+          ],
+        ],
+      },
+      {
+        type: "h2",
+        id: "crawlability-and-server-protocols",
+        text: "1. Crawlability and Server Protocol Health",
+      },
+      {
+        type: "p",
+        text: "Crawlability evaluates whether automated bots can request and receive your HTML over the network. Key technical checkpoints include:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "HTTP Status Codes:",
+            text: "Production URLs must return clean 200 OK responses. Moved resources must use 301 (Permanent Redirect) or 308 (Permanent Redirect) rather than temporary 302s. Permanently deleted pages should return 410 (Gone) or 404 (Not Found) rather than soft-404 pages returning 200 OK.",
+          },
+          {
+            strong: "HTTPS & TLS Configuration:",
+            text: "All HTTP requests must automatically redirect to HTTPS with valid TLS certificates. Avoid mixed content warnings where HTTPS pages load insecure HTTP scripts or stylesheets.",
+          },
+          {
+            strong: "Redirect Chains & Loops:",
+            text: "Eliminate multi-hop redirect chains (e.g., http://site.com → https://site.com → https://www.site.com/ → https://www.site.com). Each hop wastes crawler bandwidth and delays page resolution.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "canonicalization-and-duplicate-content",
+        text: "2. Canonicalization and Duplicate Content Prevention",
+      },
+      {
+        type: "p",
+        text: "Canonical tags (<link rel='canonical' href='...'>) declare the authoritative master URL for a given piece of content, consolidating ranking equity when multiple URLs serve identical or near-identical text.",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "Self-Referential Canonicals:",
+            text: "Every standalone indexable page must contain a self-referential canonical tag pointing to its own absolute, normalized URL. This prevents tracking parameters (e.g. ?utm_source=twitter) from generating duplicate index entries.",
+          },
+          {
+            strong: "URL Normalization:",
+            text: "Standardize protocol (https://), domain host (www vs apex non-www), and trailing slash (/blog/ vs /blog). Ensure server redirects enforce this single standard domain-wide.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "crawl-directives-and-indexability",
+        text: "3. Crawl Directives: Robots.txt and Meta Robots",
+      },
+      {
+        type: "p",
+        text: "Search engine crawling and search engine indexing are two separate processes governed by different directives:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "Robots.txt (Crawl Control):",
+            text: "Located at the root (/robots.txt), this file tells bots which URL paths they are permitted or forbidden to fetch. Crucial rule: Never use robots.txt Disallow to hide pages you want removed from search indexes — if a bot cannot fetch the page, it cannot read the noindex tag!",
+          },
+          {
+            strong: "Meta Robots Tag & X-Robots-Tag (Index Control):",
+            text: "To exclude a page from search results, serve <meta name='robots' content='noindex, follow'> in the HTML <head> or send the X-Robots-Tag: noindex HTTP response header. Keep 'follow' enabled so search bots can continue discovering links to other pages.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "xml-sitemap-hygiene",
+        text: "4. XML Sitemap Architecture and Cleanliness",
+      },
+      {
+        type: "p",
+        text: "An XML sitemap provides search engines with an unambiguous manifest of your website's canonical, indexable URLs. An effective sitemap audit verifies:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "100% Indexable Cleanliness:",
+            text: "Sitemaps must never contain 404 pages, 301 redirects, noindexed pages, or canonicalized non-primary URLs. Every URL in the sitemap must return 200 OK and be canonical.",
+          },
+          {
+            strong: "Robots.txt Reference:",
+            text: "Declare the absolute URL of your sitemap inside robots.txt (e.g., Sitemap: https://rankly.nyxen.in/sitemap.xml).",
+          },
+          {
+            strong: "Accurate Timestamps:",
+            text: "Use valid ISO 8601 <lastmod> timestamps that update only when content meaningfully changes, rather than auto-generating current timestamps on every request.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "on-page-semantic-markup",
+        text: "5. On-Page Semantic Markup and Heading Structure",
+      },
+      {
+        type: "p",
+        text: "Search bots parse HTML to understand document structure and topical intent. A clean semantic foundation requires:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "Single <h1> Standard:",
+            text: "Every page must have exactly one <h1> tag representing the primary subject. Multiple H1s or missing H1s create ambiguity in document topic modeling.",
+          },
+          {
+            strong: "Orderly Heading Hierarchy:",
+            text: "Headings must descend logically: H1 → H2 → H3. Skipping levels (e.g., jumping from H1 directly to H4 for styling reasons) confuses algorithmic outline parsers.",
+          },
+          {
+            strong: "Title Tag Length & Intent (30–60 Characters):",
+            text: "Keep page titles descriptive and concise. Front-load the primary topic and append the brand name (e.g., 'Technical SEO Audit Guide | Rankly').",
+          },
+          {
+            strong: "Meta Description Quality (120–160 Characters):",
+            text: "Craft unique, compelling summaries that accurately reflect page intent without keyword stuffing.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "internal-link-topology",
+        text: "6. Internal Link Architecture and Crawl Depth",
+      },
+      {
+        type: "p",
+        text: "Internal links distribute PageRank, establish topical relationships, and allow crawlers to discover deep pages. Key audit criteria:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "Standard HTML Anchor Tags:",
+            text: "Links must use valid <a href='/path'> elements. JavaScript button clicks or window.location navigation are invisible to standard crawler discovery passes.",
+          },
+          {
+            strong: "Descriptive Anchor Text:",
+            text: "Use contextual, keyword-informed anchor text. Avoid generic labels like 'click here', 'read more', or naked URLs.",
+          },
+          {
+            strong: "Crawl Depth Optimization:",
+            text: "Ensure critical conversion and informational pages are reachable within 3 clicks from the homepage.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "asset-optimization-and-image-accessibility",
+        text: "7. Asset Optimization and Image Accessibility",
+      },
+      {
+        type: "p",
+        text: "Images and media assets directly impact user experience, accessibility, and Cumulative Layout Shift (CLS):",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "Explicit Dimensions (width & height):",
+            text: "Always declare intrinsic width and height attributes on <img> tags so the browser can allocate layout space before the image downloads, eliminating visual layout shifts.",
+          },
+          {
+            strong: "Meaningful Alt Text:",
+            text: "Provide concise, descriptive alt attributes for all informational images. Decorative images should use an empty alt='' attribute to prevent screen reader clutter.",
+          },
+          {
+            strong: "Modern Formats & Compression:",
+            text: "Serve next-generation formats (WebP, AVIF) with appropriate cache headers.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "structured-data-and-open-graph",
+        text: "8. Structured Data (JSON-LD) and Open Graph Metadata",
+      },
+      {
+        type: "p",
+        text: "Structured data translates human-readable HTML into unambiguous machine-readable entities:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "Schema.org JSON-LD Validation:",
+            text: "Embed valid JSON-LD schemas such as Organization, WebSite, BreadcrumbList, and Article. Verify that required properties (e.g. headline, author, datePublished) are fully populated.",
+          },
+          {
+            strong: "Social Open Graph Tags:",
+            text: "Declare og:title, og:description, og:image, og:url, and twitter:card tags so URLs generate rich, branded preview cards across messaging apps and social networks.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "server-latency-and-ttfb",
+        text: "9. Server Latency and Time to First Byte (TTFB)",
+      },
+      {
+        type: "p",
+        text: "Time to First Byte (TTFB) measures the duration from when a client or search crawler sends an HTTP request to when the first byte of response data arrives from the server.",
+      },
+      {
+        type: "p",
+        text: "Important clarification: TTFB is a backend and network latency metric; it is not synonymous with Core Web Vitals like Largest Contentful Paint (LCP) or Interaction to Next Paint (INP). While LCP measures client-side rendering speed, TTFB measures server responsiveness. A healthy server TTFB is under 300ms; response times exceeding 800ms signal database bottlenecks, unoptimized server-side rendering, or missing Edge CDN caching that can constrain search crawler budget.",
+      },
+      {
+        type: "h2",
+        id: "technical-seo-audit-checklist",
+        text: "Technical SEO Audit Checklist: Step-by-Step Execution",
+      },
+      {
+        type: "ol",
+        items: [
+          {
+            strong: "Phase 1: Server & Protocol Verification",
+            text: "Confirm HTTPS enforcement, inspect SSL expiry, eliminate redirect chains, and verify all core URLs return HTTP 200 OK.",
+          },
+          {
+            strong: "Phase 2: Indexation & Crawl Access",
+            text: "Inspect robots.txt for unintentional disallows, verify meta robots tags, check X-Robots-Tag headers, and validate the XML sitemap.",
+          },
+          {
+            strong: "Phase 3: URL Canonicalization & Architecture",
+            text: "Audit self-referential canonical tags, enforce trailing slash consistency, eliminate duplicate parameter URLs, and check internal link depth.",
+          },
+          {
+            strong: "Phase 4: Semantic Markup & HTML Hierarchy",
+            text: "Enforce single H1 rule, validate H2->H3 outline structure, optimize title/meta lengths, and inspect image alt/dimension attributes.",
+          },
+          {
+            strong: "Phase 5: Structured Data & Social Metadata",
+            text: "Validate JSON-LD syntax, verify BreadcrumbList and Article schemas, and test Open Graph social sharing cards.",
+          },
+        ],
+      },
+      {
+        type: "callout",
+        title: "Run an Automated Technical SEO Audit with Rankly",
+        text: "Check crawlability, HTTP status, canonical health, robots directives, metadata, and schema in seconds.",
+        link: { href: "/seo-analyzer", label: "Open SEO Analyzer →" },
+      },
+    ],
+    faq: [
+      {
+        question: "What is a technical SEO audit?",
+        answer:
+          "A technical SEO audit is an evaluation of a website's server infrastructure, crawl directives, URL canonicalization, HTML semantic structure, and performance to ensure search engines can discover, crawl, and index all pages efficiently.",
+      },
+      {
+        question: "How often should you perform a technical SEO audit?",
+        answer:
+          "High-traffic and rapidly evolving websites should run automated continuous technical monitoring, with comprehensive manual audits conducted quarterly or following major website migrations and redesigns.",
+      },
+      {
+        question: "What is the difference between TTFB and Core Web Vitals?",
+        answer:
+          "TTFB (Time to First Byte) measures server and network response latency before rendering begins. Core Web Vitals (such as LCP, CLS, and INP) measure real-world client-side user experience, visual loading, and interactivity.",
+      },
+      {
+        question: "Why should canonical tags be self-referential?",
+        answer:
+          "Self-referential canonical tags tell search engines that the current URL is the authoritative master version, preventing duplicate indexing caused by tracking parameters, session IDs, or lowercase/uppercase URL variations.",
+      },
+    ],
+    relatedAnalyzers: [
+      {
+        href: "/seo-analyzer",
+        label: "SEO Analyzer",
+        description: "Inspect technical crawlability, canonical consistency, robots directives, and HTML structure.",
+      },
+      {
+        href: "/seo-audit",
+        label: "SEO Audit Guide",
+        description: "Step-by-step diagnostic framework for finding search indexation problems.",
+      },
+      {
+        href: "/website-analyzer",
+        label: "Website Analyzer",
+        description: "Full-stack audit across SEO foundations, answer readiness (AEO), and generative AI (GEO).",
+      },
+    ],
+    relatedResources: [
+      {
+        href: "/resources/seo/technical-seo-checklist",
+        label: "Technical SEO Checklist",
+        source: "Rankly",
+      },
+      {
+        href: "/resources/seo/canonical-troubleshooting-flowchart",
+        label: "Canonical Troubleshooting Flowchart",
+        source: "Rankly",
+      },
+      {
+        href: "/blog/seo-vs-aeo-vs-geo-modern-website-visibility",
+        label: "SEO vs AEO vs GEO: How the Three Layers Work Together",
+        source: "Rankly Editorial",
+      },
+    ],
+  },
+
+  // =========================================================================
+  // ARTICLE 3: Generative Engine Optimization (GEO)
+  // =========================================================================
+  {
+    slug: "generative-engine-optimization-geo-guide",
+    title: "Generative Engine Optimization (GEO): Entities, Context, Attribution and AI Visibility",
+    description:
+      "A rigorous, hype-free guide to Generative Engine Optimization (GEO). Learn how Large Language Models and RAG pipelines process web entities, author attribution, data tables, and factual consistency.",
+    date: "2026-08-28",
+    readingMinutes: 15,
+    tag: "geo",
+    author: {
+      name: "Yash Shinde",
+      role: "Lead Engineer, Rankly",
+    },
+    blocks: [
+      {
+        type: "p",
+        text: "The rise of generative AI search systems — including Google AI Overviews, Perplexity, ChatGPT Search, Claude, and Gemini — has introduced a new paradigm in web information discovery. Where classical search engines index documents to return ranked hyperlinks, generative search engines retrieve, synthesize, and summarize information from multiple sources to answer complex, multi-faceted prompts.",
+      },
+      {
+        type: "p",
+        text: "This shift has given rise to Generative Engine Optimization (GEO). However, much of the public conversation around GEO is filled with speculative claims, prompt-injection gimmicks, and false promises of 'guaranteed AI citations'. This guide establishes a rigorous, engineering-grounded understanding of what GEO actually is, how LLM Retrieval-Augmented Generation (RAG) pipelines consume web content, and how to build machine-readable entity clarity.",
+      },
+      {
+        type: "h2",
+        id: "what-is-geo",
+        text: "What Is Generative Engine Optimization (GEO)?",
+      },
+      {
+        type: "p",
+        text: "Generative Engine Optimization (GEO) is the practice of structuring, validating, and contextualizing a website's entity identity, author attribution, and factual data so that Large Language Models (LLMs) and RAG pipelines can accurately comprehend, verify, and reference the content during generative synthesis.",
+      },
+      {
+        type: "p",
+        text: "Unlike classical SEO (which matches lexical keywords in an inverted index) or AEO (which extracts short answer paragraphs for specific questions), GEO focuses on semantic comprehension across the entire knowledge graph. An AI system synthesizing an answer across twenty web pages looks for verified entity relationships, author credentials, statistical consistency, and structured data tables.",
+      },
+      {
+        type: "h2",
+        id: "how-llms-and-rag-process-web-content",
+        text: "How Large Language Models and RAG Pipelines Process Web Content",
+      },
+      {
+        type: "p",
+        text: "To optimize for generative AI systems, you must understand the architectural stages of a modern Retrieval-Augmented Generation (RAG) search pipeline:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "1. Web Crawling & Document Ingestion:",
+            text: "AI crawlers (such as GPTBot, ClaudeBot, PerplexityBot, or Googlebot) fetch the webpage and convert raw HTML into clean semantic text, stripping unrenderable scripts and styling.",
+          },
+          {
+            strong: "2. Chunking & Vector Embedding:",
+            text: "The ingested text is broken into semantic chunks (typically 200–500 tokens). An embedding model maps each chunk into a high-dimensional vector space representing its conceptual meaning.",
+          },
+          {
+            strong: "3. Hybrid Search & Reranking:",
+            text: "When a user submits a prompt, the system executes hybrid retrieval (combining lexical BM25 keyword matching with dense vector similarity), followed by a neural cross-encoder reranker that selects the top 5–15 most relevant source chunks.",
+          },
+          {
+            strong: "4. Fact Verification & Attribution Synthesis:",
+            text: "The generative LLM receives the prompt and the retrieved chunks in its context window. It synthesizes a response, citing sources whose claims are unambiguous, verifiable, and clearly attributed.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "entity-clarity-and-disambiguation",
+        text: "Entity Clarity and Disambiguation in AI Search",
+      },
+      {
+        type: "p",
+        text: "Large Language Models do not treat your brand as a simple string of letters; they treat it as an entity — a distinct concept with specific attributes and relationships in a knowledge graph.",
+      },
+      {
+        type: "p",
+        text: "If your website uses conflicting names, vague descriptions, or inconsistent corporate addresses, the LLM suffers entity ambiguity. Disambiguation is the process of making your entity identity unmistakable through structured Schema.org JSON-LD markup, linking your Organization node to authoritative public registries.",
+      },
+      {
+        type: "h2",
+        id: "organization-schema-and-sameas",
+        text: "Organization Identity, WebSite Schema, and the Power of sameAs",
+      },
+      {
+        type: "p",
+        text: "The foundation of GEO entity resolution is comprehensive Organization JSON-LD markup on your website. Key properties include:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "name & legalName:",
+            text: "Declare the exact brand name and registered corporate legal name to resolve brand ambiguity.",
+          },
+          {
+            strong: "url & logo:",
+            text: "Provide the canonical homepage URL and high-resolution logo asset.",
+          },
+          {
+            strong: "sameAs Array (Crucial for Entity Graphing):",
+            text: "An array of authoritative external URLs that represent your entity across the web (e.g., GitHub organization profile, LinkedIn company page, Crunchbase profile, official X account, Wikipedia/Wikidata entries).",
+          },
+        ],
+      },
+      {
+        type: "p",
+        text: "When an AI crawler sees an Organization schema with verified sameAs links, it connects your website to existing knowledge nodes across the broader web, dramatically increasing the model's confidence during entity attribution.",
+      },
+      {
+        type: "h2",
+        id: "author-attribution-and-provenance",
+        text: "Author Attribution, Content Provenance, and E-E-A-T",
+      },
+      {
+        type: "p",
+        text: "In an era where generative models can produce infinite synthetic text, AI search engines actively prioritize content provenance — the verifiable human and organizational origin of an article.",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "Person Schema for Authors:",
+            text: "Tag article authors with Schema.org Person markup, including name, jobTitle, and sameAs links to their professional profiles (LinkedIn, GitHub, personal website).",
+          },
+          {
+            strong: "Publisher Credentials:",
+            text: "Link articles to the parent Organization node via the publisher property in Article JSON-LD.",
+          },
+          {
+            strong: "Publication & Modification Dates:",
+            text: "Include ISO 8601 datePublished and dateModified timestamps to help RAG systems determine factual freshness.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "semantic-hierarchy-and-data-tables",
+        text: "Semantic Hierarchy and Machine-Readable Data Structures",
+      },
+      {
+        type: "p",
+        text: "LLMs and chunking algorithms excel at parsing structured, tabular data compared to long, meandering prose. When presenting comparative features, benchmarks, pricing tiers, or technical specifications, always use semantic HTML <table> elements with proper <thead>, <th>, and <tbody> markup.",
+      },
+      {
+        type: "p",
+        text: "A well-structured table allows an AI retrieval pipeline to extract exact multi-variable relationships (e.g., 'What is the pricing of Tier A vs Tier B?') in a single token chunk without risk of synthetic hallucination.",
+      },
+      {
+        type: "h2",
+        id: "factual-consistency-and-corroboration",
+        text: "Factual Consistency and Multi-Source Corroboration",
+      },
+      {
+        type: "p",
+        text: "Generative search engines continuously perform consensus scoring across multiple web sources. If your website claims a feature or pricing metric that directly contradicts your own documentation, changelog, or third-party listings, AI confidence scores drop sharply.",
+      },
+      {
+        type: "p",
+        text: "Maintaining strict domain-wide factual consistency ensures that regardless of which specific page an AI crawler samples, the underlying entity facts remain coherent and corroboratable.",
+      },
+      {
+        type: "h2",
+        id: "what-geo-can-and-cannot-tell-you",
+        text: "What GEO Can and Cannot Tell You: The Truth About AI Visibility",
+      },
+      {
+        type: "p",
+        text: "Because generative AI models operate on non-deterministic neural networks with proprietary, frequently updated training and retrieval pipelines, technical clarity regarding GEO capabilities is essential:",
+      },
+      {
+        type: "table",
+        headers: ["What GEO Can Verify & Measure", "What GEO Cannot Promise or Guarantee"],
+        rows: [
+          [
+            "Schema.org JSON-LD syntax validity and graph connectivity (Organization, Person, Article, Breadcrumbs).",
+            "Guaranteed citation placement in ChatGPT, Claude, Perplexity, or Gemini responses.",
+          ],
+          [
+            "Entity consistency across sameAs links and official brand profiles.",
+            "Guaranteed inclusion in Google AI Overviews or Bing Copilot summaries.",
+          ],
+          [
+            "Semantic extractability of tabular data, definition pairs, and question-answer chunks.",
+            "Real-time tracking of closed, proprietary LLM prompt responses.",
+          ],
+          [
+            "Technical crawl accessibility for AI user-agents (GPTBot, ClaudeBot, PerplexityBot).",
+            "Predicting how generative models will summarize your brand for subjective or opinion queries.",
+          ],
+        ],
+      },
+      {
+        type: "p",
+        text: "Beware of speculative marketing tactics such as 'prompt injection for SEO' (hiding instructions for AI bots in white text or HTML comments). Modern AI parsers strip invisible text and actively penalize manipulative prompt injection attempts as low-quality spam.",
+      },
+      {
+        type: "h2",
+        id: "step-by-step-geo-implementation",
+        text: "A Practical Step-by-Step GEO Implementation Blueprint",
+      },
+      {
+        type: "ol",
+        items: [
+          {
+            strong: "Step 1: Deploy Organization & WebSite JSON-LD",
+            text: "Add complete Organization schema to your homepage, linking official sameAs profiles across GitHub, LinkedIn, and industry registries.",
+          },
+          {
+            strong: "Step 2: Implement Verifiable Author & Article Schema",
+            text: "Ensure all editorial and technical documentation includes Article and Person markup with real author credentials and timestamps.",
+          },
+          {
+            strong: "Step 3: Convert Comparative Data into HTML Tables",
+            text: "Replace narrative feature lists and pricing descriptions with clean semantic <table> elements.",
+          },
+          {
+            strong: "Step 4: Align Domain-Wide Factual Claims",
+            text: "Audit pricing, product capabilities, and technical specs across all landing pages to eliminate internal contradictions.",
+          },
+          {
+            strong: "Step 5: Audit AI Crawler Access in Robots.txt",
+            text: "Verify that robots.txt does not inadvertently block beneficial AI user-agents (e.g. GPTBot, ClaudeBot, PerplexityBot) from accessing your public documentation.",
+          },
+        ],
+      },
+      {
+        type: "callout",
+        title: "Inspect Your Entity & AI Visibility with Rankly",
+        text: "Rankly's GEO Analyzer validates your Organization schema, sameAs links, author attribution, and data table accessibility.",
+        link: { href: "/geo-analyzer", label: "Run Free GEO Audit →" },
+      },
+    ],
+    faq: [
+      {
+        question: "What is Generative Engine Optimization (GEO)?",
+        answer:
+          "Generative Engine Optimization (GEO) is the process of structuring and validating a website's entity identity, author credentials, structured data, and factual consistency so Large Language Models and RAG pipelines can accurately interpret and cite the content during AI synthesis.",
+      },
+      {
+        question: "How is GEO different from SEO and AEO?",
+        answer:
+          "SEO ensures web crawlers can discover and index web pages; AEO formats concise question-answer pairs for direct snippet extraction; GEO provides the entity context, author provenance, and structured data needed for LLM synthesis and citation.",
+      },
+      {
+        question: "Can any tool guarantee citations in ChatGPT or Google AI Overviews?",
+        answer:
+          "No. Generative AI models generate responses dynamically based on real-time prompts, non-deterministic embeddings, and proprietary algorithms. GEO improves structural readiness and machine-readability, but cannot guarantee specific AI citations.",
+      },
+      {
+        question: "Why is the sameAs schema property important for GEO?",
+        answer:
+          "The sameAs property explicitly connects your Organization node to authoritative public profiles (such as GitHub, LinkedIn, and Crunchbase), allowing AI knowledge graphs to resolve your entity unambiguously across the web.",
+      },
+    ],
+    relatedAnalyzers: [
+      {
+        href: "/geo-analyzer",
+        label: "GEO Analyzer",
+        description: "Evaluate entity clarity, Organization schema, sameAs graphs, and generative discoverability.",
+      },
+      {
+        href: "/geo-audit",
+        label: "GEO Audit Guide",
+        description: "Learn how to assess and improve your website's entity clarity for AI systems.",
+      },
+      {
+        href: "/ai-visibility",
+        label: "AI Visibility Overview",
+        description: "Understand the mechanics of generative search, vector embeddings, and entity graphs.",
+      },
+      {
+        href: "/website-analyzer",
+        label: "Website Analyzer",
+        description: "Audit your website across all three visibility pillars: SEO, AEO, and GEO.",
+      },
+    ],
+    relatedResources: [
+      {
+        href: "/resources/geo/entity-clarity-guide",
+        label: "Entity Clarity Guide",
+        source: "Rankly",
+      },
+      {
+        href: "/resources/geo/author-attribution-template",
+        label: "Author Attribution Template",
+        source: "Rankly",
+      },
+      {
+        href: "/resources/library/nyxen-seo-geo-aeo-visibility-triad",
+        label: "SEO, GEO & AEO: The Triad of Modern Website Visibility in the AI Era",
+        source: "Nyxen (External Resource)",
+      },
+      {
+        href: "/blog/what-is-answer-engine-optimization-aeo-guide",
+        label: "What Is Answer Engine Optimization (AEO)?",
+        source: "Rankly Editorial",
+      },
+    ],
+  },
+
+  // =========================================================================
+  // ARTICLE 4: SEO vs AEO vs GEO Pillar Comparison
+  // =========================================================================
+  {
+    slug: "seo-vs-aeo-vs-geo-modern-website-visibility",
+    title: "SEO vs AEO vs GEO: How the Three Layers Work Together on a Modern Website",
+    description:
+      "The definitive pillar comparison between SEO, AEO, and GEO. Discover how search bots, answer engines, and LLM RAG pipelines consume web content, explore a 15-point comparison matrix, and follow a practical implementation roadmap.",
+    date: "2026-08-28",
+    readingMinutes: 18,
+    tag: "geo",
+    author: {
+      name: "Yash Shinde",
+      role: "Lead Engineer, Rankly",
+    },
+    blocks: [
+      {
+        type: "p",
+        text: "The web is no longer a single-channel discovery ecosystem. Modern users find information through three distinct technological layers: classical search engines returning ranked links (Google, Bing), answer engines extracting direct solutions (Featured Snippets, voice search), and generative AI assistants synthesizing multi-source responses (Google AI Overviews, Perplexity, ChatGPT Search, Claude).",
+      },
+      {
+        type: "p",
+        text: "Approaching website visibility through the lens of traditional SEO alone leaves you vulnerable in zero-click and AI search scenarios. Conversely, chasing speculative AI optimization while neglecting core technical crawlability guarantees failure. To build sustainable digital presence, engineering and marketing teams must understand the three interconnected layers of modern visibility: SEO, AEO, and GEO.",
+      },
+      {
+        type: "h2",
+        id: "the-three-visibility-layers-defined",
+        text: "The Three Visibility Layers Defined",
+      },
+      {
+        type: "p",
+        text: "Each pillar solves a distinct engineering and discoverability challenge in the modern web stack:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "1. SEO (Search Engine Optimization) — The Foundational Discovery Layer:",
+            text: "Ensures that your web pages are technically accessible, fast, crawlable, and indexable by search engine bots. It focuses on URL canonicalization, response codes, metadata, heading trees, and site architecture.",
+          },
+          {
+            strong: "2. AEO (Answer Engine Optimization) — The Extractive Answer Layer:",
+            text: "Structures discrete content units into explicit question-and-answer pairs, ensuring natural language processing (NLP) algorithms can easily identify, extract, and present direct answers in zero-click search cards and voice queries.",
+          },
+          {
+            strong: "3. GEO (Generative Engine Optimization) — The Entity & Comprehension Layer:",
+            text: "Builds unambiguous entity identities (Organization, WebSite, Person), establishes author provenance, formats machine-readable data tables, and ensures factual corroboration for LLM Retrieval-Augmented Generation (RAG) pipelines.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "comprehensive-15-point-comparison-matrix",
+        text: "Comprehensive Comparison: SEO vs. AEO vs. GEO",
+      },
+      {
+        type: "p",
+        text: "The following 15-point comparison matrix details how SEO, AEO, and GEO operate across technical requirements, content architecture, and measurement metrics:",
+      },
+      {
+        type: "table",
+        headers: ["Dimension", "SEO (Search Engines)", "AEO (Answer Engines)", "GEO (Generative AI & LLMs)"],
+        rows: [
+          [
+            "1. Primary Goal",
+            "Indexation and organic SERP ranking.",
+            "Direct answer extraction for zero-click queries.",
+            "Accurate entity comprehension and AI synthesis citations.",
+          ],
+          [
+            "2. Target Consumer",
+            "Web crawlers (Googlebot, Bingbot).",
+            "NLP answer extractors and voice assistants.",
+            "LLM RAG pipelines (ChatGPT, Claude, Perplexity, AI Overviews).",
+          ],
+          [
+            "3. Algorithmic Mechanism",
+            "Inverted keyword index and PageRank link graphs.",
+            "Sentence boundary scoring and semantic chunk extraction.",
+            "Dense vector embeddings, cross-encoder rerankers, and LLM context synthesis.",
+          ],
+          [
+            "4. Content Architecture",
+            "Long-form comprehensive topic pages.",
+            "Question-headed sections with 40–60 word answer leads.",
+            "Structured data tables, definition pairs, and verifiable factual claims.",
+          ],
+          [
+            "5. Technical Prerequisites",
+            "HTTP 200 OK, HTTPS, robots.txt, clean canonicals.",
+            "Heading-answer proximity, clean DOM without script clutter.",
+            "Organization schema, sameAs links, author attribution, AI crawler access.",
+          ],
+          [
+            "6. Metadata Signals",
+            "Title tags (30–60 char), meta descriptions (120–160 char).",
+            "Interrogative H2/H3 headings, concise summary leads.",
+            "Open Graph metadata, datePublished/dateModified timestamps.",
+          ],
+          [
+            "7. Question Architecture",
+            "Targeted keyword phrasing in body copy.",
+            "Explicit natural language question subheadings.",
+            "Contextual topical clusters covering complete entity domains.",
+          ],
+          [
+            "8. Answer Proximity",
+            "Distributed across document paragraphs.",
+            "Immediate sibling paragraph below the question heading.",
+            "Integrated within structured HTML tables and bulleted facts.",
+          ],
+          [
+            "9. Schema.org Types",
+            "WebSite, WebPage, BreadcrumbList.",
+            "FAQPage, QAPage, HowTo.",
+            "Organization, Person, Article, sameAs graph arrays.",
+          ],
+          [
+            "10. Entity Resolution",
+            "Keyword density and anchor text associations.",
+            "Localized subject-verb-predicate clarity.",
+            "Wikidata/sameAs linkage to external authoritative nodes.",
+          ],
+          [
+            "11. Link Topology Role",
+            "PageRank distribution and internal discovery.",
+            "Jump-to anchor links within long documents.",
+            "Citation references and authoritative source grounding.",
+          ],
+          [
+            "12. Content Format",
+            "HTML paragraphs, images, multimedia.",
+            "Declarative summaries, numbered step lists.",
+            "Semantic HTML tables, definition lists (<dl>), statistical metrics.",
+          ],
+          [
+            "13. Measurement Metrics",
+            "Organic clicks, impressions, SERP ranking positions.",
+            "Featured snippet capture, voice search resolution.",
+            "Entity clarity score, schema graph depth, factual consistency.",
+          ],
+          [
+            "14. Primary Audit Tool",
+            "Rankly SEO Analyzer.",
+            "Rankly AEO Analyzer.",
+            "Rankly GEO Analyzer.",
+          ],
+          [
+            "15. Algorithmic Limitations",
+            "Cannot force search engines to rank a page #1.",
+            "Cannot guarantee featured snippet placement.",
+            "Cannot guarantee citations in closed proprietary LLMs.",
+          ],
+        ],
+      },
+      {
+        type: "h2",
+        id: "how-the-three-layers-work-together-case-study",
+        text: "How the Three Layers Work Together: A Real-World Case Study",
+      },
+      {
+        type: "p",
+        text: "To understand how these three layers interact in a production environment, examine how a modern SaaS website (such as Rankly) implements all three pillars simultaneously:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "1. The SEO Layer in Action:",
+            text: "The server returns 200 OK over HTTPS with a valid TLS certificate. A self-referential canonical tag prevents parameter duplication, robots.txt permits crawling, and the XML sitemap lists only valid URLs. The page features a single H1, optimized title (48 characters), and meta description (142 characters).",
+          },
+          {
+            strong: "2. The AEO Layer in Action:",
+            text: "Key product questions are structured as H2 headings (e.g., 'What is Answer Engine Optimization?'). The immediate next sibling element is a 46-word declarative answer paragraph defining the concept without pronouns. Visible FAQ accordions match the embedded FAQPage JSON-LD schema verbatim.",
+          },
+          {
+            strong: "3. The GEO Layer in Action:",
+            text: "The page embeds Organization schema linking to official GitHub, LinkedIn, and company registries via sameAs. Articles feature Person schema for verified author credentials. Feature comparisons are presented in clean semantic HTML <table> elements for RAG chunk extraction.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "the-failure-modes-of-isolated-optimization",
+        text: "The Failure Modes of Single-Layer Optimization",
+      },
+      {
+        type: "p",
+        text: "Websites that optimize only one layer while ignoring the others inevitably encounter systemic visibility bottlenecks:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "SEO Without AEO & GEO:",
+            text: "Your website gets indexed, but loses zero-click traffic to competitors who win featured snippets, while generative AI assistants hallucinate or omit your brand due to lack of entity clarity.",
+          },
+          {
+            strong: "AEO Without SEO:",
+            text: "You write perfect question-answer summaries, but search bots cannot discover or index them due to canonical conflicts, robots.txt blocks, or 500 server errors.",
+          },
+          {
+            strong: "GEO Without SEO & AEO:",
+            text: "You embed extensive Organization and Person schema, but without strong technical health and structured on-page answer blocks, AI systems find insufficient factual evidence in your raw HTML to generate confident citations.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "the-practical-5-stage-implementation-order",
+        text: "The Practical 5-Stage Modern Visibility Implementation Roadmap",
+      },
+      {
+        type: "p",
+        text: "When auditing and optimizing an existing website, execute improvements in this exact engineering sequence:",
+      },
+      {
+        type: "ol",
+        items: [
+          {
+            strong: "Stage 1: Establish Technical Foundations (SEO)",
+            text: "Resolve 4xx/5xx errors, enforce HTTPS, fix canonical conflicts, clean up robots.txt, and ensure the XML sitemap contains only 200 OK canonical URLs.",
+          },
+          {
+            strong: "Stage 2: Optimize On-Page Hierarchy & Metadata (SEO)",
+            text: "Enforce a single <h1> tag per page, build an orderly H2→H3 heading tree, optimize title tags (30–60 chars) and meta descriptions (120–160 chars).",
+          },
+          {
+            strong: "Stage 3: Restructure Content for Answer Readiness (AEO)",
+            text: "Convert key topic subheadings into natural language questions, place 40–60 word declarative summaries immediately below headings, and synchronize FAQPage schema.",
+          },
+          {
+            strong: "Stage 4: Enrich Entity Identity & Attribution (GEO)",
+            text: "Implement Organization and WebSite JSON-LD with sameAs profiles, add Person author credentials, and format comparative data into semantic HTML tables.",
+          },
+          {
+            strong: "Stage 5: Continuous Multi-Engine Auditing",
+            text: "Run regular deterministic audits across all three pillars to catch regressions before they impact search, answer, or AI visibility.",
+          },
+        ],
+      },
+      {
+        type: "callout",
+        title: "Audit All Three Layers in One Pass",
+        text: "Rankly's full-stack Website Analyzer evaluates your website across SEO fundamentals, AEO answer readiness, and GEO entity clarity in under 15 seconds.",
+        link: { href: "/website-analyzer", label: "Run Full Website Audit →" },
+      },
+    ],
+    faq: [
+      {
+        question: "What is the difference between SEO, AEO, and GEO?",
+        answer:
+          "SEO optimizes for search engine crawlability, indexability, and organic ranking; AEO optimizes for direct answer extraction in featured snippets and voice search; GEO optimizes for entity clarity, author attribution, and LLM RAG synthesis.",
+      },
+      {
+        question: "Can you optimize for GEO without doing SEO?",
+        answer:
+          "No. AI crawlers and RAG systems rely on the web's technical foundation. If a website suffers from broken canonicals, robots.txt blocks, or server errors, AI models cannot reliably access or verify the content.",
+      },
+      {
+        question: "Which layer should a new website optimize first?",
+        answer:
+          "Always start with Stage 1 (Technical SEO foundations). Once pages are indexable and fast, layer on Stage 2 (AEO answer formatting) and Stage 3 (GEO entity schema and author attribution).",
+      },
+      {
+        question: "How does Rankly evaluate all three layers?",
+        answer:
+          "Rankly runs deterministic, TypeScript-driven checks against public HTML and HTTP responses, scoring technical SEO, answer proximity (AEO), and entity schema graphs (GEO) without speculative claims.",
+      },
+    ],
+    relatedAnalyzers: [
+      {
+        href: "/website-analyzer",
+        label: "Website Analyzer",
+        description: "Full-stack audit across SEO, AEO, and GEO signals.",
+      },
+      {
+        href: "/seo-analyzer",
+        label: "SEO Analyzer",
+        description: "Inspect technical crawlability, metadata, and HTML structure.",
+      },
+      {
+        href: "/aeo-analyzer",
+        label: "AEO Analyzer",
+        description: "Measure question-heading coverage and answer extraction readiness.",
+      },
+      {
+        href: "/geo-analyzer",
+        label: "GEO Analyzer",
+        description: "Review entity signals, schema graphs, and generative discoverability.",
+      },
+    ],
+    relatedResources: [
+      {
+        href: "/blog/what-is-answer-engine-optimization-aeo-guide",
+        label: "What Is Answer Engine Optimization (AEO)?",
+        source: "Rankly Editorial",
+      },
+      {
+        href: "/blog/technical-seo-audit-guide",
+        label: "Technical SEO Audit Guide",
+        source: "Rankly Editorial",
+      },
+      {
+        href: "/blog/generative-engine-optimization-geo-guide",
+        label: "Generative Engine Optimization (GEO) Guide",
+        source: "Rankly Editorial",
+      },
+      {
+        href: "/resources/library/nyxen-seo-geo-aeo-visibility-triad",
+        label: "SEO, GEO & AEO: The Triad of Modern Website Visibility in the AI Era",
+        source: "Nyxen (External Resource)",
+      },
+    ],
+  },
+
+  // =========================================================================
+  // FOUNDATIONAL EDITORIAL & PRODUCT POSTS
+  // =========================================================================
   {
     slug: "why-we-built-rankly",
     title: "Why We Built Rankly: Rethinking Website Visibility for Search, Answers and AI",
@@ -235,7 +1658,7 @@ export const BLOG_POSTS: BlogPost[] = [
     slug: "seo-vs-aeo-vs-geo-guide",
     title: "SEO, AEO and GEO: A Practical Framework for Modern Website Visibility",
     description:
-      "A comprehensive guide to how search engines, answer engines, and LLM RAG pipelines transform unstructured web pages into unambiguous entities and citable knowledge.",
+      "A summary guide to how search engines, answer engines, and LLM RAG pipelines transform unstructured web pages into unambiguous entities and citable knowledge.",
     date: "2026-08-27",
     readingMinutes: 9,
     tag: "geo",

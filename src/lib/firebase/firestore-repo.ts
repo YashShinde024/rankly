@@ -646,7 +646,7 @@ export async function recordDomainAuditInFirestore(
  */
 export async function tryClaimDomainCooldown(
   hostname: string,
-  opts?: { viewerUid?: string | null }
+  opts?: { viewerUid?: string | null; bypassCooldown?: boolean }
 ): Promise<
   | { claimed: true; previous: { latestAuditId: string | null; lastAuditAtMs: number } | null }
   | { claimed: false; existingAuditId: string | null }
@@ -667,10 +667,26 @@ export async function tryClaimDomainCooldown(
       Date.now() - lastAuditAtMs < DOMAIN_COOLDOWN_MS &&
       snap.exists
     ) {
-      // Completed audit inside the window → reusable only if accessible to
-      // THIS requester. The audits/{id} read happens inside the transaction
-      // so visibility/expiry cannot change between decision and claim.
-      if (typeof d?.latestAuditId === "string" && d.latestAuditId) {
+      // A current pending claim remains a lock even for an allowlisted domain.
+      // Cooldown bypass permits a fresh completed audit; it must never permit
+      // concurrent audits to claim the same domain state.
+      if ((d as { pendingClaim?: boolean })?.pendingClaim === true) {
+        const pendingSinceMs =
+          (d as { pendingSince?: { toMillis?: () => number } })?.pendingSince?.toMillis?.() ?? 0;
+        const stale = Date.now() - pendingSinceMs > CLAIM_SAFETY_WINDOW_MS;
+        if (!stale) {
+          return { claimed: false, existingAuditId: null };
+        }
+        console.warn(
+          `[domains] Recovering stale pending claim for ${canonical} (age ${Math.round((Date.now() - pendingSinceMs) / 1000)}s)`
+        );
+      }
+
+      if (opts?.bypassCooldown !== true) {
+        // Completed audit inside the window → reusable only if accessible to
+        // THIS requester. The audits/{id} read happens inside the transaction
+        // so visibility/expiry cannot change between decision and claim.
+        if (typeof d?.latestAuditId === "string" && d.latestAuditId) {
         const auditSnap = await tx.get(db.collection("audits").doc(d.latestAuditId));
         if (!auditSnap.exists || !auditSnap.data()?.reportData) {
           // Missing/corrupt reference — dead cooldown entry; recover it.
@@ -695,7 +711,7 @@ export async function tryClaimDomainCooldown(
           }
           // Not reusable for THIS viewer → fall through and override.
         }
-      } else if ((d as { pendingClaim?: boolean })?.pendingClaim === true) {
+        } else if ((d as { pendingClaim?: boolean })?.pendingClaim === true) {
         // Another request holds a PENDING claim — do not let a second concurrent
         // request slip past the cooldown. BUT a crashed/timed-out invocation
         // must not block the hostname forever: claims older than the safety
@@ -709,6 +725,7 @@ export async function tryClaimDomainCooldown(
         console.warn(
           `[domains] Recovering stale pending claim for ${canonical} (age ${Math.round((Date.now() - pendingSinceMs) / 1000)}s)`
         );
+      }
       }
     }
 

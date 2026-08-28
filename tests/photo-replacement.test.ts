@@ -59,10 +59,12 @@ vi.mock("@/lib/firebase/firestore-repo", () => ({
 const blobMock = vi.hoisted(() => ({
   put: vi.fn(),
   del: vi.fn(),
+  get: vi.fn(),
 }));
 vi.mock("@vercel/blob", () => blobMock);
 
 import { POST as photoPOST, DELETE as photoDELETE } from "../src/app/api/me/photo/route";
+import { GET as profilePhotoGET } from "../src/app/api/profile-photo/[uid]/route";
 import { verifyAuthToken } from "@/lib/firebase/admin";
 import { MAX_PHOTO_BYTES } from "@/lib/api/image-validate";
 
@@ -106,6 +108,7 @@ beforeEach(() => {
     pathname: "avatars/user-uid/new.png",
   });
   blobMock.del.mockResolvedValue({});
+  blobMock.get.mockResolvedValue(null);
 });
 
 describe("photo replacement safety", () => {
@@ -121,7 +124,7 @@ describe("photo replacement safety", () => {
   it("P2: firestore write failure cleans up the NEW blob and keeps the old one", async () => {
     (state as unknown as { __failSetUserPhoto?: boolean }).__failSetUserPhoto = true;
     const res = await photoPOST(pngRequest());
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(503);
     const deletedPaths = blobMock.del.mock.calls.map((c) => c[0] as string);
     // The NEW blob was cleaned up…
     expect(deletedPaths.some((p) => p !== "avatars/user-uid/old.png")).toBe(true);
@@ -133,7 +136,7 @@ describe("photo replacement safety", () => {
     // Force the read-back to return a DIFFERENT url than what was written.
     (globalThis as { __readbackOverride?: string }).__readbackOverride = "https://blob.test/wrong";
     const res = await photoPOST(pngRequest());
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(503);
     const deletedPaths = blobMock.del.mock.calls.map((c) => c[0] as string);
     // New blob cleaned up, old blob untouched.
     expect(deletedPaths.some((p) => p !== "avatars/user-uid/old.png")).toBe(true);
@@ -148,11 +151,29 @@ describe("photo replacement safety", () => {
   it("P4: success deletes the OLD blob only after verified persistence", async () => {
     const res = await photoPOST(pngRequest());
     expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      success: true,
+      photoURL: expect.stringMatching(/^\/api\/profile-photo\/user-uid\?v=[a-f0-9]{16}$/),
+    });
+    expect(blobMock.put).toHaveBeenCalledWith(
+      expect.stringMatching(/^avatars\/user-uid\//),
+      expect.any(Buffer),
+      expect.objectContaining({ access: "private" })
+    );
     const deletedPaths = blobMock.del.mock.calls.map((c) => c[0] as string);
     expect(deletedPaths).toEqual(["avatars/user-uid/old.png"]);
     // Metadata write happened exactly once with the new location.
     expect(state.setUserPhotoCalls).toHaveLength(1);
     expect(state.setUserPhotoCalls[0]).toMatchObject({ path: expect.stringContaining("avatars/user-uid/") });
+  });
+
+  it("queues old-blob cleanup after a verified replacement when deletion fails", async () => {
+    blobMock.del.mockRejectedValueOnce(new Error("old object unavailable"));
+
+    const res = await photoPOST(pngRequest());
+
+    expect(res.status).toBe(200);
+    expect(state.cleanupTasks).toEqual([{ uid: "user-uid", blobPath: "avatars/user-uid/old.png" }]);
   });
 
   it("DELETE removes the stored object and clears the pointer", async () => {
@@ -192,6 +213,88 @@ describe("photo replacement safety", () => {
     });
     const res = await photoPOST(req);
     expect(res.status).toBe(413);
+  });
+
+  it("accepts an image exactly at the 10MB boundary", async () => {
+    const exact = Buffer.alloc(MAX_PHOTO_BYTES, 0);
+    exact.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    exact.write("IHDR", 12, "ascii");
+    exact.writeUInt32BE(64, 16); exact.writeUInt32BE(64, 20);
+    const form = new FormData();
+    form.append("photo", new File([new Uint8Array(exact)], "exact.png", { type: "image/png" }));
+    const res = await photoPOST(new NextRequest("http://localhost:3000/api/me/photo", {
+      method: "POST", headers: { authorization: "Bearer t" }, body: form,
+    }));
+    expect(res.status).toBe(200);
+  });
+
+  it("rejects zero-byte and malformed image files as stable 400 errors", async () => {
+    for (const file of [
+      new File([], "empty.png", { type: "image/png" }),
+      new File(["not-an-image"], "bad.png", { type: "image/png" }),
+    ]) {
+      const form = new FormData();
+      form.append("photo", file);
+      const res = await photoPOST(new NextRequest("http://localhost:3000/api/me/photo", {
+        method: "POST", headers: { authorization: "Bearer t" }, body: form,
+      }));
+      expect(res.status).toBe(400);
+      await expect(res.json()).resolves.toMatchObject({ success: false, error: "INVALID_IMAGE" });
+    }
+  });
+
+  it("rejects multipart values that are not a File", async () => {
+    const form = new FormData();
+    form.append("photo", "not-a-file");
+    const res = await photoPOST(new NextRequest("http://localhost:3000/api/me/photo", {
+      method: "POST", headers: { authorization: "Bearer t" }, body: form,
+    }));
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({ success: false, error: "MISSING_PHOTO" });
+  });
+
+  it("ignores client-supplied ownership and pathname fields", async () => {
+    const bytes = Buffer.alloc(24);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    bytes.write("IHDR", 12, "ascii");
+    bytes.writeUInt32BE(64, 16); bytes.writeUInt32BE(64, 20);
+    const form = new FormData();
+    form.append("photo", new File([new Uint8Array(bytes)], "a.png", { type: "image/png" }));
+    form.append("uid", "another-user");
+    form.append("photoPath", "avatars/another-user/owned.png");
+    const res = await photoPOST(new NextRequest("http://localhost:3000/api/me/photo", {
+      method: "POST", headers: { authorization: "Bearer t" }, body: form,
+    }));
+
+    expect(res.status).toBe(200);
+    expect(blobMock.put).toHaveBeenCalledWith(
+      expect.stringMatching(/^avatars\/user-uid\//),
+      expect.any(Buffer),
+      expect.anything()
+    );
+  });
+
+  it("streams a private Blob only through the server-owned avatar proxy", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array([1, 2, 3])); controller.close(); },
+    });
+    blobMock.get.mockResolvedValue({
+      statusCode: 200,
+      stream,
+      blob: { contentType: "image/png" },
+    });
+
+    const res = await profilePhotoGET(
+      new NextRequest("http://localhost:3000/api/profile-photo/user-uid"),
+      { params: Promise.resolve({ uid: "user-uid" }) }
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(blobMock.get).toHaveBeenCalledWith(
+      "avatars/user-uid/old.png",
+      expect.objectContaining({ access: "private" })
+    );
   });
 
   it("returns explicit 503 PHOTO_STORAGE_UNAVAILABLE when BLOB_READ_WRITE_TOKEN is unset", async () => {

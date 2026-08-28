@@ -35,6 +35,7 @@ import {
 import { attachGuestCookie, readGuestId, createGuestId } from "@/lib/auth/guest";
 import { enforceActiveStatus } from "@/lib/account/guard";
 import { readJsonBody } from "@/lib/api/validate";
+import { isCooldownBypassDomain } from "@/lib/security/cooldown-bypass";
 import type { AuthContext } from "@/lib/firebase/admin";
 import type { AuditVisibility } from "@/lib/firebase/firestore-repo";
 import { detectPageType } from "@/lib/seo/page-classifier";
@@ -142,6 +143,10 @@ export async function POST(req: NextRequest) {
   }
 
   const canonicalHostname = validation.domain;
+  // `domain` is the www-stripped Firestore identity key. The bypass list is
+  // exact-host only, so it deliberately uses the validated fetch hostname.
+  const submittedHostname = new URL(validation.normalizedUrl).hostname;
+  const cooldownBypassRequested = isCooldownBypassDomain(submittedHostname);
   const db = getAdminDb();
 
   // NOTE: the distributed identity-aware rate limit runs AFTER authentication
@@ -222,6 +227,22 @@ export async function POST(req: NextRequest) {
 
   const clientIp = antiAbuse.extractClientIp(req);
 
+  // An allowlisted-domain bypass still requires Firestore: the domain state
+  // and transactional claim remain authoritative. Never use the local-dev
+  // in-memory cooldown as a bypass fallback.
+  if (cooldownBypassRequested && !db) {
+    console.error("[POST /api/audit] Allowlisted-domain cooldown check requires Firestore.");
+    return NextResponse.json(
+      {
+        success: false,
+        stage: "VALIDATING",
+        error: "FIRESTORE_ERROR",
+        message: "Rankly couldn't verify this website's audit status. Please try again shortly.",
+      },
+      { status: 503 }
+    );
+  }
+
   /* ------------------------------------------------------------------ */
   /* 4d. FIRESTORE-FIRST REUSE DECISION (authoritative, side-effect-free) */
   /*                                                                     */
@@ -239,6 +260,7 @@ export async function POST(req: NextRequest) {
     try {
       const fsCooldown = await getDomainCooldown(canonicalHostname);
       if (
+        !cooldownBypassRequested &&
         fsCooldown?.latestAuditId &&
         fsCooldown.lastAuditAtMs > 0 &&
         Date.now() - fsCooldown.lastAuditAtMs < DOMAIN_COOLDOWN_MS
@@ -249,6 +271,10 @@ export async function POST(req: NextRequest) {
     } catch (cooldownErr) {
       console.error("[POST /api/audit] Cooldown read failed:", cooldownErr);
       // Fall through — the claim transaction below enforces authoritatively.
+    }
+
+    if (cooldownBypassRequested) {
+      console.info("[POST /api/audit] Cooldown bypass active for allowlisted domain");
     }
 
     if (reuseCandidateId) {
@@ -416,6 +442,7 @@ export async function POST(req: NextRequest) {
     try {
       cooldownClaim = await tryClaimDomainCooldown(canonicalHostname, {
         viewerUid: authCtx?.uid ?? null,
+        bypassCooldown: cooldownBypassRequested,
       });
     } catch (claimErr) {
       console.error("[POST /api/audit] Cooldown claim failed:", claimErr);
@@ -1017,6 +1044,7 @@ export async function GET(req: NextRequest) {
   try {
     const cooldown = await getDomainCooldown(validation.domain);
     if (
+      !isCooldownBypassDomain(new URL(validation.normalizedUrl).hostname) &&
       cooldown?.latestAuditId &&
       cooldown.lastAuditAtMs > 0 &&
       Date.now() - cooldown.lastAuditAtMs < DOMAIN_COOLDOWN_MS

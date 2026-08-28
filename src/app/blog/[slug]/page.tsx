@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Clock, User } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Clock, User, List } from "lucide-react";
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
-import { BLOG_POSTS, getBlogPost } from "@/content/blog";
+import { BLOG_POSTS, getBlogPost, BlogHeading } from "@/content/blog";
 
 const SITE_URL = "https://rankly.nyxen.in";
 
@@ -104,6 +104,21 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
           },
         ],
       },
+      ...(post.faq && post.faq.length > 0
+        ? [
+            {
+              "@type": "FAQPage",
+              mainEntity: post.faq.map((f) => ({
+                "@type": "Question",
+                name: f.question,
+                acceptedAnswer: {
+                  "@type": "Answer",
+                  text: f.answer,
+                },
+              })),
+            },
+          ]
+        : []),
     ],
   };
 
@@ -112,6 +127,8 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
     day: "numeric",
     year: "numeric",
   });
+
+  const h2Headings = post.blocks.filter((b): b is BlogHeading => b.type === "h2");
 
   return (
     <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col justify-between">
@@ -161,6 +178,29 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
             </div>
           </header>
 
+          {/* Table of Contents */}
+          {h2Headings.length >= 3 && (
+            <nav aria-label="Table of contents" className="my-8 border border-[#EFEFEA] bg-white p-5">
+              <div className="flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#66666E]">
+                <List className="h-3.5 w-3.5 text-[#8C8C94]" aria-hidden="true" />
+                <span>Table of Contents</span>
+              </div>
+              <ol className="mt-3 space-y-2 text-xs">
+                {h2Headings.map((h, i) => (
+                  <li key={h.id}>
+                    <a
+                      href={`#${h.id}`}
+                      className="text-[#3B3B40] hover:text-violet-700 hover:underline underline-offset-2 transition-colors flex items-baseline gap-2"
+                    >
+                      <span className="font-mono text-[10px] text-[#8C8C94] shrink-0">{i + 1}.</span>
+                      <span className="leading-snug">{h.text}</span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          )}
+
           {/* Article Content Blocks */}
           <article className="mt-10 space-y-7 text-[#27272A] leading-relaxed">
             {post.blocks.map((block, idx) => {
@@ -168,6 +208,14 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
                 return (
                   <p key={idx} className="text-sm sm:text-base leading-relaxed text-[#3B3B40]">
                     {block.text}
+                    {block.link && (
+                      <Link
+                        href={block.link.href}
+                        className="font-medium text-violet-700 hover:text-violet-900 underline underline-offset-2 ml-1 inline-block"
+                      >
+                        {block.link.label}
+                      </Link>
+                    )}
                   </p>
                 );
               }
@@ -176,7 +224,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
                   <h2
                     key={idx}
                     id={block.id}
-                    className="pt-6 text-xl sm:text-2xl font-light tracking-tight text-[#121214] border-t border-[#EFEFEA]"
+                    className="pt-8 text-xl sm:text-2xl font-light tracking-tight text-[#121214] border-t border-[#EFEFEA] scroll-mt-20"
                   >
                     {block.text}
                   </h2>
@@ -187,22 +235,32 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
                   <h3
                     key={idx}
                     id={block.id}
-                    className="pt-4 text-lg font-medium text-[#121214]"
+                    className="pt-4 text-lg font-medium text-[#121214] scroll-mt-20"
                   >
                     {block.text}
                   </h3>
                 );
               }
               if (block.type === "ul" || block.type === "ol") {
+                const isOrdered = block.type === "ol";
                 return (
                   <ul key={idx} className="space-y-3 pl-1 text-sm sm:text-base text-[#3B3B40]">
                     {block.items.map((item, iIdx) => (
                       <li key={iIdx} className="flex items-start gap-2.5">
-                        <span
-                          aria-hidden="true"
-                          className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-gradient-to-r from-blue-500 via-violet-500 to-pink-500 opacity-80"
-                        />
-                        <span>
+                        {isOrdered ? (
+                          <span
+                            aria-hidden="true"
+                            className="font-mono text-xs text-[#8C8C94] mt-0.5 shrink-0 w-4 font-semibold"
+                          >
+                            {iIdx + 1}.
+                          </span>
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-gradient-to-r from-blue-500 via-violet-500 to-pink-500 opacity-80"
+                          />
+                        )}
+                        <span className="min-w-0">
                           {item.strong && (
                             <strong className="font-semibold text-[#121214] mr-1">
                               {item.strong}
@@ -283,6 +341,30 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
               return null;
             })}
           </article>
+
+          {/* Visible FAQ Section matching FAQPage Schema */}
+          {post.faq && post.faq.length > 0 && (
+            <section className="mt-14 border-t border-[#EFEFEA] pt-10" id="faq">
+              <span className="font-mono text-[11px] uppercase tracking-widest text-[#66666E]">
+                Questions & Answers
+              </span>
+              <h2 className="mt-2 text-xl font-light text-[#121214]">
+                Frequently Asked Questions
+              </h2>
+              <div className="mt-6 space-y-4">
+                {post.faq.map((item, fIdx) => (
+                  <div key={fIdx} className="border border-[#EFEFEA] bg-white p-5 space-y-2">
+                    <h3 className="text-sm sm:text-base font-medium text-[#121214]">
+                      {item.question}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[#3B3B40] leading-relaxed">
+                      {item.answer}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Related Analyzers */}
           {post.relatedAnalyzers && post.relatedAnalyzers.length > 0 && (

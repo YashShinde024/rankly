@@ -15,7 +15,7 @@ import { NextRequest } from "next/server";
  */
 
 vi.mock("@/lib/firebase/admin", () => ({
-  getAdminDb: () => ({ fake: true }),
+  getAdminDb: vi.fn(() => ({ fake: true })),
   isProductionDeployment: () => false,
   isAdminConfigured: () => true,
   FirebaseAdminUnavailableError: class extends Error {},
@@ -169,10 +169,11 @@ import {
   releaseGuestClaim,
   refundRateLimit,
   consumeRateLimit,
+  peekRateLimit,
 } from "@/lib/firebase/firestore-repo";
 import { analyzeWithGemini } from "@/lib/ai/gemini";
 import { fetchWebsite, FetchError } from "@/lib/seo/fetcher";
-import { verifyAuthToken } from "@/lib/firebase/admin";
+import { getAdminDb, verifyAuthToken } from "@/lib/firebase/admin";
 
 function auditReq(body: unknown): NextRequest {
   return new NextRequest("http://localhost:3000/api/audit", {
@@ -188,8 +189,13 @@ const IP_PACING_KEY = "audit-pacing-ip|203.0.113.9";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  delete process.env.RANKLY_COOLDOWN_BYPASS_DOMAINS;
+  delete process.env.BLOB_READ_WRITE_TOKEN;
+  vi.mocked(getAdminDb).mockReturnValue({ fake: true } as never);
   vi.mocked(verifyAuthToken).mockResolvedValue(null);
+  vi.mocked(getDomainCooldown).mockResolvedValue(null);
   vi.mocked(consumeRateLimit).mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
+  vi.mocked(peekRateLimit).mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
   vi.mocked(finalizeGuestAudit).mockResolvedValue(true);
   // Defaults so a plain guest request can traverse the whole happy path.
   // Individual tests override these BEFORE calling POST.
@@ -336,6 +342,82 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
     const cooldownOrder = vi.mocked(getDomainCooldown).mock.invocationCallOrder[0];
     const geminiOrder = vi.mocked(analyzeWithGemini).mock.invocationCallOrder[0];
     expect(cooldownOrder).toBeLessThan(geminiOrder);
+  });
+
+  it("allows a fresh audit for an exact allowlisted hostname with a recent report", async () => {
+    const now = Date.now();
+    process.env.RANKLY_COOLDOWN_BYPASS_DOMAINS = "rankly.nyxen.in";
+    vi.mocked(getDomainCooldown).mockResolvedValue({
+      latestAuditId: "RKL-RECENTBYPASS",
+      lastAuditAtMs: now - 60 * 60 * 1000,
+      nextAllowedAtMs: now + 6 * 24 * 60 * 60 * 1000,
+    });
+
+    const res = await POST(auditReq({ url: "https://rankly.nyxen.in" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.reused).toBeFalsy();
+    expect(fetchWebsite).toHaveBeenCalledTimes(1);
+    expect(tryClaimDomainCooldown).toHaveBeenCalledWith(
+      "rankly.nyxen.in",
+      expect.objectContaining({ bypassCooldown: true })
+    );
+  });
+
+  it("still returns 429 for an allowlisted domain when the UID quota is exhausted", async () => {
+    process.env.RANKLY_COOLDOWN_BYPASS_DOMAINS = "rankly.nyxen.in";
+    vi.mocked(verifyAuthToken).mockResolvedValue({ uid: "limited-user" } as never);
+    vi.mocked(peekRateLimit).mockImplementation(async (key: string) =>
+      key === "audit-uid|limited-user"
+        ? { allowed: false, retryAfterSeconds: 60 }
+        : { allowed: true, retryAfterSeconds: 0 }
+    );
+
+    const res = await POST(auditReq({ url: "https://rankly.nyxen.in" }));
+
+    expect(res.status).toBe(429);
+    expect(fetchWebsite).not.toHaveBeenCalled();
+  });
+
+  it("still returns 429 for an allowlisted domain when the IP quota is exhausted", async () => {
+    process.env.RANKLY_COOLDOWN_BYPASS_DOMAINS = "rankly.nyxen.in";
+    vi.mocked(peekRateLimit).mockImplementation(async (key: string) =>
+      key === IP_HOURLY_KEY
+        ? { allowed: false, retryAfterSeconds: 60 }
+        : { allowed: true, retryAfterSeconds: 0 }
+    );
+
+    const res = await POST(auditReq({ url: "https://rankly.nyxen.in" }));
+
+    expect(res.status).toBe(429);
+    expect(fetchWebsite).not.toHaveBeenCalled();
+  });
+
+  it("still rejects an allowlisted domain after the guest quota is exhausted", async () => {
+    process.env.RANKLY_COOLDOWN_BYPASS_DOMAINS = "rankly.nyxen.in";
+    vi.mocked(tryClaimGuestAudit).mockResolvedValue({ claimed: false, used: true });
+
+    const res = await POST(auditReq({ url: "https://rankly.nyxen.in" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(403);
+    expect(data.error).toBe("GUEST_LIMIT_REACHED");
+    expect(fetchWebsite).not.toHaveBeenCalled();
+  });
+
+  it("fails closed for an allowlisted domain when Firestore is unavailable", async () => {
+    process.env.RANKLY_COOLDOWN_BYPASS_DOMAINS = "rankly.nyxen.in";
+    process.env.BLOB_READ_WRITE_TOKEN = "test-blob-token";
+    vi.mocked(getAdminDb).mockReturnValue(null);
+
+    const res = await POST(auditReq({ url: "https://rankly.nyxen.in" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(data.error).toBe("FIRESTORE_ERROR");
+    expect(getDomainCooldown).not.toHaveBeenCalled();
+    expect(fetchWebsite).not.toHaveBeenCalled();
   });
 
   it("TEST 11 + 12: a failed guest audit restores BOTH the guest slot and the IP daily quota", async () => {
