@@ -179,7 +179,7 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
                   ? "Preparing…"
                   : downloadState === "downloaded"
                     ? "Downloaded"
-                    : "Export PDF"}
+                    : "Export report"}
               </span>
             </button>
 

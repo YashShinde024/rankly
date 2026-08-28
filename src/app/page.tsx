@@ -22,12 +22,31 @@ import { Reveal } from "@/components/ui/reveal";
 export const metadata: Metadata = {
   title: "Rankly — Website Audit for SEO, AEO & GEO Visibility",
   description:
-    "Rankly is a website visibility analyzer evaluating technical Search Engine Optimization (SEO), Answer Engine Optimization (AEO), and Generative Engine Optimization (GEO) signals from public pages.",
+    "Rankly audits website visibility across traditional search engines (SEO), answer engines (AEO), and generative AI models (GEO) with actionable fixes.",
   alternates: { canonical: "/" },
   openGraph: {
     title: "Rankly — Website Audit for SEO, AEO & GEO Visibility",
     description:
-      "Run a free website audit covering search engine signals, answer engine readiness, and generative AI visibility.",
+      "Rankly audits website visibility across traditional search engines (SEO), answer engines (AEO), and generative AI models (GEO) with actionable fixes.",
+    url: "https://rankly.nyxen.in",
+    siteName: "Rankly",
+    locale: "en_US",
+    type: "website",
+    images: [
+      {
+        url: "https://rankly.nyxen.in/branding/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Rankly — Website Visibility Intelligence for SEO, AEO & GEO",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Rankly — Website Audit for SEO, AEO & GEO Visibility",
+    description:
+      "Rankly audits website visibility across traditional search engines (SEO), answer engines (AEO), and generative AI models (GEO) with actionable fixes.",
+    images: ["https://rankly.nyxen.in/branding/og-image.png"],
   },
 };
 

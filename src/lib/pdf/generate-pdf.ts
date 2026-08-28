@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { SeoAuditReport } from "@/types/audit";
 
 function escapeHtml(str: string | undefined | null): string {
@@ -10,20 +12,35 @@ function escapeHtml(str: string | undefined | null): string {
     .replace(/'/g, "&#039;");
 }
 
+let cachedLogoBase64: string | null = null;
+function getRanklyLogoBase64(): string {
+  if (cachedLogoBase64) return cachedLogoBase64;
+  try {
+    const p = path.join(process.cwd(), "public", "branding", "rankly-logo.png");
+    if (fs.existsSync(p)) {
+      cachedLogoBase64 = fs.readFileSync(p).toString("base64");
+      return cachedLogoBase64;
+    }
+  } catch {}
+  return "";
+}
+
 export function generateAuditPdfHtml(report: SeoAuditReport): string {
   const criticalIssues = report.checks.filter((c) => c.status === "error");
   const warningIssues = report.checks.filter((c) => c.status === "warning");
+  const logoBase64 = getRanklyLogoBase64();
+  const logoSrc = logoBase64 ? `data:image/png;base64,${logoBase64}` : "/branding/rankly-logo.png";
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Rankly Search &amp; AI Visibility Intelligence — ${escapeHtml(report.domain)}</title>
+  <title>Rankly Visibility Intelligence — ${escapeHtml(report.domain)}</title>
   <style>
     @page {
       size: A4 portrait;
-      margin: 15mm 15mm 15mm 15mm;
+      margin: 14mm 14mm 14mm 14mm;
       @bottom-right {
         content: counter(page);
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
@@ -39,7 +56,7 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
       color: #121214;
       background: #FFFFFF;
       line-height: 1.45;
-      font-size: 10pt;
+      font-size: 9.5pt;
       margin: 0;
       padding: 0;
       -webkit-print-color-adjust: exact;
@@ -82,87 +99,112 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
     .report-container {
       max-width: 800px;
       margin: 0 auto;
-      padding: 24px;
+      padding: 20px;
     }
 
+    /* ─── Header: Wordmark + by Nyxen + Metadata + Subtle Spectral Line ─── */
     .doc-header {
-      border-bottom: 2px solid #121214;
+      position: relative;
       padding-bottom: 14px;
       margin-bottom: 20px;
       display: flex;
       justify-content: space-between;
       align-items: flex-end;
+      border-bottom: 1px solid #121214;
     }
-    .brand-title {
-      font-size: 16pt;
-      font-weight: 700;
-      letter-spacing: -0.5px;
-      line-height: 1;
+    .spectral-accent-line {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 1.5px;
+      background: linear-gradient(90deg, #3B82F6 0%, #8B5CF6 50%, #EC4899 100%);
+    }
+    .brand-group {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 3px;
+    }
+    .brand-logo-img {
+      height: 20px;
+      width: auto;
+      display: block;
     }
     .brand-sub {
       font-size: 8pt;
       color: #66666E;
-      margin-top: 4px;
       font-family: monospace;
+      letter-spacing: 0.2px;
+    }
+    .brand-sub strong {
+      color: #121214;
+      font-weight: 600;
     }
     .meta-box {
       font-family: monospace;
-      font-size: 8.5pt;
+      font-size: 8pt;
       color: #66666E;
       text-align: right;
-      line-height: 1.4;
+      line-height: 1.45;
+    }
+    .meta-box strong {
+      color: #121214;
     }
 
+    /* ─── Target & Page Title ─── */
     .domain-heading {
-      font-size: 22pt;
+      font-size: 20pt;
       font-weight: 300;
       letter-spacing: -0.5px;
-      margin: 0 0 4px 0;
+      margin: 0 0 2px 0;
       color: #121214;
-      line-height: 1.1;
+      line-height: 1.15;
     }
     .page-title {
-      font-size: 9.5pt;
+      font-size: 9pt;
       color: #66666E;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
-    /* Executive Summary Callout */
+    /* ─── Executive Summary ─── */
     .exec-summary-box {
       background: #FBFBFA;
       border-left: 3px solid #121214;
-      padding: 12px 16px;
-      margin-bottom: 20px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      page-break-inside: avoid;
     }
     .exec-headline {
       font-weight: 600;
-      font-size: 11.5pt;
+      font-size: 10.5pt;
       color: #121214;
       line-height: 1.3;
     }
     .exec-sub {
       font-size: 8.5pt;
       color: #66666E;
-      margin-top: 4px;
+      margin-top: 3px;
+      line-height: 1.4;
     }
 
-    /* Score overview strip */
+    /* ─── Score Overview Strip ─── */
     .score-overview {
       display: flex;
       align-items: center;
       gap: 18px;
       border: 1px solid #EFEFEA;
       background: #FCFCFA;
-      padding: 12px 16px;
-      margin-bottom: 20px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
       page-break-inside: avoid;
     }
     .score-big {
       font-family: monospace;
-      font-size: 34pt;
+      font-size: 32pt;
       font-weight: 300;
       line-height: 1;
       color: #121214;
@@ -170,22 +212,23 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
     .score-meta {
       font-size: 8.5pt;
       color: #66666E;
-      line-height: 1.6;
+      line-height: 1.55;
     }
     .score-meta strong {
       color: #121214;
     }
 
-    /* 3 Pillars Score Grid */
+    /* ─── 3 Pillars Score Grid ─── */
     .pillars-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 12px;
-      margin-bottom: 20px;
+      gap: 10px;
+      margin-bottom: 16px;
+      page-break-inside: avoid;
     }
     .pillar-card {
       border: 1px solid #EFEFEA;
-      padding: 10px 12px;
+      padding: 9px 11px;
       background: #FFFFFF;
       page-break-inside: avoid;
     }
@@ -195,50 +238,53 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
       text-transform: uppercase;
       color: #66666E;
       font-weight: 700;
+      letter-spacing: 0.5px;
     }
     .pillar-score {
       font-family: monospace;
-      font-size: 20pt;
+      font-size: 18pt;
       font-weight: 300;
       color: #121214;
-      margin: 2px 0;
+      margin: 1px 0;
     }
     .pillar-verdict {
-      font-size: 8pt;
+      font-size: 7.5pt;
       font-weight: 600;
       color: #121214;
     }
-    /* Print-friendly score bar under each pillar */
     .pillar-bar {
-      height: 5px;
+      height: 4px;
       background: #EFEFEA;
-      margin-top: 6px;
+      margin-top: 5px;
     }
     .pillar-bar-fill {
       height: 100%;
       background: #121214;
     }
 
+    /* ─── Section Headers & Tables ─── */
     .section-banner {
       font-family: monospace;
-      font-size: 8.5pt;
+      font-size: 8pt;
       text-transform: uppercase;
-      letter-spacing: 1px;
+      letter-spacing: 0.75px;
       color: #121214;
-      margin: 22px 0 10px 0;
+      margin: 18px 0 8px 0;
       border-bottom: 1px solid #121214;
-      padding-bottom: 4px;
+      padding-bottom: 3px;
       font-weight: 700;
+      page-break-after: avoid;
     }
 
     .snapshot-table {
       width: 100%;
       border-collapse: collapse;
-      margin-bottom: 18px;
-      font-size: 8.5pt;
+      margin-bottom: 14px;
+      font-size: 8pt;
+      page-break-inside: avoid;
     }
     .snapshot-table td {
-      padding: 5px 8px;
+      padding: 4px 6px;
       border-bottom: 1px solid #EFEFEA;
     }
     .snapshot-table tr:nth-child(even) {
@@ -246,7 +292,7 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
     }
     .snapshot-key {
       color: #66666E;
-      width: 32%;
+      width: 30%;
     }
     .snapshot-val {
       font-family: monospace;
@@ -254,11 +300,11 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
       font-weight: 500;
     }
 
-    /* Findings / Issues */
+    /* ─── Findings Block (Print-optimized) ─── */
     .finding-block {
       border: 1px solid #EFEFEA;
-      padding: 10px 14px;
-      margin-bottom: 8px;
+      padding: 8px 11px;
+      margin-bottom: 6px;
       page-break-inside: avoid;
       background: #FFFFFF;
     }
@@ -270,9 +316,9 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
     }
     .finding-status-tag {
       font-family: monospace;
-      font-size: 7pt;
+      font-size: 6.5pt;
       font-weight: 700;
-      padding: 2px 5px;
+      padding: 1.5px 4px;
       border-radius: 2px;
       text-transform: uppercase;
     }
@@ -286,28 +332,30 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
     }
     .finding-name {
       font-weight: 600;
-      font-size: 9pt;
+      font-size: 8.5pt;
       margin-left: 4px;
     }
 
-    /* Next Steps */
+    /* ─── Next Steps ─── */
     .step-box {
       border: 1px solid #EFEFEA;
       background: #FCFCFA;
-      padding: 8px 12px;
-      margin-bottom: 6px;
-      font-size: 8.5pt;
+      padding: 7px 11px;
+      margin-bottom: 5px;
+      font-size: 8pt;
+      page-break-inside: avoid;
     }
 
     .doc-footer {
-      margin-top: 28px;
+      margin-top: 24px;
       border-top: 1px solid #EFEFEA;
-      padding-top: 10px;
+      padding-top: 8px;
       display: flex;
       justify-content: space-between;
       font-size: 7.5pt;
       font-family: monospace;
       color: #8C8C94;
+      page-break-inside: avoid;
     }
   </style>
 </head>
@@ -322,14 +370,15 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
   <div class="report-container">
     <!-- Document Header -->
     <div class="doc-header">
-      <div>
-        <div class="brand-title">rankly</div>
-        <div class="brand-sub">Search, AEO &amp; GEO Intelligence Report</div>
+      <div class="brand-group">
+        <img src="${logoSrc}" alt="Rankly" class="brand-logo-img" />
+        <div class="brand-sub">Website Visibility Intelligence · <strong>by Nyxen</strong></div>
       </div>
       <div class="meta-box">
         <div>AUDIT ID: <strong>${escapeHtml(report.id)}</strong></div>
         <div>${escapeHtml(report.formattedDate)}</div>
       </div>
+      <div class="spectral-accent-line" aria-hidden="true"></div>
     </div>
 
     <!-- Domain Title -->
@@ -342,16 +391,16 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
       <div class="exec-sub">${escapeHtml(report.executiveSummary.subheadline)}</div>
     </div>
 
-    <!-- Score Overview -->
+    <!-- Score Overview (Page 1 immediately conveys status, overall, SEO/AEO/GEO, and priorities) -->
     <div class="score-overview">
       <div>
-        <div class="brand-sub">OVERALL VISIBILITY</div>
+        <div class="brand-sub" style="text-transform: uppercase;">OVERALL SCORE</div>
         <div class="score-big">${report.overallScore}<span style="font-size:12pt;color:#8C8C94;">/100</span></div>
       </div>
       <div class="score-meta">
-        <div><strong>${escapeHtml(report.scoreInterpretation)}</strong> — ${escapeHtml(report.executiveSummary.headline)}</div>
-        <div>Critical: <strong>${report.summary.criticalCount}</strong> · Warnings: <strong>${report.summary.warningCount}</strong> · Passed checks: <strong>${report.summary.passedCount}</strong></div>
-        <div>Analyzed ${escapeHtml(report.formattedDate)} · Page type: ${escapeHtml(report.pageType)}</div>
+        <div>Status: <strong>${escapeHtml(report.scoreInterpretation)}</strong> · Page type: <strong>${escapeHtml(report.pageType)}</strong></div>
+        <div>Critical: <strong>${report.summary.criticalCount}</strong> · Warnings: <strong>${report.summary.warningCount}</strong> · Passed: <strong>${report.summary.passedCount}</strong></div>
+        <div>Analyzed <strong>${escapeHtml(report.formattedDate)}</strong> · Target: <strong>${escapeHtml(report.url)}</strong></div>
       </div>
     </div>
 
@@ -359,19 +408,19 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
     <div class="pillars-grid">
       <div class="pillar-card">
         <div class="pillar-title">Search (SEO)</div>
-        <div class="pillar-score">${report.pillars.seo.score}<span style="font-size:10pt; color:#8C8C94;">/100</span></div>
+        <div class="pillar-score">${report.pillars.seo.score}<span style="font-size:9pt; color:#8C8C94;">/100</span></div>
         <div class="pillar-verdict">${escapeHtml(report.pillars.seo.verdict)}</div>
         <div class="pillar-bar"><div class="pillar-bar-fill" style="width:${report.pillars.seo.score}%"></div></div>
       </div>
       <div class="pillar-card">
         <div class="pillar-title">Answers (AEO)</div>
-        <div class="pillar-score">${report.pillars.aeo.score}<span style="font-size:10pt; color:#8C8C94;">/100</span></div>
+        <div class="pillar-score">${report.pillars.aeo.score}<span style="font-size:9pt; color:#8C8C94;">/100</span></div>
         <div class="pillar-verdict">${escapeHtml(report.pillars.aeo.verdict)}</div>
         <div class="pillar-bar"><div class="pillar-bar-fill" style="width:${report.pillars.aeo.score}%"></div></div>
       </div>
       <div class="pillar-card">
         <div class="pillar-title">Generative (GEO)</div>
-        <div class="pillar-score">${report.pillars.geo.score}<span style="font-size:10pt; color:#8C8C94;">/100</span></div>
+        <div class="pillar-score">${report.pillars.geo.score}<span style="font-size:9pt; color:#8C8C94;">/100</span></div>
         <div class="pillar-verdict">${escapeHtml(report.pillars.geo.verdict)}</div>
         <div class="pillar-bar"><div class="pillar-bar-fill" style="width:${report.pillars.geo.score}%"></div></div>
       </div>
@@ -408,7 +457,7 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
       </tbody>
     </table>
 
-    <!-- Issues Worth Fixing -->
+    <!-- Issues Worth Fixing (Derived entirely from deterministic engine findings) -->
     <div class="section-banner">Priority Findings (${criticalIssues.length + warningIssues.length} Flagged)</div>
     ${[...criticalIssues, ...warningIssues]
       .map(
@@ -423,7 +472,7 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
         </div>
         <div style="font-size:8pt; color:#66666E; margin-top:3px;">${escapeHtml(iss.details || iss.description)}</div>
         ${iss.recommendation ? `
-          <div style="margin-top:5px; background:#F4F4F2; padding:5px 8px; font-size:7.5pt; font-family:monospace;">
+          <div style="margin-top:4px; background:#F4F4F2; padding:4px 7px; font-size:7.5pt; font-family:monospace;">
             <strong>Fix:</strong> ${escapeHtml(iss.recommendation)}
           </div>
         ` : ""}

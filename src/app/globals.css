@@ -192,8 +192,8 @@
 .command-bar:focus-within {
   border-color: #121214;
   box-shadow:
-    0 0 0 3px rgba(124, 58, 237, 0.07),
-    0 10px 28px -14px rgba(18, 18, 20, 0.18);
+    0 0 0 3px rgba(139, 92, 246, 0.08),
+    0 12px 32px -12px rgba(18, 18, 20, 0.16);
 }
 /* Spectral signature hairline — sweeps left→right on focus, invisible idle. */
 .command-bar::after {
@@ -202,9 +202,9 @@
   left: 0;
   right: 100%;
   bottom: -1px;
-  height: 1px;
-  background: linear-gradient(90deg, #2563eb, #7c3aed, #db2777);
-  transition: right 0.45s ease;
+  height: 1.5px;
+  background: linear-gradient(90deg, #3B82F6 0%, #8B5CF6 50%, #EC4899 100%);
+  transition: right 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   pointer-events: none;
 }
 .command-bar:focus-within::after {

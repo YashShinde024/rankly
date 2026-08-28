@@ -219,7 +219,7 @@ export function analyzeSeo(
       : entityDeclared
       ? "An entity schema exists but carries no sameAs references, leaving the brand's external footprint unverifiable."
       : "Without a declared entity and sameAs references, generative engines have no corroborated identity to attach citations to.",
-    recommendation: 'Add sameAs properties (official social profiles, Crunchbase, Wikipedia where applicable) inside your Organization JSON-LD.',
+    recommendation: 'Add sameAs properties (official social profiles, GitHub organization, verified directories) inside your Organization JSON-LD.',
     impact: "high",
     effort: corroborated ? undefined : "low",
   });

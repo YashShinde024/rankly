@@ -486,6 +486,9 @@ export function OutcomesSection() {
     <section className="border-t border-[#EFEFEA] py-16 sm:py-28">
       <div className="mx-auto max-w-6xl px-6">
         <span className="font-mono text-xs uppercase tracking-widest text-[#66666E]">Why Rankly</span>
+        <h2 className="mt-3 text-3xl sm:text-4xl font-light tracking-tight text-[#121214]">
+          Built for clarity, not vanity metrics.
+        </h2>
         <div className="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
           {/* Selectable principles */}
           <div className="lg:col-span-6 border-t border-[#EFEFEA]" role="tablist" aria-label="Why Rankly">

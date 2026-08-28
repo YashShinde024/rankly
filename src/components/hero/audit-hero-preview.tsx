@@ -37,9 +37,9 @@ export function AuditHeroPreview() {
           <span className="font-mono text-[10px] uppercase tracking-widest text-[#66666E] block mb-1">
             Executive Summary Preview
           </span>
-          <h3 className="text-lg sm:text-2xl font-light tracking-tight text-[#121214]">
+          <h2 className="text-lg sm:text-2xl font-light tracking-tight text-[#121214]">
             {executiveSummary.headline}
-          </h3>
+          </h2>
         </div>
 
         {/* 3 Pillars Spread (SEO, AEO, GEO) */}
