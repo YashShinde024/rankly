@@ -47,3 +47,32 @@ export function RanklyByNyxenLogo({ height = 48, className = "", priority = fals
     />
   );
 }
+
+export function RanklyAppMark({ size = 16, className = "" }: { size?: number; className?: string }) {
+  return (
+    <Image
+      src="/branding/rankly-mark.png"
+      alt="Rankly"
+      width={size}
+      height={size}
+      draggable={false}
+      style={{ height: `${size}px`, width: `${size}px` }}
+      className={`select-none object-contain ${className}`}
+    />
+  );
+}
+
+export function NyxenLogo({ height = 14, className = "" }: { height?: number; className?: string }) {
+  return (
+    <Image
+      src="/branding/nyxen-logo.png"
+      alt="Nyxen"
+      width={Math.round(height * (280 / 84))}
+      height={height}
+      draggable={false}
+      style={{ height: `${height}px`, width: "auto" }}
+      className={`select-none object-contain ${className}`}
+    />
+  );
+}
+

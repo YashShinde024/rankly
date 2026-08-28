@@ -55,8 +55,9 @@ Copy `.env.example` to `.env.local`. The example file must contain **placeholder
 | `NEXT_PUBLIC_FIREBASE_API_KEY` / `_AUTH_DOMAIN` / `_PROJECT_ID` / `_STORAGE_BUCKET` / `_MESSAGING_SENDER_ID` / `_APP_ID` | Yes | Firebase client SDK config (public by design) |
 | `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | Yes (server) | Firebase Admin SDK service account. Keep literal `\n` sequences in the private key — `src/lib/firebase/admin.ts` converts them to newlines. Never prefix with `NEXT_PUBLIC_`. |
 | `GUEST_COOKIE_SECRET` | Yes (prod) | Secret used to sign httpOnly guest identity cookies. Generate: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `RANKLY_COOLDOWN_BYPASS_DOMAINS` | Optional, server only | Comma-separated exact hostnames owned by Rankly that may start a new audit within the 7-day domain cooldown. Internal/testing use only; it must never use a `NEXT_PUBLIC_` prefix. An unset value means no bypass. This affects neither authentication, SSRF validation, guest limits, nor UID/IP/distributed rate limits. |
 | `GEMINI_API_KEY` | Optional | Enables AI recommendations; the engine falls back to deterministic output without it |
-| `BLOB_READ_WRITE_TOKEN` (+ `BLOB_STORE_ID`) | Required for profile photos | Server-only Vercel Blob credentials. Configure the exact token name in every Vercel environment serving `/api/me/photo`; without it the endpoint returns `503 PHOTO_STORAGE_UNAVAILABLE`. |
+| `BLOB_READ_WRITE_TOKEN` (+ `BLOB_STORE_ID`) | Required for profile photos | Server-only Vercel Blob credentials for Rankly's private avatar store. Configure the exact token name in every Vercel environment serving `/api/me/photo`; without it the endpoint returns `503 PHOTO_STORAGE_UNAVAILABLE`. Never expose either value with `NEXT_PUBLIC_`. |
 | `RESEND_API_KEY`, `CONTACT_EMAIL_TO`, `CONTACT_EMAIL_FROM` | Optional | Contact-form delivery. Without Firestore AND Resend the endpoint reports `DELIVERY_UNAVAILABLE` rather than storing PII publicly. |
 | `DIAG_SECRET` | Optional | Gates `GET /api/diag/net`; requests need an `x-diag-key` header match or receive an indistinguishable 404. Leave unset to keep the endpoint locked. |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_*`) | Optional | Extra KV replication layer for audits/cooldowns |
@@ -109,6 +110,15 @@ firebase.json                # Firebase deploy config (rules)
 7. **Enrich** — Gemini generates prioritized, actionable recommendations when `GEMINI_API_KEY` is set; otherwise deterministic copy is produced.
 8. **Persist** — the report is stored in Firestore under its public code `RKL-<hex>` by the Admin SDK, and a 7-day per-domain cooldown is recorded. Subsequent requests for the same domain reuse the existing report at no quota cost.
 
+For internal development/testing, `RANKLY_COOLDOWN_BYPASS_DOMAINS` may list
+Rankly-controlled hostnames that need a fresh audit inside the completed-report
+reuse window. Matching is exact after lowercase and trailing-dot normalization:
+an entry for `nyxen.in` does not also match `www.nyxen.in`, prefixes, or
+suffixes. This is server-only and bypasses only report reuse; Firestore lookup
+and the transactional domain lock, authentication, guest limits, UID/IP and
+distributed rate limits, SSRF checks, deterministic analysis, Gemini safeguards,
+and normal persistence remain enforced.
+
 Report IDs are collision-resistant (`RKL-` prefix + CSPRNG hex). Report URLs are stable: `/audit/RKL-A1B2C3`.
 
 ## Persistence model
@@ -119,6 +129,21 @@ Report IDs are collision-resistant (`RKL-` prefix + CSPRNG hex). Report URLs are
   - `domains/{hostname}` — 7-day audit cooldown source of truth
   - `guests/{guestId}` — guest free-analysis consumption flag
 - **Secondary layer:** `AuditPersistenceEngine` (`src/lib/store/persistence.ts`) mirrors audits to Vercel Blob in production, the local `.data/` directory in development, `/tmp` as best-effort cache on serverless, with optional Upstash KV replication and a 30-day blob retention sweep.
+
+### Profile-photo storage
+
+The browser crops and JPEG-compresses a 512×512 avatar, then sends the real
+`File` as authenticated multipart form data to `POST /api/me/photo`. The route
+accepts JPEG, PNG, and WebP magic bytes up to 10 MB, writes the binary to the
+private Vercel Blob store, and stores only `photoPath` plus a Rankly avatar URL
+in Firestore. `GET /api/profile-photo/[uid]` resolves that server-owned path
+and streams the private blob; no Blob token or provider URL is sent to the
+browser.
+
+Replacement is transactional in order: upload new blob, merge Firestore
+metadata, read it back, then delete the old blob. Failed metadata/read-back
+work restores the old pointer and cleans up the new object; an old-blob delete
+failure is retained as a `cleanupQueue` task.
 
 ## API reference
 
@@ -134,6 +159,7 @@ All routes live under `src/app/api/`. Auth is enforced server-side against verif
 | POST | `/api/users/sync` | Sync Firebase Auth user into its Firestore profile |
 | GET | `/api/me/profile` | Current user's profile |
 | POST / DELETE | `/api/me/photo` | Upload / remove profile photo (Vercel Blob, validated images) |
+| GET | `/api/profile-photo/[uid]` | Stream the server-resolved private avatar image |
 | GET | `/api/me/reports` | List the current user's reports |
 | POST | `/api/me/onboarding-complete` | Mark onboarding complete |
 | POST | `/api/account/deactivate` | Deactivate account |

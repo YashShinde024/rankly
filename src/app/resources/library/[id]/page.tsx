@@ -4,12 +4,13 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowUpRight } from "lucide-react";
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
+import { SourceMark } from "@/components/resources/resource-library";
 import {
   getLibraryResource,
   libraryHref,
   relatedResources,
   RESOURCE_LIBRARY,
-  type LibraryResource,
+  type LibraryTrust,
 } from "@/content/resource-library";
 
 const SITE_URL = "https://rankly.nyxen.in";
@@ -39,6 +40,23 @@ export async function generateMetadata({ params }: DetailParams): Promise<Metada
     },
     robots: { index: true, follow: true },
   };
+}
+
+function DetailTrustBadge({ trust }: { trust: LibraryTrust }) {
+  const badgeStyles: Record<LibraryTrust, { text: string; label: string }> = {
+    OFFICIAL: { text: "text-blue-700 border-blue-200 bg-blue-50/50", label: "OFFICIAL" },
+    STANDARD: { text: "text-emerald-700 border-emerald-200 bg-emerald-50/50", label: "STANDARD" },
+    EDUCATIONAL: { text: "text-amber-700 border-amber-200 bg-amber-50/50", label: "EDUCATIONAL" },
+    TOOL: { text: "text-neutral-700 border-neutral-200 bg-neutral-50", label: "TOOL" },
+    VIDEO: { text: "text-red-700 border-red-200 bg-red-50/50", label: "VIDEO" },
+    "FIRST-PARTY": { text: "text-violet-700 border-violet-200 bg-violet-50/50", label: "FIRST-PARTY" },
+  };
+  const conf = badgeStyles[trust] ?? badgeStyles.OFFICIAL;
+  return (
+    <span className={`font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 border ${conf.text}`}>
+      {conf.label}
+    </span>
+  );
 }
 
 export default async function LibraryDetailPage({ params }: DetailParams) {
@@ -106,14 +124,14 @@ export default async function LibraryDetailPage({ params }: DetailParams) {
                 aria-hidden="true"
                 className="flex items-center justify-center h-11 w-11 border border-[#EFEFEA] bg-white text-[#66666E]"
               >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="h-5 w-5">
-                  <circle cx="8" cy="8" r="5.5" />
-                  <circle cx="8" cy="8" r="1.6" />
-                </svg>
+                <SourceMark mark={resource.mark} />
               </span>
-              <span className="font-mono text-[10px] uppercase tracking-widest text-[#9E9EA4]">
-                {resource.category} · {resource.type}
-              </span>
+              <div className="flex items-center gap-2">
+                <DetailTrustBadge trust={resource.trust} />
+                <span className="font-mono text-[10px] uppercase tracking-widest text-[#9E9EA4]">
+                  {resource.category} · {resource.type}
+                </span>
+              </div>
             </div>
             <h1 className="mt-5 text-2xl sm:text-4xl font-light tracking-tight leading-[1.15] break-words">
               {resource.title}
@@ -156,21 +174,22 @@ export default async function LibraryDetailPage({ params }: DetailParams) {
             </div>
 
             {/* Official link — clearly attributed to the publisher */}
-            <a
-              href={resource.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={offSiteLabel}
-              className="group inline-flex items-center gap-2 min-h-[44px] bg-[#121214] text-white px-6 py-3 text-xs font-medium hover:bg-black transition-colors"
-            >
-              Open {resource.title}
-              <ArrowUpRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" aria-hidden="true" />
-              <span className="sr-only">(opens in a new tab)</span>
-            </a>
-            <p className="text-[11px] text-[#9E9EA4] font-mono">
-              Hosted by {resource.source}. Rankly describes this resource but does
-              not reproduce its content.
-            </p>
+            <div className="pt-2">
+              <a
+                href={resource.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={offSiteLabel}
+                className="group inline-flex items-center gap-2 min-h-[44px] bg-[#121214] text-white px-6 py-3 text-xs font-medium hover:bg-black transition-colors"
+              >
+                <span>Open {resource.title}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" aria-hidden="true" />
+                <span className="sr-only">(opens in a new tab)</span>
+              </a>
+              <p className="mt-2 text-[11px] text-[#9E9EA4] font-mono">
+                Hosted externally by {resource.source}. Rankly summarizes this resource and links directly to the official provider.
+              </p>
+            </div>
           </section>
 
           {/* Related resources */}
@@ -202,25 +221,9 @@ export default async function LibraryDetailPage({ params }: DetailParams) {
               ))}
             </ul>
           </section>
-
-          {/* Analyze CTA — compact */}
-          <section className="mt-12 border border-[#EFEFEA] bg-white p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <p className="text-sm text-[#66666E] leading-relaxed max-w-sm">
-              See how your website scores on these foundations with a free Rankly audit.
-            </p>
-            <Link
-              href="/?url="
-              className="inline-flex items-center justify-center shrink-0 min-h-[44px] border border-[#121214] bg-white text-[#121214] px-6 py-3 text-xs font-medium hover:bg-[#121214] hover:text-white transition-colors"
-            >
-              Analyze website →
-            </Link>
-          </section>
         </article>
       </main>
       <Footer />
     </div>
   );
 }
-
-/** Exported for tests/type-safety consumers; unused at runtime. */
-export type { LibraryResource };

@@ -33,8 +33,9 @@ export const dynamic = "force-dynamic";
  *     verified BEFORE the old blob is deleted. If the upload fails the old
  *     photo remains; if the Firestore write fails the new blob is cleaned up.
  *
- * Storage: Vercel Blob under avatars/{uid}/… (public-read objects — the user
- * chose to publish this image to their workspace identity). Without Blob
+ * Storage: Vercel Blob under avatars/{uid}/… as private objects. Rankly
+ * serves each server-owned object through /api/profile-photo/[uid], so the
+ * browser never receives a provider URL or Blob credential. Without Blob
  * configured the endpoint answers 503 rather than storing binaries in
  * Firestore.
  */
@@ -43,10 +44,19 @@ function jsonError(status: number, error: string, message: string) {
   return NextResponse.json({ success: false, error, message }, { status });
 }
 
+function profilePhotoUrl(uid: string): string {
+  // The Blob store is private. Serve its validated, server-owned object via
+  // Rankly instead of persisting a provider URL that the browser cannot read.
+  return `/api/profile-photo/${encodeURIComponent(uid)}?v=${randomBytes(8).toString("hex")}`;
+}
+
 export async function POST(req: NextRequest) {
+  const requestId = randomBytes(8).toString("hex");
+  console.log(`[photo] requestId=${requestId} stage=PHOTO_REQUEST_RECEIVED status=ok`);
   const auth = await requireActiveUser(req);
   if ("res" in auth) return auth.res;
   const uid = auth.ctx.uid;
+  console.log(`[photo] requestId=${requestId} stage=AUTH_VERIFIED status=ok`);
 
   const db = getAdminDb();
   if (isProductionDeployment() && !db) {
@@ -77,6 +87,7 @@ export async function POST(req: NextRequest) {
       return jsonError(413, "PHOTO_TOO_LARGE", `Photos must be ${MAX_PHOTO_BYTES_MB} or smaller.`);
     }
     form = await req.formData();
+    console.log(`[photo] requestId=${requestId} stage=MULTIPART_PARSED status=ok`);
   } catch {
     console.error("[photo] stage=REQUEST_PARSE status=error code=INVALID_REQUEST");
     return jsonError(400, "INVALID_REQUEST", "Send the photo as multipart form data under a 'photo' field.");
@@ -86,6 +97,10 @@ export async function POST(req: NextRequest) {
   if (!(file instanceof File)) {
     console.error("[photo] stage=VALIDATE status=error code=MISSING_PHOTO");
     return jsonError(400, "MISSING_PHOTO", "Attach an image in the 'photo' field.");
+  }
+  if (file.size === 0) {
+    console.error(`[photo] requestId=${requestId} stage=IMAGE_VALIDATED status=error code=INVALID_IMAGE size=0`);
+    return jsonError(400, "INVALID_IMAGE", "Choose a non-empty JPEG, PNG, or WebP image.");
   }
   if (file.size > MAX_PHOTO_BYTES) {
     console.error("[photo] stage=VALIDATE status=error code=PHOTO_TOO_LARGE size=" + file.size);
@@ -102,15 +117,15 @@ export async function POST(req: NextRequest) {
   }
   const detected = detectImage(buffer);
   if (!detected) {
-    console.error("[photo] stage=VALIDATE status=error code=UNSUPPORTED_IMAGE size=" + buffer.length);
+    console.error("[photo] requestId=" + requestId + " stage=IMAGE_VALIDATED status=error code=INVALID_IMAGE size=" + buffer.length);
     return jsonError(
       400,
-      "UNSUPPORTED_IMAGE",
+      "INVALID_IMAGE",
       `Use a JPEG, PNG or WebP image up to ${MAX_PHOTO_BYTES_MB}. SVGs and other formats aren't supported.`
     );
   }
 
-  console.log(`[photo] stage=VALIDATE status=ok mime=${detected.mime} size=${buffer.length} dims=${detected.width}x${detected.height}`);
+  console.log(`[photo] requestId=${requestId} stage=IMAGE_VALIDATED status=ok mime=${detected.mime} size=${buffer.length} dims=${detected.width}x${detected.height}`);
 
   try {
     // Remember the full previous pointer FIRST (never delete yet). It is
@@ -122,17 +137,17 @@ export async function POST(req: NextRequest) {
 
     // 1. Upload the NEW blob under the user's own prefix.
     const path = `avatars/${uid}/${Date.now()}-${randomBytes(8).toString("hex")}.${detected.ext}`;
-    let blobUrl: string;
+    let savedPhotoUrl: string;
     let blobPathname: string;
 
     try {
+      console.log(`[photo] requestId=${requestId} stage=BLOB_UPLOAD_STARTED status=ok`);
       const blob = await put(path, buffer, {
-        access: "public",
+        access: "private",
         contentType: detected.mime,
         token: blobToken,
         addRandomSuffix: false,
       });
-      blobUrl = blob.url;
       // Persist the provider-returned canonical pathname, never a value from
       // the browser. It must still remain inside this user's server prefix.
       blobPathname = blob.pathname;
@@ -141,7 +156,8 @@ export async function POST(req: NextRequest) {
         console.error("[photo] stage=BLOB_PUT status=error code=PHOTO_STORAGE_PATH_INVALID");
         return jsonError(502, "PHOTO_STORAGE_PATH_INVALID", "Couldn't save your photo right now. Please try again.");
       }
-      console.log(`[photo] stage=BLOB_PUT status=ok path=${blobPathname}`);
+      savedPhotoUrl = profilePhotoUrl(uid);
+      console.log(`[photo] requestId=${requestId} stage=BLOB_UPLOAD_COMPLETED status=ok`);
     } catch (putErr) {
       console.error("[photo] stage=BLOB_PUT status=error code=PHOTO_BLOB_UPLOAD_FAILED:", putErr instanceof Error ? putErr.message : putErr);
       return NextResponse.json(
@@ -152,8 +168,9 @@ export async function POST(req: NextRequest) {
 
     // 2. Write new photo metadata.
     try {
-      await setUserPhoto(uid, { url: blobUrl, path: blobPathname });
-      console.log("[photo] stage=FIRESTORE_WRITE status=ok");
+      console.log(`[photo] requestId=${requestId} stage=FIRESTORE_WRITE_STARTED status=ok`);
+      await setUserPhoto(uid, { url: savedPhotoUrl, path: blobPathname });
+      console.log(`[photo] requestId=${requestId} stage=FIRESTORE_WRITE_COMPLETED status=ok`);
     } catch (dbErr) {
       if (dbErr instanceof FirestoreUnavailableError) throw dbErr;
       // Firestore rejected the profile update AFTER the blob upload — clean
@@ -163,17 +180,18 @@ export async function POST(req: NextRequest) {
         console.error("[photo] stage=CLEANUP_NEW_BLOB failed:", cleanupErr instanceof Error ? cleanupErr.message : cleanupErr)
       );
       return NextResponse.json(
-        { success: false, error: "PHOTO_PROFILE_WRITE_FAILED", message: "Couldn't save your photo right now. Please try again." },
-        { status: 500 }
+        { success: false, error: "PHOTO_SAVE_FAILED", message: "Couldn't save your photo right now. Please try again." },
+        { status: 503 }
       );
     }
 
     // 3. Read-back verify BEFORE touching the old object.
     let readBackOk = false;
     try {
+      console.log(`[photo] requestId=${requestId} stage=READBACK_STARTED status=ok`);
       const saved = await getAdminDb()!.collection("users").doc(uid).get();
-      readBackOk = saved.data()?.photoURL === blobUrl && saved.data()?.photoPath === blobPathname;
-      console.log(`[photo] stage=READ_BACK status=${readBackOk ? "ok" : "mismatch"}`);
+      readBackOk = saved.data()?.photoURL === savedPhotoUrl && saved.data()?.photoPath === blobPathname;
+      console.log(`[photo] requestId=${requestId} stage=READBACK_COMPLETED status=${readBackOk ? "ok" : "mismatch"}`);
     } catch (readErr) {
       console.error("[photo] stage=READ_BACK status=error code=PHOTO_PROFILE_READBACK_FAILED:", readErr instanceof Error ? readErr.message : readErr);
     }
@@ -185,7 +203,7 @@ export async function POST(req: NextRequest) {
         console.error("[photo] stage=ROLLBACK_METADATA status=ok code=PHOTO_PROFILE_READBACK_FAILED");
       } catch (rollbackErr) {
         console.error("[photo] stage=ROLLBACK_METADATA status=error code=PHOTO_PROFILE_ROLLBACK_FAILED:", rollbackErr instanceof Error ? rollbackErr.message : rollbackErr);
-        return jsonError(500, "PHOTO_PROFILE_ROLLBACK_FAILED", "We couldn't confirm your photo. Please retry.");
+        return jsonError(503, "PHOTO_READBACK_FAILED", "We couldn't confirm your photo. Please retry.");
       }
       await del(blobPathname, { token: blobToken }).catch(async (cleanupErr) => {
         console.error("[photo] stage=CLEANUP_NEW_BLOB status=error:", cleanupErr instanceof Error ? cleanupErr.message : cleanupErr);
@@ -196,26 +214,31 @@ export async function POST(req: NextRequest) {
         }).catch(() => {});
       });
       return NextResponse.json(
-        { success: false, error: "PHOTO_PROFILE_READBACK_FAILED", message: "We couldn't save your photo. Your previous photo is still intact." },
-        { status: 500 }
+        { success: false, error: "PHOTO_READBACK_FAILED", message: "We couldn't save your photo. Your previous photo is still intact." },
+        { status: 503 }
       );
     }
 
     // 4. ONLY NOW delete the old blob (best-effort; failures logged for the
     // recoverable cleanup pass but never block the completed replacement).
     if (previousPath && previousPath !== "inline" && previousPath !== blobPathname) {
-      await del(previousPath, { token: blobToken }).catch((delErr) =>
-        console.error("[photo] stage=BLOB_DELETE_OLD status=warn code=PHOTO_BLOB_ORPHANED:", delErr instanceof Error ? delErr.message : delErr)
-      );
+      await del(previousPath, { token: blobToken }).catch(async (delErr) => {
+        console.error("[photo] stage=BLOB_DELETE_OLD status=warn code=PHOTO_BLOB_ORPHANED:", delErr instanceof Error ? delErr.message : delErr);
+        await recordCleanupTask(uid, {
+          type: "photo-blob",
+          blobPath: previousPath,
+          detail: "old blob cleanup failed after verified replacement",
+        }).catch(() => {});
+      });
     }
 
-    return NextResponse.json({ success: true, photoURL: blobUrl }, { status: 200 });
+    return NextResponse.json({ success: true, photoURL: savedPhotoUrl }, { status: 200 });
   } catch (err) {
     if (err instanceof FirestoreUnavailableError) {
       return jsonError(503, "FIRESTORE_UNAVAILABLE", "Rankly's profile storage isn't available right now.");
     }
     console.error("[photo] upload failed (unexpected):", err instanceof Error ? err.message : err);
-    return jsonError(500, "PHOTO_UPLOAD_FAILED", "Couldn't save your photo right now. Please try again.");
+    return jsonError(503, "PHOTO_UPLOAD_FAILED", "Couldn't save your photo right now. Please try again.");
   }
 }
 

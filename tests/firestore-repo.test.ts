@@ -165,6 +165,21 @@ describe("tryClaimDomainCooldown — viewer-aware reuse (TEST 1/2/3 server core)
     expect(result).toEqual({ claimed: false, existingAuditId: "RKL-PUB12345678" });
   });
 
+  it("allows a fresh claim for an allowlisted-domain cooldown bypass", async () => {
+    seed("domains/nyxen.in", { latestAuditId: "RKL-PUB12345678", lastAuditAt: ts(NOW - 3600_000), pendingClaim: false });
+    seed("audits/RKL-PUB12345678", recentAudit);
+
+    const result = await tryClaimDomainCooldown("nyxen.in", { viewerUid: null, bypassCooldown: true });
+    expect(result.claimed).toBe(true);
+  });
+
+  it("keeps a fresh pending claim locked even when cooldown bypass is enabled", async () => {
+    seed("domains/nyxen.in", { lastAuditAt: ts(NOW - 1000), pendingClaim: true, pendingSince: ts(NOW) });
+
+    const result = await tryClaimDomainCooldown("nyxen.in", { viewerUid: null, bypassCooldown: true });
+    expect(result).toEqual({ claimed: false, existingAuditId: null });
+  });
+
   it("overrides the cooldown when the existing report is another user's private report", async () => {
     seed("domains/example.com", { latestAuditId: "RKL-PRV12345678", lastAuditAt: ts(NOW - 3600_000) });
     seed("audits/RKL-PRV12345678", { ...recentAudit, visibility: "private", userId: "victim-uid" });

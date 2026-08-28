@@ -40,6 +40,24 @@ FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY
 
 Never commit service-account JSON files. `.gitignore` already covers `*serviceAccount*.json`.
 
+### Internal cooldown-bypass configuration
+
+`RANKLY_COOLDOWN_BYPASS_DOMAINS` is optional and server-only. It is a
+comma-separated allowlist of exact Rankly-controlled hostnames for internal
+development/testing, for example:
+
+```
+RANKLY_COOLDOWN_BYPASS_DOMAINS=dev-owned.example.test,staging-owned.example.test
+```
+
+Leave it unset for the default empty allowlist, and never expose it as a
+`NEXT_PUBLIC_` variable. It bypasses only completed-report reuse inside the
+7-day domain cooldown. Firestore lookup and domain locking remain required;
+authentication, guest limits, UID/IP/distributed rate limits, SSRF protection,
+deterministic analysis, Gemini safeguards, and persistence are unchanged.
+Matching is lowercase exact-host only (with a trailing dot ignored), so an
+entry for `nyxen.in` does not match `www.nyxen.in` or `nyxen.in.evil.example`.
+
 ## 3. Authorized domains (Authentication → Settings → Authorized domains)
 
 - `localhost` (development)
@@ -143,6 +161,13 @@ Read paths fall back to the legacy store, so existing report URLs keep working u
 naturally expire under the old 30-day retention.
 
 ## 10. Profile photo storage
+
+Rankly uses a **private Vercel Blob store** for avatar bytes. `POST
+/api/me/photo` accepts a token-authenticated multipart `File`, validates its
+magic bytes and 10 MB maximum, then writes the binary under a server-generated
+user path. `GET /api/profile-photo/[uid]` looks up only the server-stored path
+and streams the private object, so neither a Blob token nor a provider URL is
+exposed to the browser.
 
 Profile photo bytes are stored in **Vercel Blob**; Firestore stores only the
 `photoURL` and `photoPath` metadata fields. Set `BLOB_READ_WRITE_TOKEN` (and
