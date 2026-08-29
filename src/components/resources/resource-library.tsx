@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { motion, useReducedMotion } from "framer-motion";
@@ -14,6 +14,7 @@ import {
   type LibraryResource,
   type LibraryTrust,
 } from "@/content/resource-library";
+import { parseUxPreferences, UX_PREFERENCES_COOKIE } from "@/lib/ux-preferences";
 
 /** Resources revealed per "View more" click — never auto-loading on scroll. */
 const PAGE_SIZE = 8;
@@ -218,7 +219,13 @@ function TrustBadge({ trust }: { trust: LibraryTrust }) {
 
 export function ResourceLibrary() {
   const reducedMotion = useReducedMotion();
-  const [category, setCategory] = useState<LibraryCategory | "all">("all");
+  const savedCategory = useSyncExternalStore<LibraryCategory | "all">(
+    () => () => {},
+    () => parseUxPreferences(document.cookie.split("; ").find((entry) => entry.startsWith(`${UX_PREFERENCES_COOKIE}=`))?.split("=").slice(1).join("=")).resourceView ?? "all",
+    () => "all"
+  );
+  const [selectedCategory, setSelectedCategory] = useState<LibraryCategory | "all" | null>(null);
+  const category = selectedCategory ?? savedCategory;
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
@@ -232,7 +239,14 @@ export function ResourceLibrary() {
   const allShown = remaining <= 0;
 
   const resetReveal = (next: { category?: LibraryCategory | "all"; query?: string }) => {
-    if (next.category !== undefined) setCategory(next.category);
+    if (next.category !== undefined) {
+      setSelectedCategory(next.category);
+      void fetch("/api/ux-preferences", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resourceView: next.category }),
+      });
+    }
     if (next.query !== undefined) setQuery(next.query);
     setVisibleCount(PAGE_SIZE);
   };

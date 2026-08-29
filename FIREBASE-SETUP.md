@@ -182,3 +182,15 @@ magic-byte validation; the single size limit is 10 MB. Replacements upload,
 persist, and read-back verify the new object before deleting the previous one.
 If a write or verification fails, the prior metadata is restored and the new
 object is cleaned up (or queued for cleanup).
+
+`users/{uid}.photoURL` is the canonical Rankly display-photo field. First
+profile creation may save Firebase provider metadata as `photoSource:
+"provider"`; custom uploads set `photoSource: "custom"`, and deletion records
+`photoSource: "removed"`. Subsequent auth syncs preserve this server-managed
+state and never overwrite a custom photo or restore an explicitly removed one.
+
+The separate `rankly_preferences` first-party cookie stores only the selected
+public Resource Library category. It uses `Path=/`, `SameSite=Lax`, `Secure` in
+production, and a 90-day expiry. It never stores Firebase tokens, uid, email,
+photo URLs, or report IDs. The signed HttpOnly `rankly_guest` cookie remains
+the only guest-identity cookie.

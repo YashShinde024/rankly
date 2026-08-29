@@ -7,6 +7,7 @@ import { motion } from "framer-motion";
 import { MailOpen, RefreshCw, ArrowLeft, ShieldCheck } from "lucide-react";
 import { RanklyLogo } from "@/components/ui/rankly-logo";
 import { useAuth } from "@/components/auth/auth-provider";
+import { getDisplayPhotoUrl } from "@/lib/photo/display-photo";
 import {
   OnboardingExperience,
   type OnboardingInitial,
@@ -221,6 +222,7 @@ export function OnboardingGate() {
 
 interface UserAuthSubset {
   email: string | null;
+  photoURL: string | null;
 }
 
 function OnboardingGateReady({
@@ -256,7 +258,11 @@ function OnboardingGateReady({
     nickname: profile.nickname ?? undefined,
     bio: profile.bio ?? undefined,
     links: profile.links ?? undefined,
-    photoURL: profile.photoURL ?? undefined,
+    photoURL: getDisplayPhotoUrl({
+      profilePhotoURL: profile.photoURL,
+      profilePhotoSource: profile.photoSource,
+      providerPhotoURL: user.photoURL,
+    }) ?? undefined,
     websiteType: profile.onboarding.websiteType ?? undefined,
     goals: profile.onboarding.goals ?? undefined,
     website: profile.onboarding.website ?? undefined,

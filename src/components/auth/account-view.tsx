@@ -27,6 +27,7 @@ import { PrivateAvatar } from "@/components/auth/private-avatar";
 import { ProfileLinksEditor } from "@/components/auth/profile-links-editor";
 import { MAX_PHOTO_BYTES } from "@/lib/photo/constants";
 import { photoErrorMessage } from "@/lib/photo/error-message";
+import { getDisplayPhotoUrl } from "@/lib/photo/display-photo";
 import {
   GitHubIcon,
   InstagramIcon,
@@ -77,6 +78,11 @@ export function AccountView() {
     refreshVerification,
     getIdToken,
   } = useAuth();
+  const displayPhotoUrl = getDisplayPhotoUrl({
+    profilePhotoURL: profile?.photoURL,
+    profilePhotoSource: profile?.photoSource,
+    providerPhotoURL: user?.photoURL,
+  });
 
   /* ------------------------- routing guards -------------------------- */
 
@@ -381,9 +387,9 @@ export function AccountView() {
           <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-6">
             {/* Photo — large circular identity with inline actions */}
             <div className="shrink-0">
-              {profile.photoURL ? (
+              {displayPhotoUrl ? (
                 <PrivateAvatar
-                  src={profile.photoURL}
+                  src={displayPhotoUrl}
                   alt=""
                   width={80}
                   height={80}
@@ -400,7 +406,7 @@ export function AccountView() {
                     type="button"
                     onClick={() => photoInputRef.current?.click()}
                     disabled={photoBusy}
-                    aria-label={profile.photoURL ? "Change profile photo" : "Add profile photo"}
+                    aria-label={displayPhotoUrl ? "Change profile photo" : "Add profile photo"}
                     className="inline-flex items-center gap-1 min-h-[36px] px-2 font-mono text-[10px] uppercase tracking-wider text-[#66666E] hover:text-[#121214] transition-colors disabled:opacity-50"
                   >
                     {photoBusy ? (
@@ -411,11 +417,11 @@ export function AccountView() {
                     ) : (
                       <>
                         <Camera className="h-3 w-3" aria-hidden="true" />
-                        {profile.photoURL ? "Change" : "Add"}
+                        {displayPhotoUrl ? "Change" : "Add"}
                       </>
                     )}
                   </button>
-                  {profile.photoURL && (
+                  {displayPhotoUrl && (
                     <button
                       type="button"
                       onClick={() => void removePhoto()}

@@ -29,6 +29,8 @@ import {
   linkGuestAudits,
   saveAuditToFirestore,
   RETENTION_POLICY,
+  getUserProfileSubset,
+  setUserPhoto,
 } from "@/lib/firebase/firestore-repo";
 import { DEMO_AUDIT } from "../src/lib/demo-data";
 
@@ -43,6 +45,38 @@ beforeEach(() => {
   fakeDb._store.clear();
   fakeDb._failAllSets(false);
   fakeDb._failNextSets(0);
+});
+
+describe("profile photo source-of-truth", () => {
+  it("uses a provider photo only when first creating the profile", async () => {
+    await ensureUserProfile({ uid: "photo-new", displayName: null, email: null, photoURL: "https://google.test/a.png", provider: "google.com" });
+    const d = fakeDb._store.get("users/photo-new")!.data!;
+    expect(d.photoURL).toBe("https://google.test/a.png");
+    expect(d.photoSource).toBe("provider");
+  });
+
+  it("never overwrites a Rankly-managed custom photo during a later auth sync", async () => {
+    seed("users/photo-custom", { uid: "photo-custom", photoURL: "/api/profile-photo/photo-custom?v=old", photoPath: "avatars/photo-custom/old.png", photoSource: "custom" });
+    await ensureUserProfile({ uid: "photo-custom", displayName: null, email: null, photoURL: "https://google.test/new.png", provider: "google.com" }, { markLogin: true });
+    const d = fakeDb._store.get("users/photo-custom")!.data!;
+    expect(d.photoURL).toBe("/api/profile-photo/photo-custom?v=old");
+    expect(d.photoSource).toBe("custom");
+  });
+
+  it("persists intentional removal so provider metadata is not restored on sync", async () => {
+    seed("users/photo-removed", { uid: "photo-removed", photoURL: "/api/profile-photo/photo-removed?v=old", photoPath: "avatars/photo-removed/old.png", photoSource: "custom" });
+    await setUserPhoto("photo-removed", null);
+    await ensureUserProfile({ uid: "photo-removed", displayName: null, email: null, photoURL: "https://google.test/a.png", provider: "google.com" }, { markLogin: true });
+    const profile = await getUserProfileSubset("photo-removed");
+    expect(profile).toMatchObject({ photoURL: null, photoSource: "removed" });
+  });
+
+  it("marks replacement as custom and exposes its new source", async () => {
+    seed("users/photo-replace", { uid: "photo-replace" });
+    await setUserPhoto("photo-replace", { url: "/api/profile-photo/photo-replace?v=new", path: "avatars/photo-replace/new.png" });
+    const profile = await getUserProfileSubset("photo-replace");
+    expect(profile).toMatchObject({ photoURL: "/api/profile-photo/photo-replace?v=new", photoSource: "custom" });
+  });
 });
 
 describe("ensureUserProfile — post-onboarding updates (TEST 7/8)", () => {

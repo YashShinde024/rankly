@@ -2,12 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
+import { isPrivateRanklyAvatarUrl } from "@/lib/photo/display-photo";
 
 type Props = Omit<React.ImgHTMLAttributes<HTMLImageElement>, "src"> & {
   src: string;
 };
-
-const PRIVATE_AVATAR_PATH = "/api/profile-photo/";
 
 /**
  * Loads Rankly-managed private avatars with a Firebase bearer token. Native
@@ -16,11 +15,11 @@ const PRIVATE_AVATAR_PATH = "/api/profile-photo/";
  */
 export function PrivateAvatar({ src, alt = "", ...props }: Props) {
   const { getIdToken } = useAuth();
-  const [privateObjectUrl, setPrivateObjectUrl] = useState<string | null>(null);
-  const isPrivateAvatar = src.startsWith(PRIVATE_AVATAR_PATH);
+  const [privateAvatar, setPrivateAvatar] = useState<{ source: string; objectUrl: string } | null>(null);
+  const isPrivateAvatar = isPrivateRanklyAvatarUrl(src);
 
   useEffect(() => {
-    if (!src.startsWith(PRIVATE_AVATAR_PATH)) return;
+    if (!isPrivateRanklyAvatarUrl(src)) return;
 
     let active = true;
     let objectUrl: string | null = null;
@@ -33,7 +32,7 @@ export function PrivateAvatar({ src, alt = "", ...props }: Props) {
       });
       if (!response.ok) return;
       objectUrl = URL.createObjectURL(await response.blob());
-      if (active) setPrivateObjectUrl(objectUrl);
+      if (active) setPrivateAvatar({ source: src, objectUrl });
     })().catch(() => {
       // A missing/expired session should render the surrounding fallback, not
       // leak a private route URL into an unauthenticated image request.
@@ -45,7 +44,11 @@ export function PrivateAvatar({ src, alt = "", ...props }: Props) {
     };
   }, [getIdToken, src]);
 
-  if (isPrivateAvatar && !privateObjectUrl) return null;
+  // Do not briefly show a previous image after replacement while the new
+  // authenticated fetch is in flight.
+  if (isPrivateAvatar && (!privateAvatar || privateAvatar.source !== src)) return null;
+  const renderedSrc = isPrivateAvatar ? privateAvatar?.objectUrl : src;
+  if (!renderedSrc) return null;
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={isPrivateAvatar ? privateObjectUrl! : src} alt={alt} {...props} />;
+  return <img src={renderedSrc} alt={alt} {...props} />;
 }
