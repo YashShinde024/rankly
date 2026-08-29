@@ -9,6 +9,7 @@ import { AiAccent } from "@/components/ui/ai-accent";
 import { RanklyLogo } from "@/components/ui/rankly-logo";
 import { useAuth } from "@/components/auth/auth-provider";
 import { PrivateAvatar } from "@/components/auth/private-avatar";
+import { getDisplayPhotoUrl } from "@/lib/photo/display-photo";
 
 const NAV_LINKS = [
   { href: "/how-it-works", label: "How it works", match: (p: string) => p === "/how-it-works" },
@@ -29,6 +30,11 @@ export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const { user, loading: authLoading, signOutUser, profile, profileLoading } = useAuth();
+  const displayPhotoUrl = getDisplayPhotoUrl({
+    profilePhotoURL: profile?.photoURL,
+    profilePhotoSource: profile?.photoSource,
+    providerPhotoURL: user?.photoURL,
+  });
 
   useEffect(() => {
     const handleScroll = () => {
@@ -189,8 +195,8 @@ export function Navbar() {
                   aria-label="Account menu"
                   className="flex items-center gap-1.5 border border-[#EFEFEA] bg-white pl-1 pr-2 py-1 hover:border-[#D4D4D0] transition-colors cursor-pointer outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
                 >
-                  {user.photoURL ? (
-                    <PrivateAvatar src={user.photoURL} alt="" width={24} height={24} className="h-6 w-6 rounded-full object-cover" />
+                  {displayPhotoUrl ? (
+                    <PrivateAvatar src={displayPhotoUrl} alt="" width={24} height={24} className="h-6 w-6 rounded-full object-cover" />
                   ) : (
                     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#121214] text-white text-[10px] font-mono font-semibold">
                       {initials}
@@ -317,8 +323,8 @@ export function Navbar() {
                   variants={{ closed: { opacity: 0, x: -8 }, open: { opacity: 1, x: 0 } }}
                   className="flex items-center gap-3 pb-3 mb-1 border-b border-[#EFEFEA]"
                 >
-                  {user.photoURL ? (
-                    <PrivateAvatar src={user.photoURL} alt="" width={34} height={34} className="h-[34px] w-[34px] rounded-full object-cover" />
+                  {displayPhotoUrl ? (
+                    <PrivateAvatar src={displayPhotoUrl} alt="" width={34} height={34} className="h-[34px] w-[34px] rounded-full object-cover" />
                   ) : (
                     <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[#121214] text-white text-xs font-mono font-semibold">
                       {initials}

@@ -1007,6 +1007,7 @@ export async function checkIpFirestoreLimit(
  * 5 Personalize · 6 Review.
  */
 export const ONBOARDING_TOTAL_STEPS = 6;
+export type ProfilePhotoSource = "custom" | "provider" | "removed";
 
 export async function ensureUserProfile(
   profile: {
@@ -1079,6 +1080,7 @@ export async function ensureUserProfile(
       displayName: profile.displayName,
       email: profile.email,
       photoURL: profile.photoURL,
+      ...(profile.photoURL ? { photoSource: "provider" as ProfilePhotoSource } : {}),
       provider: profile.provider,
       nickname,
       plan: "free",
@@ -1173,6 +1175,7 @@ export async function getUserProfileSubset(uid: string): Promise<{
   nickname: string | null;
   displayName: string | null;
   photoURL: string | null;
+  photoSource: ProfilePhotoSource | null;
   bio: string | null;
   links: Record<string, string> | null;
   onboardingCompleted: boolean;
@@ -1191,6 +1194,14 @@ export async function getUserProfileSubset(uid: string): Promise<{
     nickname: d.nickname ?? null,
     displayName: d.displayName ?? null,
     photoURL: typeof d.photoURL === "string" ? d.photoURL : null,
+    photoSource:
+      d.photoSource === "custom" || d.photoSource === "provider" || d.photoSource === "removed"
+        ? d.photoSource
+        : typeof d.photoPath === "string"
+          ? "custom"
+          : typeof d.photoURL === "string"
+            ? "provider"
+            : null,
     bio: typeof d.bio === "string" ? d.bio : null,
     links:
       d.links && typeof d.links === "object" && !Array.isArray(d.links)
@@ -1412,7 +1423,9 @@ export async function setUserPhoto(
   const db = requireDb();
   await db.collection("users").doc(uid).set(
     {
-      ...(photo ? { photoURL: photo.url, photoPath: photo.path } : { photoURL: FieldValue.delete(), photoPath: FieldValue.delete() }),
+      ...(photo
+        ? { photoURL: photo.url, photoPath: photo.path, photoSource: "custom" as ProfilePhotoSource }
+        : { photoURL: FieldValue.delete(), photoPath: FieldValue.delete(), photoSource: "removed" as ProfilePhotoSource }),
       updatedAt: new Date(),
     },
     { merge: true }
@@ -1429,6 +1442,46 @@ export async function getUserPhoto(uid: string): Promise<{ url: string; path: st
     return { url: data.photoURL, path: data.photoPath };
   }
   return null;
+}
+
+/** Exact server-side photo state, used only to roll back a failed upload. */
+export interface UserPhotoSnapshot {
+  url: string | null;
+  path: string | null;
+  source: ProfilePhotoSource | null;
+}
+
+export async function getUserPhotoSnapshot(uid: string): Promise<UserPhotoSnapshot> {
+  const db = requireDb();
+  const snap = await db.collection("users").doc(uid).get();
+  const data = snap.data() ?? {};
+  const source =
+    data.photoSource === "custom" || data.photoSource === "provider" || data.photoSource === "removed"
+      ? data.photoSource as ProfilePhotoSource
+      : typeof data.photoPath === "string"
+        ? "custom"
+        : typeof data.photoURL === "string"
+          ? "provider"
+          : null;
+  return {
+    url: typeof data.photoURL === "string" ? data.photoURL : null,
+    path: typeof data.photoPath === "string" ? data.photoPath : null,
+    source,
+  };
+}
+
+/** Restores a server-read snapshot; never accepts browser-supplied metadata. */
+export async function restoreUserPhotoSnapshot(uid: string, photo: UserPhotoSnapshot): Promise<void> {
+  const db = requireDb();
+  await db.collection("users").doc(uid).set(
+    {
+      photoURL: photo.url ?? FieldValue.delete(),
+      photoPath: photo.path ?? FieldValue.delete(),
+      photoSource: photo.source ?? FieldValue.delete(),
+      updatedAt: new Date(),
+    },
+    { merge: true }
+  );
 }
 
 /** Returns the stored blob path for the user's current photo, if any. */

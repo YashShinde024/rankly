@@ -5,10 +5,11 @@ import {
   isProductionDeployment,
 } from "@/lib/firebase/admin";
 import {
-  getUserPhoto,
+  getUserPhotoSnapshot,
   getUserPhotoPath,
   recordCleanupTask,
   setUserPhoto,
+  restoreUserPhotoSnapshot,
   FirestoreUnavailableError,
 } from "@/lib/firebase/firestore-repo";
 import { MAX_PHOTO_BYTES, MAX_PHOTO_BYTES_MB, detectImage } from "@/lib/api/image-validate";
@@ -130,8 +131,8 @@ export async function POST(req: NextRequest) {
   try {
     // Remember the full previous pointer FIRST (never delete yet). It is
     // needed to undo a failed metadata verification safely.
-    const previousPhoto = await getUserPhoto(uid);
-    const previousPath = previousPhoto?.path ?? null;
+    const previousPhoto = await getUserPhotoSnapshot(uid);
+    const previousPath = previousPhoto.path;
 
     const { put, del } = await import("@vercel/blob");
 
@@ -199,7 +200,7 @@ export async function POST(req: NextRequest) {
       // Do not remove a blob while Firestore may still point at it. Restore
       // the old pointer first, then clean up the new object.
       try {
-        await setUserPhoto(uid, previousPhoto);
+        await restoreUserPhotoSnapshot(uid, previousPhoto);
         console.error("[photo] stage=ROLLBACK_METADATA status=ok code=PHOTO_PROFILE_READBACK_FAILED");
       } catch (rollbackErr) {
         console.error("[photo] stage=ROLLBACK_METADATA status=error code=PHOTO_PROFILE_ROLLBACK_FAILED:", rollbackErr instanceof Error ? rollbackErr.message : rollbackErr);

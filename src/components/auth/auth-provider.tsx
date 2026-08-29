@@ -15,6 +15,7 @@ import {
 } from "firebase/auth";
 import { getFirebaseAuth, googleProvider } from "@/lib/firebase/client";
 import { authenticatedFetch } from "@/lib/firebase/api";
+import type { ProfilePhotoSource } from "@/lib/photo/display-photo";
 import {
   mapAuthError,
   mapResetAuthError,
@@ -64,6 +65,7 @@ export interface RanklyUser {
 export interface RanklyProfile {
   nickname: string | null;
   photoURL: string | null;
+  photoSource: ProfilePhotoSource;
   bio: string | null;
   links: Record<string, string> | null;
   onboardingCompleted: boolean;
@@ -205,6 +207,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setProfile({
           nickname: null,
           photoURL: null,
+          photoSource: null,
           bio: null,
           links: null,
           onboardingCompleted: false,
@@ -224,6 +227,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setProfile({
           nickname: p.nickname ?? null,
           photoURL: p.photoURL ?? null,
+          photoSource: p.photoSource === "custom" || p.photoSource === "provider" || p.photoSource === "removed" ? p.photoSource : null,
           bio: p.bio ?? null,
           links: p.links ?? null,
           onboardingCompleted: Boolean(p.onboardingCompleted),

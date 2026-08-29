@@ -305,6 +305,15 @@ Rankly provides 8 distinct, content-rich landing pages targeting specific search
   -> server avatar stream. The 10 MB limit and JPEG/PNG/WebP magic-byte checks
   apply before storage. On replacement, the new Blob and metadata are verified
   before the old object is deleted; failures roll back or enter `cleanupQueue`.
+- **Canonical avatar rule:** Firestore `photoURL` is the Rankly UI source. A
+  private custom avatar beats Firebase Auth provider metadata; a provider image
+  may be stored only when creating a new profile. `photoSource: "removed"`
+  records an intentional removal so later profile syncs cannot restore Google
+  metadata. All avatar surfaces use the same display helper.
+- **UX preferences:** `rankly_preferences` stores only the public Resource
+  Library category. It is client-readable (`Path=/`, `SameSite=Lax`, Secure in
+  production, 90-day expiry) and intentionally excludes tokens, UIDs, emails,
+  private report IDs, and photo URLs. It is separate from `rankly_guest`.
 - **`GET /api/me/profile`**: Fetch current user profile.
 - **`PATCH /api/me/profile`**: Update display name, profile links.
 - **`POST /api/me/photo`**: Crop/compress upload to Vercel Blob (JPEG, PNG, or WebP; 10 MB maximum). Firestore stores only `photoURL` and `photoPath`; new objects are read-back verified before old ones are deleted.

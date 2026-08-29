@@ -47,12 +47,16 @@ vi.mock("@/lib/firebase/firestore-repo", () => ({
   FirestoreUnavailableError: class extends Error {},
   getAccountStatus: vi.fn(async () => "active"),
   getUserPhoto: vi.fn(async () => state.photoPath ? { url: "https://blob.test/old.png", path: state.photoPath } : null),
+  getUserPhotoSnapshot: vi.fn(async () => state.photoPath ? { url: "https://blob.test/old.png", path: state.photoPath, source: "custom" } : { url: null, path: null, source: null }),
   getUserPhotoPath: vi.fn(async () => state.photoPath),
   recordCleanupTask: vi.fn(async (uid: string, task: { blobPath?: string | null }) => state.cleanupTasks.push({ uid, blobPath: task.blobPath })),
   setUserPhoto: vi.fn(async (_uid: string, photo: { url: string; path: string } | null) => {
     state.setUserPhotoCalls.push(photo);
     if (state.__failSetUserPhoto) throw new Error("firestore write failed");
     if (photo) { globalThis.__blobUrl = photo.url; globalThis.__blobPath = photo.path; }
+  }),
+  restoreUserPhotoSnapshot: vi.fn(async (_uid: string, photo: { url: string | null; path: string | null }) => {
+    state.setUserPhotoCalls.push(photo.path && photo.url ? { url: photo.url, path: photo.path } : null);
   }),
 }));
 

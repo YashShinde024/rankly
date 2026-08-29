@@ -139,13 +139,27 @@ private Vercel Blob store, and stores only `photoPath` plus a Rankly avatar URL
 in Firestore. `GET /api/profile-photo/[uid]` resolves that server-owned path
 only for the authenticated owner and streams the private blob with
 `Cache-Control: private, no-store`; browser code uses a bearer-authenticated
-fetch and a page-local object URL. No Blob token or provider URL is sent to
-the browser.
+fetch and a page-local object URL. No Blob token is sent to the browser, and
+provider URLs are never sent through the authenticated private-avatar proxy.
 
 Replacement is transactional in order: upload new blob, merge Firestore
 metadata, read it back, then delete the old blob. Failed metadata/read-back
 work restores the old pointer and cleans up the new object; an old-blob delete
 failure is retained as a `cleanupQueue` task.
+
+Firestore is the canonical Rankly avatar source: a custom private avatar wins
+over Firebase Auth provider metadata everywhere (navbar, mobile menu, account,
+and onboarding). A provider image is stored only on first profile creation as
+an initial fallback. A verified removal records a server-side removal state, so
+the provider image is not silently restored on later sign-ins or syncs.
+
+### UX preference cookie
+
+`rankly_preferences` currently remembers only the selected public Resource
+Library category. It is a first-party, client-readable preference cookie with
+`Path=/`, `SameSite=Lax`, `Secure` in production, and a 90-day `Max-Age`; it
+contains no auth tokens, account identifiers, email addresses, photo URLs, or
+report IDs. It is separate from the signed, HttpOnly `rankly_guest` cookie.
 
 ## API reference
 
