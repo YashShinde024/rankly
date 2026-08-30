@@ -34,7 +34,11 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(), payment=(), usb=()" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; script-src 'self' https://nap5k.com; style-src 'self' 'unsafe-inline'" },
+          // NOTE: Content-Security-Policy is intentionally NOT set here.
+          // The App Router needs a PER-REQUEST nonce for its inline runtime
+          // scripts — a static header value cannot carry one and would block
+          // hydration (React error #418). The nonce-based CSP is issued by
+          // src/proxy.ts (see src/lib/csp/policy.ts for the policy rationale).
           { key: "X-Frame-Options", value: "DENY" },
         ],
       },

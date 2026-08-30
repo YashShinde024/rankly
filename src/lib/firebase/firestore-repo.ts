@@ -897,12 +897,18 @@ export interface RateLimitWindow {
   key: string;
   max: number;
   windowMs: number;
+  /**
+   * Stable, client-safe reason category included in structured 429 responses
+   * ("uid-hourly" | "ip-hourly" | "audit-pacing" | "guest-daily"). Never an
+   * internal Firestore document key.
+   */
+  limitType?: string;
 }
 
 export type ReservationResult =
   | { ok: true; reserved: RateLimitWindow[] }
   | { ok: false; kind: "infra" }
-  | { ok: false; kind: "limited"; retryAfterSeconds: number };
+  | { ok: false; kind: "limited"; retryAfterSeconds: number; limitType?: string };
 
 /**
  * ATOMIC-OR-ROLLED-BACK multi-window rate-limit reservation.
@@ -923,7 +929,14 @@ export async function reserveRateLimits(windows: RateLimitWindow[]): Promise<Res
     }
     if (!result.allowed) {
       for (const r of reserved) await refundRateLimit(r.key);
-      return { ok: false, kind: "limited", retryAfterSeconds: result.retryAfterSeconds };
+      return {
+        ok: false,
+        kind: "limited",
+        retryAfterSeconds: result.retryAfterSeconds,
+        // Identify WHICH window rejected so the API can return a structured
+        // reason without ever exposing the underlying rate-limit key/document.
+        limitType: w.limitType,
+      };
     }
     reserved.push(w);
   }

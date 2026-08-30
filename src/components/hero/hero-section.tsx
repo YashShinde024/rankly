@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, Check, Globe } from "lucide-react";
@@ -16,6 +16,7 @@ import {
 import { useAuth } from "@/components/auth/auth-provider";
 import { authenticatedFetch } from "@/lib/firebase/api";
 import { cacheAuditReport } from "@/lib/client/audit-cache";
+import { buildRateLimitMessage } from "@/lib/client/rate-limit-messages";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 export function HeroSection() {
@@ -33,10 +34,20 @@ export function HeroSection() {
   const [gateHostname, setGateHostname] = useState<string | null>(null);
   const router = useRouter();
   const { user, profile, profileLoading } = useAuth();
+  /**
+   * Single-flight submission latch. React state (`activeStep`) disables the
+   * button only AFTER a re-render — two clicks/Enter presses in the same tick
+   * can both pass the state guard. This ref is read+set synchronously, so a
+   * rapid double-click / Enter+click / double "Analyze" press produces exactly
+   * ONE POST. It releases when the flow settles (navigation fired, error
+   * rendered, or the modal was closed).
+   */
+  const submissionInFlightRef = useRef(false);
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
     if (activeStep !== null) return;
+    if (submissionInFlightRef.current) return;
     setError(null);
     setCooldownInfo(null);
     setReusedInfo(null);
@@ -67,6 +78,7 @@ export function HeroSection() {
     }
 
     try {
+      submissionInFlightRef.current = true;
       setModalOpen(true);
       setActiveStep("checking_reuse");
       setCompletedSteps(new Set());
@@ -126,6 +138,8 @@ export function HeroSection() {
         nextAllowedDate?: string;
         analyzedAt?: string | null;
         createdAt?: string | null;
+        limitType?: string;
+        retryAfter?: number;
       } | null = null;
       try {
         data = await response.json();
@@ -145,6 +159,9 @@ export function HeroSection() {
 
         setActiveStep(null);
         setCompletedSteps(new Set());
+        // The request has settled (error/info). Release the single-flight latch
+        // so the modal's Retry / the user's next submission is allowed again.
+        submissionInFlightRef.current = false;
 
         if (response.status === 409 && (data?.error === "DOMAIN_COOLDOWN" || data?.stage === "DOMAIN_COOLDOWN")) {
           // 7-day cooldown UX feedback
@@ -182,7 +199,11 @@ export function HeroSection() {
         }
 
         if (response.status === 429) {
-          setError("You've reached the current audit limit (5 audits per hour). Please try again later.");
+          // Structured rate-limit reason: never guess "5 audits per hour" for
+          // every 429. The pacing window (1/2min) is the usual cause right
+          // after a successful audit, and it gets its own message + the real
+          // server-computed remaining time.
+          setError(buildRateLimitMessage(data?.limitType, data?.retryAfter));
         } else if (response.status === 408) {
           setError("The website took too long to respond (timeout). Please try again shortly.");
         } else if (response.status === 422) {
@@ -206,6 +227,7 @@ export function HeroSection() {
         console.error("[HeroSection] Response ok but missing auditId:", data);
         setActiveStep(null);
         setCompletedSteps(new Set());
+        submissionInFlightRef.current = false;
         setError("Unable to locate audit report ID. Please try again.");
         return;
       }
@@ -228,6 +250,7 @@ export function HeroSection() {
         });
         const reusedAuditId = data.auditId;
         setTimeout(() => {
+          submissionInFlightRef.current = false;
           router.push(`/audit/${encodeURIComponent(reusedAuditId)}`);
         }, 1400);
         return;
@@ -253,6 +276,7 @@ export function HeroSection() {
 
       setTimeout(() => {
         if (data?.auditId) {
+          submissionInFlightRef.current = false;
           router.push(`/audit/${encodeURIComponent(data.auditId)}`);
         }
       }, 450);
@@ -260,6 +284,7 @@ export function HeroSection() {
       console.error("[HeroSection] Network exception during audit:", netErr);
       setActiveStep(null);
       setCompletedSteps(new Set());
+      submissionInFlightRef.current = false;
       setError("We couldn't reach the server. Please check your network connection and try again.");
     }
   };
@@ -466,11 +491,14 @@ export function HeroSection() {
         cooldownInfo={cooldownInfo}
         finalizeInfo={finalizeInfo}
         onRetry={() => {
+          // The previous submission already released the latch on its error
+          // path, so a fresh single-flight submission may begin.
           setError(null);
           const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
           handleAnalyze(fakeEvent);
         }}
         onClose={() => {
+          submissionInFlightRef.current = false;
           setModalOpen(false);
           setActiveStep(null);
           setCompletedSteps(new Set());

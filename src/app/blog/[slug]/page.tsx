@@ -7,6 +7,7 @@ import { Footer } from "@/components/footer/footer";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { BLOG_POSTS, getBlogPost, BlogHeading } from "@/content/blog";
 import { MonetagAd } from "@/components/ads/monetag-ad";
+import { JsonLd } from "@/components/seo/json-ld";
 
 const SITE_URL = "https://rankly.nyxen.in";
 
@@ -133,10 +134,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
 
   return (
     <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col justify-between">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(articleJsonLd) }}
-      />
+      <JsonLd data={articleJsonLd} />
       <div>
         <Navbar />
         <main className="mx-auto w-full max-w-3xl px-6 py-12 sm:py-20">

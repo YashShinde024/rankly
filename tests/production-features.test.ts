@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from "vitest";
 import { rateLimiter, pickTrustedClientIp } from "../src/lib/security/rate-limiter";
 import { sanitizeFilename } from "../src/app/api/audit/[id]/pdf/route";
@@ -7,11 +8,11 @@ import { DEMO_AUDIT } from "../src/lib/demo-data";
 import nextConfig from "../next.config";
 
 describe("Production Audit Engine & PDF Tests", () => {
-  it("enforces 5 audits per IP rate limiting strictly", () => {
+  it("does not make the local IP mirror stricter than the 10/hour API policy", () => {
     const testIp = "203.0.113.195";
     rateLimiter.reset(testIp);
 
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 10; i++) {
       const res = rateLimiter.check(testIp);
       expect(res.allowed).toBe(true);
     }
@@ -73,8 +74,9 @@ describe("Production Audit Engine & PDF Tests", () => {
     expect(get("X-Content-Type-Options")).toBe("nosniff");
     expect(get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
     expect(get("Permissions-Policy")).toContain("camera=()");
-    expect(get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
-    expect(get("Content-Security-Policy")).toContain("https://nap5k.com");
     expect(get("X-Frame-Options")).toBe("DENY");
+    // CSP is issued PER-REQUEST by src/proxy.ts (nonce + strict-dynamic) — a
+    // static header here could not carry a nonce and would break hydration.
+    expect(get("Content-Security-Policy")).toBeUndefined();
   });
 });

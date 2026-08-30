@@ -55,13 +55,34 @@ describe("reserveRateLimits — atomic-or-rolled-back reservation", () => {
     expect(storedCount("ip-window")).toBe(20);
 
     const res = await reserveRateLimits([
-      { key: "uid-window", max: 12, windowMs: HOUR_MS },
-      { key: "ip-window", max: 20, windowMs: HOUR_MS },
+      { key: "uid-window", max: 12, windowMs: HOUR_MS, limitType: "uid-hourly" },
+      { key: "ip-window", max: 20, windowMs: HOUR_MS, limitType: "ip-hourly" },
     ]);
     expect(res.ok).toBe(false);
-    if (!res.ok && res.kind === "limited") expect(res.retryAfterSeconds).toBeGreaterThan(0);
+    if (!res.ok && res.kind === "limited") {
+      expect(res.retryAfterSeconds).toBeGreaterThan(0);
+      // The structured reason must identify WHICH window rejected, never the
+      // internal key/document.
+      expect(res.limitType).toBe("ip-hourly");
+    }
     // The UID slot that WAS consumed must have been rolled back.
     expect(storedCount("uid-window")).toBeUndefined();
+  });
+
+  it("R6: a rejected pacing window is identified as audit-pacing", async () => {
+    for (let i = 0; i < 1; i++) await consumeRateLimit("pacing", 1, 2 * 60 * 1000);
+
+    const res = await reserveRateLimits([
+      { key: "uid-hourly", max: 5, windowMs: HOUR_MS, limitType: "uid-hourly" },
+      { key: "pacing", max: 1, windowMs: 2 * 60 * 1000, limitType: "audit-pacing" },
+    ]);
+    expect(res.ok).toBe(false);
+    if (!res.ok && res.kind === "limited") {
+      expect(res.limitType).toBe("audit-pacing");
+      expect(res.retryAfterSeconds).toBeGreaterThan(0);
+    }
+    // The earlier hourly window was reserved then fully refunded.
+    expect(storedCount("uid-hourly")).toBeUndefined();
   });
 
   it("R2: IP hourly allowed then guest daily blocked → hourly refunded", async () => {

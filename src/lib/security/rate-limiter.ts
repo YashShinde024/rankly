@@ -52,7 +52,11 @@ class AntiAbuseManager {
   private domainStore = new Map<string, DomainCooldownRecord>();
   private activeConcurrency = 0;
   private readonly maxConcurrency = 10;
-  private readonly maxRequestsPerIp = 5;
+  // This is a local defence-in-depth mirror. It may never be stricter than
+  // the authoritative authenticated IP window in /api/audit (10/hour), or
+  // it would silently change a documented IP rejection into a 5/hour one.
+  // Guest-specific 2/hour enforcement remains in the Firestore reservation.
+  private readonly maxRequestsPerIp = 10;
   private readonly ipWindowMs = 60 * 60 * 1000; // 1 hour
   private readonly domainCooldownMs = 7 * 24 * 60 * 60 * 1000; // 7 days
 

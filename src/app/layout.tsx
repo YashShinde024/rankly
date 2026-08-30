@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import "./globals.css";
 import { PageProgress } from "@/components/ui/page-progress";
 import { AuthProvider } from "@/components/auth/auth-provider";
+import { CSP_NONCE_HEADER } from "@/lib/csp/policy";
 
 export const SITE_URL = "https://rankly.nyxen.in";
 
@@ -135,16 +137,22 @@ const jsonLd = [
   },
 ];
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // The per-request CSP nonce (issued by src/proxy.ts) must be stamped onto
+  // this inline JSON-LD script. Reading headers() also opts every route into
+  // dynamic rendering — required for nonce-based CSP (static HTML cannot
+  // contain a per-request nonce).
+  const nonce = (await headers()).get(CSP_NONCE_HEADER) ?? undefined;
   return (
     <html lang="en" className="h-full antialiased">
       <head>
         <script
           type="application/ld+json"
+          nonce={nonce}
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
       </head>

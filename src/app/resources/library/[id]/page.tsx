@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowUpRight } from "lucide-react";
+import { JsonLd } from "@/components/seo/json-ld";
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { SourceMark } from "@/components/resources/resource-library";
@@ -101,10 +102,7 @@ export default async function LibraryDetailPage({ params }: DetailParams) {
 
   return (
     <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
+      <JsonLd data={jsonLd} />
       <Navbar />
       <main className="flex-1">
         <article className="mx-auto w-full max-w-3xl px-6 pt-12 pb-16">
