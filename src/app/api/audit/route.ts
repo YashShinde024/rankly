@@ -37,7 +37,7 @@ import { enforceActiveStatus } from "@/lib/account/guard";
 import { readJsonBody } from "@/lib/api/validate";
 import { isCooldownBypassDomain } from "@/lib/security/cooldown-bypass";
 import type { AuthContext } from "@/lib/firebase/admin";
-import type { AuditVisibility } from "@/lib/firebase/firestore-repo";
+import type { AuditVisibility, RateLimitWindow } from "@/lib/firebase/firestore-repo";
 import { detectPageType } from "@/lib/seo/page-classifier";
 import { buildPageIntelligence } from "@/lib/seo/intelligence";
 import { SeoAuditReport } from "@/types/audit";
@@ -64,6 +64,25 @@ function isReportAccessible(
   viewerUid: string | null
 ): boolean {
   return record.visibility !== "private" || (!!viewerUid && record.userId === viewerUid);
+}
+
+/**
+ * Client-safe message for a structured rate-limit rejection. The frontend has
+ * its own copy of this mapping (src/lib/client/rate-limit-messages.ts); the
+ * server message is the fallback for any consumer that reads `message` only.
+ */
+function rateLimitMessage(limitType: string | undefined): string {
+  const base =
+    limitType === "uid-hourly"
+      ? "You've reached your hourly audit limit. Please try again later."
+      : limitType === "ip-hourly"
+      ? "Too many audit requests from this network. Please try again later."
+      : limitType === "audit-pacing"
+      ? "Please wait about 2 minutes before starting another audit."
+      : limitType === "guest-daily"
+      ? "You've used your free guest audits for today. Please try again later."
+      : "You've reached the current audit limit. Please try again later.";
+  return base;
 }
 
 export async function POST(req: NextRequest) {
@@ -327,7 +346,8 @@ export async function POST(req: NextRequest) {
         success: false,
         stage: "VALIDATING",
         error: "RATE_LIMITED",
-        message: "You've reached the current audit limit (5 audits per hour). Please try again later.",
+        limitType: "ip-hourly",
+        message: rateLimitMessage("ip-hourly"),
         retryAfter: ipPeek.retryAfterSeconds,
       },
       {
@@ -337,26 +357,28 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const limitWindows: Array<{ key: string; max: number; windowMs: number }> = authCtx
+  const limitWindows: Array<{ key: string; max: number; windowMs: number; limitType: string }> = authCtx
     ? [
-        { key: rateLimitKey("audit-uid", authCtx.uid), max: 5, windowMs: 60 * 60 * 1000 },
-        { key: rateLimitKey("audit-ip", clientIp), max: 10, windowMs: 60 * 60 * 1000 },
-        { key: rateLimitKey("audit-pacing-uid", authCtx.uid), max: 1, windowMs: 2 * 60 * 1000 },
+        { key: rateLimitKey("audit-uid", authCtx.uid), max: 5, windowMs: 60 * 60 * 1000, limitType: "uid-hourly" },
+        { key: rateLimitKey("audit-ip", clientIp), max: 10, windowMs: 60 * 60 * 1000, limitType: "ip-hourly" },
+        { key: rateLimitKey("audit-pacing-uid", authCtx.uid), max: 1, windowMs: 2 * 60 * 1000, limitType: "audit-pacing" },
       ]
     : [
-        { key: rateLimitKey("audit-ip", clientIp), max: 2, windowMs: 60 * 60 * 1000 },
-        { key: rateLimitKey("guest-audit-ip", clientIp), max: 2, windowMs: 24 * 60 * 60 * 1000 },
-        { key: rateLimitKey("audit-pacing-ip", clientIp), max: 1, windowMs: 2 * 60 * 1000 },
+        { key: rateLimitKey("audit-ip", clientIp), max: 2, windowMs: 60 * 60 * 1000, limitType: "ip-hourly" },
+        { key: rateLimitKey("guest-audit-ip", clientIp), max: 2, windowMs: 24 * 60 * 60 * 1000, limitType: "guest-daily" },
+        { key: rateLimitKey("audit-pacing-ip", clientIp), max: 1, windowMs: 2 * 60 * 1000, limitType: "audit-pacing" },
       ];
 
   // Read-only distributed previews. A definitive rejection answers 429 here;
   // an infrastructure failure defers to the fail-closed reservation below.
-  let previewLimited: { retryAfterSeconds: number } | null = null;
+  let previewLimited:
+    | { retryAfterSeconds: number; limitType?: string }
+    | null = null;
   if (db) {
     for (const w of limitWindows) {
       const peek = await peekRateLimit(w.key, w.max, w.windowMs);
       if (peek && !peek.allowed) {
-        previewLimited = { retryAfterSeconds: peek.retryAfterSeconds };
+        previewLimited = { retryAfterSeconds: peek.retryAfterSeconds, limitType: w.limitType };
         break;
       }
     }
@@ -367,7 +389,8 @@ export async function POST(req: NextRequest) {
         success: false,
         stage: "VALIDATING",
         error: "RATE_LIMITED",
-        message: "You've reached the current audit limit. Please try again later.",
+        limitType: previewLimited.limitType,
+        message: rateLimitMessage(previewLimited.limitType),
         retryAfter: previewLimited.retryAfterSeconds,
       },
       { status: 429, headers: { "Retry-After": String(previewLimited.retryAfterSeconds) } }
@@ -567,7 +590,7 @@ export async function POST(req: NextRequest) {
   // Reached ONLY when the audit will actually start. Any rejection or
   // infrastructure failure here rolls back every previously reserved window,
   // releases the guest + domain claims, and consumes nothing.
-  let reservedWindows: Array<{ key: string; max: number; windowMs: number }> = [];
+  let reservedWindows: RateLimitWindow[] = [];
   if (db) {
     const reservation = await reserveRateLimits(limitWindows);
     if (!reservation.ok) {
@@ -592,7 +615,8 @@ export async function POST(req: NextRequest) {
           success: false,
           stage: "VALIDATING",
           error: "RATE_LIMITED",
-          message: "You've reached the current audit limit. Please try again later.",
+          limitType: reservation.limitType,
+          message: rateLimitMessage(reservation.limitType),
           retryAfter: reservation.retryAfterSeconds,
         },
         { status: 429, headers: { "Retry-After": String(reservation.retryAfterSeconds) } }
@@ -612,7 +636,8 @@ export async function POST(req: NextRequest) {
           success: false,
           stage: "VALIDATING",
           error: "RATE_LIMITED",
-          message: "You've reached the current audit limit (5 audits per hour). Please try again later.",
+          limitType: "ip-hourly",
+          message: rateLimitMessage("ip-hourly"),
           retryAfter: consumed.retryAfterSeconds,
         },
         { status: 429, headers: { "Retry-After": String(consumed.retryAfterSeconds) } }

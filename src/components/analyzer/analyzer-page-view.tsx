@@ -26,9 +26,15 @@ import {
 
 interface AnalyzerPageViewProps {
   slug: AnalyzerPageSlug;
+  /**
+   * Per-request CSP nonce (issued by src/proxy.ts, read in the enclosing
+   * server page via headers()). Required on every inline script — including
+   * non-executing JSON-LD data blocks — under the nonce-based CSP.
+   */
+  nonce?: string;
 }
 
-export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
+export function AnalyzerPageView({ slug, nonce }: AnalyzerPageViewProps) {
   const page = getAnalyzerPage(slug);
   const router = useRouter();
   const [url, setUrl] = useState("");
@@ -108,14 +114,17 @@ export function AnalyzerPageView({ slug }: AnalyzerPageViewProps) {
     <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col justify-between selection:bg-violet-100 selection:text-violet-900">
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{ __html: JSON.stringify(webAppSchema) }}
       />
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
       />
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
       />
 

@@ -40,8 +40,8 @@ vi.mock("@/lib/firebase/firestore-repo", () => ({
   peekRateLimit: vi.fn(async () => ({ allowed: true, retryAfterSeconds: 0 })),
   // REAL reservation semantics on top of the consumeRateLimit/refund mocks:
   // reserves each window; rolls earlier ones back when a later one rejects.
-  reserveRateLimits: vi.fn(async (windows: Array<{ key: string; max: number; windowMs: number }>) => {
-    const reserved: Array<{ key: string; max: number; windowMs: number }> = [];
+  reserveRateLimits: vi.fn(async (windows: Array<{ key: string; max: number; windowMs: number; limitType?: string }>) => {
+    const reserved: Array<{ key: string; max: number; windowMs: number; limitType?: string }> = [];
     for (const w of windows) {
       const result = await consumeRateLimit(w.key, w.max, w.windowMs);
       if (result === null) {
@@ -50,7 +50,12 @@ vi.mock("@/lib/firebase/firestore-repo", () => ({
       }
       if (!result.allowed) {
         for (const r of reserved) await refundRateLimit(r.key);
-        return { ok: false as const, kind: "limited" as const, retryAfterSeconds: result.retryAfterSeconds };
+        return {
+          ok: false as const,
+          kind: "limited" as const,
+          retryAfterSeconds: result.retryAfterSeconds,
+          limitType: w.limitType,
+        };
       }
       reserved.push(w);
     }
@@ -497,5 +502,162 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
     expect(releaseGuestClaim).not.toHaveBeenCalled();
     expect(refundRateLimit).not.toHaveBeenCalled();
     expect(data.success).toBe(false);
+  });
+});
+describe("POST /api/audit — structured 429 contract & pacing regression (reported bug)", () => {
+  const UID_HOURLY_KEY = "audit-uid|auth-user";
+  const UID_PACING_KEY = "audit-pacing-uid|auth-user";
+
+  /**
+   * Auth fixture: verifiable UID + active account. Guest claims are cleared so
+   * per-window consumption counts belong to the authenticated windows only.
+   */
+  function authUser() {
+    vi.mocked(verifyAuthToken).mockResolvedValue({ uid: "auth-user" } as never);
+    vi.mocked(tryClaimGuestAudit).mockClear();
+    vi.mocked(finalizeGuestAudit).mockClear();
+  }
+
+  it("AUDIT-1: one successful authenticated audit consumes exactly one slot per window", async () => {
+    authUser();
+    vi.mocked(tryClaimDomainCooldown).mockResolvedValue({ claimed: true, previous: null });
+
+    const res = await POST(auditReq({ url: "https://example.com" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+
+    // Exactly ONE reservation per window — never two.
+    const uidCalls = vi.mocked(consumeRateLimit).mock.calls.filter((c) => c[0] === UID_HOURLY_KEY);
+    const ipCalls = vi.mocked(consumeRateLimit).mock.calls.filter((c) => c[0] === IP_HOURLY_KEY);
+    const pacingCalls = vi.mocked(consumeRateLimit).mock.calls.filter((c) => c[0] === UID_PACING_KEY);
+    expect(uidCalls).toHaveLength(1);
+    expect(uidCalls[0][1]).toBe(5); // 5 audits / hour
+    expect(ipCalls).toHaveLength(1);
+    expect(ipCalls[0][1]).toBe(10); // 10 audits / hour (IP)
+    expect(pacingCalls).toHaveLength(1);
+    expect(pacingCalls[0][1]).toBe(1); // 1 audit / 2 minutes
+    expect(pacingCalls[0][2]).toBe(2 * 60 * 1000);
+    expect(refundRateLimit).not.toHaveBeenCalled();
+  });
+
+  it("AUDIT-2: an immediate second audit is rejected by the 2-minute pacing window — NOT mislabelled as 5/hour", async () => {
+    authUser();
+    // Pacing preview reflects the audit that just completed: window full.
+    vi.mocked(peekRateLimit).mockImplementation(async (key: string) =>
+      key === UID_PACING_KEY
+        ? { allowed: false, retryAfterSeconds: 110 }
+        : { allowed: true, retryAfterSeconds: 0 }
+    );
+
+    const res = await POST(auditReq({ url: "https://example.com" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(429);
+    expect(data.error).toBe("RATE_LIMITED");
+    expect(data.limitType).toBe("audit-pacing");
+    expect(data.retryAfter).toBe(110);
+    expect(data.message).toContain("2 minutes");
+    // The 5/hour story must never be attached to a pacing rejection.
+    expect(data.message).not.toContain("5 audits per hour");
+
+    // Rejected BEFORE any claim → zero quota touched anywhere.
+    expect(consumeRateLimit).not.toHaveBeenCalled();
+    expect(refundRateLimit).not.toHaveBeenCalled();
+    expect(tryClaimDomainCooldown).not.toHaveBeenCalled();
+    expect(fetchWebsite).not.toHaveBeenCalled();
+  });
+
+  it("AUDIT-3: after the pacing interval elapses, the next audit proceeds (hourly permitting)", async () => {
+    authUser();
+    vi.mocked(peekRateLimit).mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
+    vi.mocked(tryClaimDomainCooldown).mockResolvedValue({ claimed: true, previous: null });
+
+    const res = await POST(auditReq({ url: "https://example.com" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.success).toBe(true);
+    expect(vi.mocked(consumeRateLimit).mock.calls.filter((c) => c[0] === UID_PACING_KEY)).toHaveLength(1);
+    expect(vi.mocked(consumeRateLimit).mock.calls.filter((c) => c[0] === UID_HOURLY_KEY)).toHaveLength(1);
+  });
+it("AUDIT-4: an exhausted hourly UID window returns uid-hourly with the real Retry-After", async () => {
+    authUser();
+    vi.mocked(peekRateLimit).mockImplementation(async (key: string) =>
+      key === UID_HOURLY_KEY
+        ? { allowed: false, retryAfterSeconds: 3540 }
+        : { allowed: true, retryAfterSeconds: 0 }
+    );
+
+    const res = await POST(auditReq({ url: "https://example.com" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(429);
+    expect(data.limitType).toBe("uid-hourly");
+    expect(data.retryAfter).toBe(3540);
+    expect(res.headers.get("Retry-After")).toBe("3540");
+    expect(consumeRateLimit).not.toHaveBeenCalled();
+  });
+
+  it("AUDIT-5: an exhausted IP window returns ip-hourly independently of the UID quota", async () => {
+    authUser();
+    vi.mocked(peekRateLimit).mockImplementation(async (key: string) =>
+      key === IP_HOURLY_KEY
+        ? { allowed: false, retryAfterSeconds: 1740 }
+        : { allowed: true, retryAfterSeconds: 0 }
+    );
+
+    const res = await POST(auditReq({ url: "https://example.com" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(429);
+    expect(data.limitType).toBe("ip-hourly");
+    expect(data.retryAfter).toBe(1740);
+  });
+
+  it("AUDIT-6: reservation-time pacing rejection refunds every earlier window and still identifies audit-pacing", async () => {
+    authUser();
+    // Preview passes (races resolve at reservation time), but the atomic
+    // reservation rejects on the pacing window.
+    vi.mocked(peekRateLimit).mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
+    vi.mocked(consumeRateLimit).mockImplementation(async (key: string) =>
+      key === UID_PACING_KEY
+        ? { allowed: false, retryAfterSeconds: 95 }
+        : { allowed: true, retryAfterSeconds: 0 }
+    );
+    vi.mocked(tryClaimDomainCooldown).mockResolvedValue({ claimed: true, previous: null });
+
+    const res = await POST(auditReq({ url: "https://example.com" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(429);
+    expect(data.limitType).toBe("audit-pacing");
+    expect(data.retryAfter).toBe(95);
+
+    // The earlier windows (UID hourly + IP hourly) were refunded by the
+    // atomic reservation — no phantom quota survives a failed reservation.
+    const refunded = vi.mocked(refundRateLimit).mock.calls.map((c) => c[0] as string);
+    expect(refunded).toContain(UID_HOURLY_KEY);
+    expect(refunded).toContain(IP_HOURLY_KEY);
+  });
+
+  it("AUDIT-7: a coexisting IP-hourly exhaustion is reported as ip-hourly, never uid-hourly", async () => {
+    authUser();
+    // UID quota fine; IP window exhausted.
+    vi.mocked(peekRateLimit).mockImplementation(async (key: string) =>
+      key === UID_HOURLY_KEY
+        ? { allowed: true, retryAfterSeconds: 0 }
+        : key === IP_HOURLY_KEY
+        ? { allowed: false, retryAfterSeconds: 2100 }
+        : { allowed: true, retryAfterSeconds: 0 }
+    );
+
+    const res = await POST(auditReq({ url: "https://example.com" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(429);
+    expect(data.limitType).toBe("ip-hourly");
+    expect(data.retryAfter).toBe(2100);
   });
 });

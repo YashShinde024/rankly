@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, beforeEach } from "vitest";
 import { antiAbuse } from "../src/lib/security/rate-limiter";
 import { auditStore } from "../src/lib/store/audit-store";
@@ -9,13 +10,13 @@ describe("7-Day Cooldown & Anti-Abuse Protection", () => {
     await auditStore.clear();
   });
 
-  it("enforces strict 5 audits per IP rate limiting with retry indicator", () => {
+  it("does not undercut the authoritative 10/hour IP policy", () => {
     const testIp = "198.51.100.42";
 
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 10; i++) {
       const res = antiAbuse.checkIpLimit(testIp);
       expect(res.allowed).toBe(true);
-      expect(res.remaining).toBe(4 - i);
+      expect(res.remaining).toBe(9 - i);
     }
 
     const blocked = antiAbuse.checkIpLimit(testIp);

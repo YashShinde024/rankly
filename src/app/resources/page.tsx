@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { JsonLd } from "@/components/seo/json-ld";
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
@@ -125,10 +126,7 @@ export default function ResourcesPage() {
 
   return (
     <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col overflow-x-clip">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(collectionJsonLd) }}
-      />
+      <JsonLd data={collectionJsonLd} />
       <Navbar />
       <main>
         {/* Hero — compact, editorial */}

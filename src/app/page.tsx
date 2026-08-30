@@ -1,5 +1,6 @@
 import { Navbar } from "@/components/navbar/navbar";
 import { HeroSection } from "@/components/hero/hero-section";
+import { JsonLd } from "@/components/seo/json-ld";
 import type { Metadata } from "next";
 import {
   DiscoveryChanged,
@@ -68,10 +69,7 @@ const faqJsonLd = {
 export default function HomePage() {
   return (
     <main className="min-h-screen bg-[#FBFBFA] text-[#121214]">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
-      />
+      <JsonLd data={faqJsonLd} />
       <Navbar />
       <HeroSection />
 
