@@ -18,6 +18,7 @@ import { HOMEPAGE_FAQS } from "@/content/homepage-faqs";
 import { FinalCta } from "@/components/cta/final-cta";
 import { Footer } from "@/components/footer/footer";
 import { Reveal } from "@/components/ui/reveal";
+import { MonetagAd } from "@/components/ads/monetag-ad";
 
 export const metadata: Metadata = {
   title: "Rankly — Website Audit for SEO, AEO & GEO Visibility",
@@ -108,6 +109,11 @@ export default function HomePage() {
       <Reveal>
         <OutcomesSection />
       </Reveal>
+
+      {/* Monetag ad — after primary value section */}
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <MonetagAd />
+      </div>
 
       {/* 9. Score philosophy — interactive differentiator */}
       <section className="border-b border-[#EFEFEA]">
