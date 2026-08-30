@@ -73,7 +73,8 @@ describe("Production Audit Engine & PDF Tests", () => {
     expect(get("X-Content-Type-Options")).toBe("nosniff");
     expect(get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
     expect(get("Permissions-Policy")).toContain("camera=()");
-    expect(get("Content-Security-Policy")).toBe("frame-ancestors 'none'");
+    expect(get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    expect(get("Content-Security-Policy")).toContain("https://nap5k.com");
     expect(get("X-Frame-Options")).toBe("DENY");
   });
 });

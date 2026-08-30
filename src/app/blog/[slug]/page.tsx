@@ -6,6 +6,7 @@ import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { BLOG_POSTS, getBlogPost, BlogHeading } from "@/content/blog";
+import { MonetagAd } from "@/components/ads/monetag-ad";
 
 const SITE_URL = "https://rankly.nyxen.in";
 
@@ -200,6 +201,11 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
               </ol>
             </nav>
           )}
+
+          {/* Monetag ad — after intro / early content */}
+          <div className="max-w-3xl mx-auto px-6">
+            <MonetagAd />
+          </div>
 
           {/* Article Content Blocks */}
           <article className="mt-10 space-y-7 text-[#27272A] leading-relaxed">

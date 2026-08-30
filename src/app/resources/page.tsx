@@ -11,6 +11,7 @@ import {
   type LibraryResource,
   type LibraryTrust,
 } from "@/content/resource-library";
+import { MonetagAd } from "@/components/ads/monetag-ad";
 
 const SITE_URL = "https://rankly.nyxen.in";
 
@@ -164,6 +165,11 @@ export default function ResourcesPage() {
             </ol>
           </div>
         </section>
+
+        {/* Monetag ad — between featured and full library */}
+        <div className="mx-auto max-w-6xl px-5 sm:px-6">
+          <MonetagAd />
+        </div>
 
         {/* Full curated library */}
         <section aria-labelledby="library-heading" className="mx-auto w-full max-w-6xl px-5 sm:px-6 pt-10 sm:pt-14 pb-12">

@@ -8,7 +8,7 @@ const __dirname = path.dirname(__filename);
 export default defineConfig({
   test: {
     globals: true,
-    environment: "node",
+    environment: "jsdom",
     // Never pick up tests inside Kilo worktrees / build output.
     exclude: ["**/node_modules/**", "**/.kilo/**", "**/.next/**", "**/dist/**"],
   },
