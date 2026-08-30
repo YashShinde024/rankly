@@ -73,6 +73,9 @@ export const metadata: Metadata = {
     shortcut: "/favicons/favicon.ico",
   },
   applicationName: "Rankly",
+  other: {
+    monetag: "8e6b17ba45f9a154d87013c3e059a985",
+  },
   manifest: "/site.webmanifest",
   appleWebApp: {
     capable: true,
