@@ -1,20 +1,9 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import Script from "next/script";
 import "./globals.css";
 import { PageProgress } from "@/components/ui/page-progress";
 import { AuthProvider } from "@/components/auth/auth-provider";
-import {
-  MONETAG_SCRIPT_ID,
-  MONETAG_SCRIPT_SRC,
-  MONETAG_ZONE,
-} from "@/components/ads/monetag-ad";
-import { MonetagRouteBoundary } from "@/components/ads/monetag-route-boundary";
-import {
-  CSP_NONCE_HEADER,
-  CSP_PATHNAME_HEADER,
-  isMonetagAllowedPath,
-} from "@/lib/csp/policy";
+import { CSP_NONCE_HEADER } from "@/lib/csp/policy";
 
 export const SITE_URL = "https://rankly.nyxen.in";
 
@@ -86,9 +75,6 @@ export const metadata: Metadata = {
     shortcut: "/favicons/favicon.ico",
   },
   applicationName: "Rankly",
-  other: {
-    monetag: "8e6b17ba45f9a154d87013c3e059a985",
-  },
   manifest: "/site.webmanifest",
   appleWebApp: {
     capable: true,
@@ -159,23 +145,9 @@ export default async function RootLayout({
   // contain a per-request nonce).
   const requestHeaders = await headers();
   const nonce = requestHeaders.get(CSP_NONCE_HEADER) ?? undefined;
-  const loadMonetag = isMonetagAllowedPath(
-    requestHeaders.get(CSP_PATHNAME_HEADER) ?? ""
-  );
   return (
     <html lang="en" className="h-full antialiased">
       <head>
-        {loadMonetag && (
-          <Script
-            id={MONETAG_SCRIPT_ID}
-            src={MONETAG_SCRIPT_SRC}
-            strategy="beforeInteractive"
-            nonce={nonce}
-            data-zone={MONETAG_ZONE}
-            data-cfasync="false"
-            async
-          />
-        )}
         <script
           type="application/ld+json"
           nonce={nonce}
@@ -185,7 +157,6 @@ export default async function RootLayout({
       <body className="min-h-full flex flex-col bg-[#FBFBFA] text-[#121214]">
         <AuthProvider>
           <PageProgress />
-          <MonetagRouteBoundary />
           {children}
         </AuthProvider>
       </body>

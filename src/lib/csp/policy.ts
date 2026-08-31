@@ -16,17 +16,15 @@
  *   3. Custom inline scripts (JSON-LD structured data) receive the nonce via
  *      a `nonce` attribute read from headers() in the server component.
  *   4. 'strict-dynamic' lets scripts injected by already-trusted scripts run:
- *      Next.js chunk loading AND Monetag's runtime-injected child scripts
- *      (whose hosts are rotating/obfuscated and cannot be enumerated) are
- *      covered by propagation instead of a host allowlist.
+ *      Next.js chunk loading is covered by propagation instead of a host allowlist.
  *
  * RESOURCE ORIGINS:
  * `default-src 'self'` deliberately provides a restrictive baseline. The
  * handful of cross-origin resources Rankly itself uses are enumerated below:
- * Firebase Auth's documented identity/token APIs and auth relay, Google
- * provider avatars/favicons, and the Monetag entry script. Firebase client
- * Firestore is not used by the UI (all report reads go through Rankly APIs),
- * so it is intentionally not included.
+ * Firebase Auth's documented identity/token APIs and auth relay, and Google
+ * provider avatars/favicons. Firebase client Firestore is not used by the
+ * UI (all report reads go through Rankly APIs), so it is intentionally not
+ * included.
  *
  * CLOUDFLARE INSIGHTS:
  * static.cloudflareinsights.com/beacon.min.js is injected at the edge by the
@@ -39,29 +37,6 @@
  * disabling the edge auto-injection to avoid duplicates.
  */
 import "server-only";
-
-export { isMonetagAllowedPath } from "@/lib/monetag/routes";
-
-/** Monetag tag host — kept as a legacy-parser fallback; modern browsers rely on nonce + strict-dynamic propagation. */
-export const MONETAG_SCRIPT_ORIGIN = "https://n6wxm.com";
-
-/**
- * Exact provider endpoints for Monetag Vignette integration:
- * - my.rtmark.net: Monetag user ID / sync runtime connection (connect-src)
- * - ldrws.com: Monetag Vignette runtime auction/telemetry endpoint (connect-src)
- * - aichouphaugn.com: Observed Vignette creative origin captured from production browser requests for zone 11697149 (img-src and connect-src runtime connection)
- *
- * Dynamic provider scripts and runtime connections remain covered by the nonce + strict-dynamic model.
- */
-export const MONETAG_CONNECT_ORIGINS = [
-  "https://my.rtmark.net",
-  "https://ldrws.com",
-  "https://aichouphaugn.com",
-] as const;
-
-export const MONETAG_IMAGE_ORIGINS = [
-  "https://aichouphaugn.com",
-] as const;
 
 /** Exact Firebase/Google origins used by the enabled web-auth flows. */
 export const FIREBASE_AUTH_CONNECT_ORIGINS = [
@@ -91,7 +66,7 @@ export const CSP_NONCE_HEADER = "x-nonce";
 export const CSP_PATHNAME_HEADER = "x-rankly-pathname";
 
 /**
- * Builds the CSP header value for one request.
+ * Builds the Content-Security-Policy header value for one request.
  *
  * @param nonce  per-request base64 nonce (unpredictable, single-use)
  * @param isDev  development builds need 'unsafe-eval' (React dev overlays use
@@ -103,9 +78,6 @@ export function buildContentSecurityPolicy(nonce: string, isDev: boolean): strin
     "'self'",
     `'nonce-${nonce}'`,
     "'strict-dynamic'",
-    // Legacy-parser fallback only — ignored by spec-compliant browsers that
-    // implement strict-dynamic (CSP3).
-    MONETAG_SCRIPT_ORIGIN,
     ...(isDev ? ["'unsafe-eval'"] : []),
   ].join(" ");
 
@@ -115,14 +87,8 @@ export function buildContentSecurityPolicy(nonce: string, isDev: boolean): strin
     // React inline style attributes (style={{…}}) and Next.js inline <style>
     // require 'unsafe-inline' for styles. Only script-src is nonce-gated.
     "style-src 'self' 'unsafe-inline'",
-    `connect-src 'self' ${[
-      ...FIREBASE_AUTH_CONNECT_ORIGINS,
-      ...MONETAG_CONNECT_ORIGINS,
-    ].join(" ")}`,
-    `img-src 'self' blob: data: ${[
-      ...GOOGLE_IMAGE_ORIGINS,
-      ...MONETAG_IMAGE_ORIGINS,
-    ].join(" ")}`,
+    `connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")}`,
+    `img-src 'self' blob: data: ${GOOGLE_IMAGE_ORIGINS.join(" ")}`,
     "font-src 'self'",
     `frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")}`,
     "worker-src 'self' blob:",

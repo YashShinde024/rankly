@@ -57,7 +57,7 @@ export function HeartSupportIcon({ className = "h-3.5 w-3.5" }: IconProps) {
 }
 
 /** Official Nyxen support/contribution destination. */
-export const NYXEN_SUPPORT_URL = "https://thankyouverymuch.cc/nyxen";
+export const NYXEN_SUPPORT_URL = "https://thankyouverymuch.co/nyxen";
 
 export const NYXEN_SOCIALS = [
   { href: "https://www.youtube.com/@buildnyxen", label: "Nyxen on YouTube", Icon: YouTubeIcon },
