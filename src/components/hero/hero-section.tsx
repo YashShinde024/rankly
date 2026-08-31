@@ -33,7 +33,7 @@ export function HeroSection() {
   const [gateOpen, setGateOpen] = useState(false);
   const [gateHostname, setGateHostname] = useState<string | null>(null);
   const router = useRouter();
-  const { user, profile, profileLoading } = useAuth();
+  const { user, loading: authLoading, profile, profileLoading } = useAuth();
   /**
    * Single-flight submission latch. React state (`activeStep`) disables the
    * button only AFTER a re-render — two clicks/Enter presses in the same tick
@@ -61,6 +61,14 @@ export function HeroSection() {
 
     if (!inputUrl.includes(".") || inputUrl.length < 4) {
       setError("That doesn't look like a valid website URL.");
+      return;
+    }
+
+    // Do not choose guest versus authenticated submission until Firebase has
+    // restored the initial session. A request sent during hydration would be
+    // anonymous and could create a guest report for an already signed-in user.
+    if (authLoading || (user && profileLoading)) {
+      setError("Rankly is restoring your workspace. Please try again in a moment.");
       return;
     }
 
@@ -386,7 +394,7 @@ export function HeroSection() {
                   }}
                   placeholder="yourwebsite.com"
                   className="w-full min-w-0 bg-transparent text-sm font-mono text-[#121214] placeholder:text-[#B9B9B4] focus:outline-hidden focus-visible:outline-hidden"
-                  disabled={isScanning}
+                  disabled={isScanning || authLoading || Boolean(user && profileLoading)}
                   autoComplete="url"
                   autoCapitalize="none"
                   spellCheck={false}
@@ -394,7 +402,7 @@ export function HeroSection() {
               </div>
               <button
                 type="submit"
-                disabled={isScanning}
+                disabled={isScanning || authLoading || Boolean(user && profileLoading)}
                 aria-label={isScanning ? "Checking and analyzing website" : "Analyze website"}
                 className="command-submit group inline-flex items-center justify-center gap-2 bg-[#121214] px-6 py-3.5 sm:py-3 min-h-[52px] text-xs font-medium text-white hover:bg-black active:bg-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-violet-600 disabled:opacity-70 shrink-0 cursor-pointer disabled:cursor-not-allowed transition-all"
               >

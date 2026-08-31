@@ -18,6 +18,14 @@ export class UnauthenticatedError extends Error {
   }
 }
 
+/** The Firebase session exists, but its ID token could not be retrieved. */
+export class AuthenticationTokenError extends Error {
+  constructor() {
+    super("Unable to refresh the signed-in session.");
+    this.name = "AuthenticationTokenError";
+  }
+}
+
 export async function authenticatedFetch(
   url: string,
   options: RequestInit = {}
@@ -29,7 +37,13 @@ export async function authenticatedFetch(
     throw new UnauthenticatedError();
   }
 
-  const token = await user.getIdToken();
+  let token: string;
+  try {
+    token = await user.getIdToken();
+  } catch {
+    // Token initialization is not permission to retry anonymously.
+    throw new AuthenticationTokenError();
+  }
 
   return fetch(url, {
     ...options,

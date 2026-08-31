@@ -278,6 +278,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(fbUser ? toRanklyUser(fbUser) : null);
       setLoading(false);
       if (fbUser) {
+        // Mark workspace state pending in the same auth transition. Without
+        // this, a restored user can submit an audit in the gap before the
+        // sync/profile read starts and bypass onboarding routing client-side.
+        setProfileLoading(true);
         // Strict ordering: resolve auth → sync profile → THEN fetch it.
         // Refreshing concurrently would race /api/me/profile against the
         // users/{uid} write and strand onboarding on a stale/empty profile.

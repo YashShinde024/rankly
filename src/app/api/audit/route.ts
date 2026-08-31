@@ -741,9 +741,14 @@ export async function POST(req: NextRequest) {
     currentStage = "GENERATING_AI_INSIGHTS";
     let aiInsightResult: { aiInsight: SeoAuditReport["aiInsight"]; recommendations: SeoAuditReport["recommendations"] };
 
-    // Application-level safety caps: 5 calls / hour / project, 50 calls / day / project
-    let geminiSafetyAllowed = true;
-    if (db && process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "your_gemini_api_key_here") {
+    const aiBudgetMs = Math.min(MAX_AI_BUDGET_MS, remainingMs() - PERSISTENCE_RESERVE_MS);
+    const geminiConfigured = Boolean(
+      db && process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "your_gemini_api_key_here"
+    );
+    // Do not consume a safety-quota slot for a call that cannot fit before
+    // the persistence reserve, or when Gemini is not configured.
+    let geminiSafetyAllowed = geminiConfigured && aiBudgetMs >= MIN_AI_BUDGET_MS;
+    if (geminiSafetyAllowed) {
       const geminiHourKey = rateLimitKey("gemini-app-hour", "global");
       const geminiDayKey = rateLimitKey("gemini-app-day", "global");
       const hourRes = await consumeRateLimit(geminiHourKey, 5, 60 * 60 * 1000);
@@ -764,7 +769,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const aiBudgetMs = Math.min(MAX_AI_BUDGET_MS, remainingMs() - PERSISTENCE_RESERVE_MS);
     if (!geminiSafetyAllowed || aiBudgetMs < MIN_AI_BUDGET_MS) {
       aiInsightResult = generateDeterministicAiFallback(canonicalHostname, overallScore, categories, checks);
     } else {

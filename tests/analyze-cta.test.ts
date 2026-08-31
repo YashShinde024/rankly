@@ -4,13 +4,14 @@ import { createElement, type ReactNode } from "react";
 import { normalizeWebsiteIdentity } from "../src/lib/url";
 
 const push = vi.fn();
+let authState = { user: null as { uid: string } | null, loading: false, profile: null, profileLoading: false };
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
 }));
 
 vi.mock("@/components/auth/auth-provider", () => ({
-  useAuth: () => ({ user: null, profile: null, profileLoading: false }),
+  useAuth: () => authState,
 }));
 
 vi.mock("@/components/auth/auth-gate-modal", () => ({
@@ -35,6 +36,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   push.mockReset();
+  authState = { user: null, loading: false, profile: null, profileLoading: false };
 });
 
 describe("Analyze CTA — Submission & Validation logic", () => {
@@ -144,5 +146,20 @@ describe("Analyze CTA — Submission & Validation logic", () => {
     fireEvent.submit(form);
     fireEvent.submit(form);
     expect(pendingFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not submit a guest audit while Firebase authentication is hydrating", () => {
+    authState = { user: null, loading: true, profile: null, profileLoading: false };
+    const pendingFetch = vi.fn();
+    vi.stubGlobal("fetch", pendingFetch);
+
+    const { container } = render(createElement(HeroSection));
+    const form = container.querySelector("form#analyze")!;
+    const input = container.querySelector("#url-input") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "example.com" } });
+    fireEvent.submit(form);
+
+    expect(pendingFetch).not.toHaveBeenCalled();
+    expect((container.querySelector("button[type='submit']") as HTMLButtonElement).disabled).toBe(true);
   });
 });

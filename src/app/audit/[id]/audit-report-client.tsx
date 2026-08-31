@@ -25,11 +25,17 @@ import {
   WhyNotHigherSection,
 } from "@/components/audit/report-intelligence-sections";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
-import { authenticatedFetch } from "@/lib/firebase/api";
+import {
+  authenticatedFetch,
+  AuthenticationTokenError,
+  UnauthenticatedError,
+} from "@/lib/firebase/api";
+import { useAuth } from "@/components/auth/auth-provider";
 import type { SeoAuditReport } from "@/types/audit";
 
 type Variant = "overview" | "details";
-type Status = "loading" | "ready" | "notfound" | "unavailable";
+type Status = "loading" | "ready" | "notfound" | "unavailable" | "session" | "network";
+export type ReportLoadMode = "deferred" | "authenticated" | "anonymous";
 
 interface Props {
   auditId: string;
@@ -40,6 +46,48 @@ interface FetchedReport {
   report: SeoAuditReport;
   /** Authoritative Firestore creation date (ISO) for display. */
   createdAt?: string | null;
+}
+
+export type ReportLoadResult =
+  | { kind: "deferred" }
+  | { kind: "ready"; data: FetchedReport }
+  | { kind: Exclude<Status, "loading" | "ready"> };
+
+/**
+ * Fetch one authoritative report without changing identity mode. An
+ * authenticated failure is never permission to retry as an anonymous visitor.
+ */
+export async function loadAuditReport(
+  auditId: string,
+  mode: ReportLoadMode,
+  signal?: AbortSignal
+): Promise<ReportLoadResult> {
+  if (mode === "deferred") return { kind: "deferred" };
+
+  try {
+    const url = `/api/audit/${encodeURIComponent(auditId)}`;
+    const res =
+      mode === "authenticated"
+        ? await authenticatedFetch(url, { signal })
+        : await fetch(url, { signal });
+    const json = (await res.json().catch(() => null)) as
+      | ({ report?: SeoAuditReport; createdAt?: string | null } & Record<string, unknown>)
+      | null;
+
+    if (res.ok && json?.report) {
+      return { kind: "ready", data: { report: json.report, createdAt: json.createdAt ?? null } };
+    }
+    if (res.status === 401) return { kind: "session" };
+    if (res.status === 404) return { kind: "notfound" };
+    if (res.status === 503 || res.status >= 500) return { kind: "unavailable" };
+    return { kind: "unavailable" };
+  } catch (error) {
+    if (error instanceof UnauthenticatedError || error instanceof AuthenticationTokenError) {
+      return { kind: "session" };
+    }
+    if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+    return { kind: "network" };
+  }
 }
 
 /**
@@ -55,16 +103,21 @@ interface FetchedReport {
 export function AuditReportClient({ auditId, variant }: Props) {
   const [state, setState] = useState<Status>("loading");
   const [data, setData] = useState<FetchedReport | null>(null);
+  const [loadedForUid, setLoadedForUid] = useState<string | null | undefined>(undefined);
+  const { user, loading: authLoading } = useAuth();
+  const viewerUid = user?.uid ?? null;
+  const mode: ReportLoadMode = authLoading ? "deferred" : user ? "authenticated" : "anonymous";
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setState("loading");
+    if (mode === "deferred") return;
     try {
       let res: Response;
-      try {
-        res = await authenticatedFetch(`/api/audit/${encodeURIComponent(auditId)}`);
-      } catch {
+      if (mode === "authenticated") {
+        res = await authenticatedFetch(`/api/audit/${encodeURIComponent(auditId)}`, { signal });
+      } else {
         // Signed out (or token unavailable) — public/guest reports still load.
-        res = await fetch(`/api/audit/${encodeURIComponent(auditId)}`);
+        res = await fetch(`/api/audit/${encodeURIComponent(auditId)}`, { signal });
       }
       const json = (await res.json().catch(() => null)) as
         | ({ report?: SeoAuditReport; createdAt?: string | null } & Record<string, unknown>)
@@ -72,31 +125,57 @@ export function AuditReportClient({ auditId, variant }: Props) {
 
       if (res.ok && json?.report) {
         setData({ report: json.report, createdAt: json.createdAt ?? null });
+        setLoadedForUid(viewerUid);
         setState("ready");
-      } else if (res.status === 503) {
+      } else if (res.status === 401) {
+        setData(null);
+        setLoadedForUid(undefined);
+        setState("session");
+      } else if (res.status === 503 || res.status >= 500) {
+        setData(null);
+        setLoadedForUid(undefined);
         setState("unavailable");
-      } else {
+      } else if (res.status === 404) {
+        setData(null);
+        setLoadedForUid(undefined);
         setState("notfound");
+      } else {
+        setData(null);
+        setLoadedForUid(undefined);
+        setState("unavailable");
       }
-    } catch {
-      setState("unavailable");
+    } catch (error) {
+      if ((error as { name?: string } | null)?.name === "AbortError") return;
+      setData(null);
+      setLoadedForUid(undefined);
+      setState(
+        error instanceof UnauthenticatedError || error instanceof AuthenticationTokenError
+          ? "session"
+          : "network"
+      );
     }
-  }, [auditId]);
+  }, [auditId, mode, viewerUid]);
 
   useEffect(() => {
     // Yield one microtask before the first fetch so the loading state renders
     // without triggering a synchronous setState inside the effect body.
     let cancelled = false;
+    const controller = new AbortController();
     void (async () => {
+      if (mode === "deferred") return;
       await Promise.resolve();
-      if (!cancelled) await load();
+      if (!cancelled) await load(controller.signal);
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [load]);
+  }, [load, mode]);
 
-  if (state === "loading") {
+  // A result obtained under a previous account is never rendered while an
+  // auth transition is resolving. This prevents a private report flashing
+  // after sign-out or an account switch, even if an old request settles late.
+  if (state === "loading" || (state === "ready" && loadedForUid !== viewerUid)) {
     return (
       <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col">
         <Navbar />
@@ -129,6 +208,33 @@ export function AuditReportClient({ auditId, variant }: Props) {
           </h1>
           <p className="text-sm text-[#66666E] leading-relaxed">
             Rankly&apos;s storage is briefly unreachable. Your report has not been lost.
+          </p>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex items-center justify-center min-h-[44px] bg-[#121214] text-white px-6 py-3 text-xs font-medium hover:bg-black transition-colors"
+          >
+            Try again
+          </button>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (state === "session" || state === "network") {
+    const sessionProblem = state === "session";
+    return (
+      <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col">
+        <Navbar />
+        <main className="flex-1 mx-auto w-full max-w-md px-6 py-24 text-center space-y-5">
+          <h1 className="text-xl sm:text-2xl font-light tracking-tight">
+            {sessionProblem ? "Your session needs attention." : "Connection temporarily unavailable."}
+          </h1>
+          <p className="text-sm text-[#66666E] leading-relaxed">
+            {sessionProblem
+              ? "Please sign in again, then try opening this report."
+              : "Rankly couldn't reach the report service. Please try again shortly."}
           </p>
           <button
             type="button"
