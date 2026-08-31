@@ -47,12 +47,22 @@ export const MONETAG_SCRIPT_ORIGIN = "https://nap5k.com";
 
 /**
  * Exact provider endpoints observed in production-browser CSP reports while
- * the configured Monetag tag initialized. They are connect-src only; dynamic
- * provider scripts remain covered by the nonce + strict-dynamic model.
+ * the configured Monetag tag initialized:
+ * - fleraprt.com: Monetag logging / telemetry connections (connect-src only)
+ * - aichouphaugn.com: Monetag creative image delivery (img-src) and runtime connection (connect-src)
+ *
+ * Dynamic provider scripts remain covered by the nonce + strict-dynamic model.
+ * These are provider origins observed for the active zone during production verification.
  */
 export const MONETAG_CONNECT_ORIGINS = [
   "https://my.rtmark.net",
   "https://jhnwr.com",
+  "https://fleraprt.com",
+  "https://aichouphaugn.com",
+] as const;
+
+export const MONETAG_IMAGE_ORIGINS = [
+  "https://aichouphaugn.com",
 ] as const;
 
 /** Exact Firebase/Google origins used by the enabled web-auth flows. */
@@ -111,7 +121,10 @@ export function buildContentSecurityPolicy(nonce: string, isDev: boolean): strin
       ...FIREBASE_AUTH_CONNECT_ORIGINS,
       ...MONETAG_CONNECT_ORIGINS,
     ].join(" ")}`,
-    `img-src 'self' blob: data: ${GOOGLE_IMAGE_ORIGINS.join(" ")}`,
+    `img-src 'self' blob: data: ${[
+      ...GOOGLE_IMAGE_ORIGINS,
+      ...MONETAG_IMAGE_ORIGINS,
+    ].join(" ")}`,
     "font-src 'self'",
     `frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")}`,
     "worker-src 'self' blob:",

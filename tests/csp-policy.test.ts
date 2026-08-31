@@ -10,6 +10,7 @@ import {
   FIREBASE_AUTH_FRAME_ORIGINS,
   GOOGLE_IMAGE_ORIGINS,
   MONETAG_CONNECT_ORIGINS,
+  MONETAG_IMAGE_ORIGINS,
   MONETAG_SCRIPT_ORIGIN,
 } from "../src/lib/csp/policy";
 
@@ -70,7 +71,7 @@ describe("buildContentSecurityPolicy", () => {
     expect(prod).toContain("style-src 'self' 'unsafe-inline'");
   });
 
-  it("uses a self-only default and explicitly lists the enabled Firebase/Google resources", () => {
+  it("uses a self-only default and explicitly lists the enabled Firebase/Google/Monetag resources", () => {
     expect(prod).toContain("default-src 'self'");
     expect(prod).toContain(
       `connect-src 'self' ${[
@@ -78,9 +79,29 @@ describe("buildContentSecurityPolicy", () => {
         ...MONETAG_CONNECT_ORIGINS,
       ].join(" ")}`
     );
-    expect(prod).toContain(`img-src 'self' blob: data: ${GOOGLE_IMAGE_ORIGINS.join(" ")}`);
+    expect(prod).toContain(
+      `img-src 'self' blob: data: ${[
+        ...GOOGLE_IMAGE_ORIGINS,
+        ...MONETAG_IMAGE_ORIGINS,
+      ].join(" ")}`
+    );
     expect(prod).toContain(`frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")}`);
     expect(prod).not.toMatch(/(?:connect-src|img-src|frame-src)[^;]*\*/);
+
+    // Explicit verification of Monetag connect-src origins
+    const connectSrc = prod.split("; ").find((d) => d.startsWith("connect-src"))!;
+    expect(connectSrc).toContain("https://fleraprt.com");
+    expect(connectSrc).toContain("https://aichouphaugn.com");
+    expect(connectSrc).toContain("https://my.rtmark.net");
+    expect(connectSrc).toContain("https://jhnwr.com");
+
+    // Script origin remains
+    expect(prod).toContain("https://nap5k.com");
+
+    // Explicit verification of Monetag img-src origins
+    const imgSrc = prod.split("; ").find((d) => d.startsWith("img-src"))!;
+    expect(imgSrc).toContain("https://aichouphaugn.com");
+    expect(imgSrc).not.toContain("https://fleraprt.com");
   });
 
   it("does NOT allowlist Cloudflare Insights (edge-injected by the zone, blocked by design under strict-dynamic)", () => {
