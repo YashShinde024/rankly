@@ -160,6 +160,10 @@ vi.mock("@/lib/ai/gemini", () => ({
     aiInsight: { isAvailable: true, overview: "AI", strengths: [], topPriorities: [] },
     recommendations: [],
   })),
+  generateDeterministicAiFallback: vi.fn(() => ({
+    aiInsight: { isAvailable: false, overview: "", strengths: [], topPriorities: [] },
+    recommendations: [],
+  })),
 }));
 
 import { POST } from "../src/app/api/audit/route";
@@ -194,6 +198,7 @@ const IP_PACING_KEY = "audit-pacing-ip|203.0.113.9";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  process.env.GEMINI_API_KEY = "test-gemini-key";
   delete process.env.RANKLY_COOLDOWN_BYPASS_DOMAINS;
   delete process.env.BLOB_READ_WRITE_TOKEN;
   vi.mocked(getAdminDb).mockReturnValue({ fake: true } as never);
@@ -459,7 +464,8 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
     expect(data.success).toBe(true);
     // Reservation consumes each window exactly once, AFTER both atomic claims:
     // the hourly IP window + the 24h anti-cookie-clearing guest window + 2min pacing.
-    expect(consumeRateLimit).toHaveBeenCalledTimes(3);
+    // Plus the two configured Gemini safety windows (hourly + daily).
+    expect(consumeRateLimit).toHaveBeenCalledTimes(5);
     const hourly = vi
       .mocked(consumeRateLimit)
       .mock.calls.find((c) => c[0] === IP_HOURLY_KEY);

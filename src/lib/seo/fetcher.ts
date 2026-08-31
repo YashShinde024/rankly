@@ -16,6 +16,40 @@ const MAX_REDIRECTS = 5;
 const USER_AGENT =
   "RanklyBot/1.0 (+https://rankly.nyxen.in; Website Intelligence & Diagnostic Crawler)";
 
+/**
+ * Reads only the bounded preview needed for robots.txt/sitemap analysis.
+ * Calling Response.text() first would buffer an attacker-controlled auxiliary
+ * document in full and apply AUX_MAX_BYTES only after memory was spent.
+ */
+async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+  if (!response.body || typeof response.body.getReader !== "function") {
+    // Node/undici exposes a stream. This fallback is for non-streaming test
+    // doubles only; production requests take the bounded reader path.
+    return (await response.text()).slice(0, maxBytes);
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (totalBytes < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      const take = Math.min(value.byteLength, maxBytes - totalBytes);
+      chunks.push(value.slice(0, take));
+      totalBytes += take;
+      if (take < value.byteLength || totalBytes === maxBytes) {
+        await reader.cancel();
+        break;
+      }
+    }
+    return Buffer.concat(chunks).toString("utf-8");
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 /** Machine-readable failure categories for production diagnostics. */
 export type NetworkFailureCode =
   | "DNS_FAILURE"
@@ -589,11 +623,11 @@ export async function fetchAuxiliaryFile(
           return { url: currentUrl, status: res.status, content: "", exists: false };
         }
 
-        const text = await res.text();
+        const text = await readBoundedText(res, AUX_MAX_BYTES);
         return {
           url: currentUrl,
           status: res.status,
-          content: text.slice(0, AUX_MAX_BYTES),
+          content: text,
           exists: true,
         };
       } catch (err) {
