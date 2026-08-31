@@ -22,6 +22,9 @@ export function MonetagRouteBoundary() {
       previous !== pathname &&
       isMonetagAllowedPath(previous) !== isMonetagAllowedPath(pathname)
     ) {
+      // Monetag injects route-scoped scripts that cannot be reliably removed
+      // during a client transition. A full reload costs one navigation, but
+      // prevents stale ad state; ad failures remain isolated from auditing.
       window.location.reload();
     }
   }, [pathname]);

@@ -141,7 +141,10 @@ function isTransient(code: NetworkFailureCode, rawCode: string): boolean {
  * classified network diagnostics, one transient retry, timeout limits,
  * and size caps.
  */
-export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
+export async function fetchWebsite(
+  targetUrl: string,
+  opts?: { deadlineMs?: number }
+): Promise<RawFetchResult> {
   const norm = validateAndNormalizeUrl(targetUrl);
   if (!norm.isValid || !norm.normalizedUrl) {
     // Private/loopback/metadata targets are a SECURITY rejection — classified
@@ -161,6 +164,7 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
   let redirectCount = 0;
   const startTime = Date.now();
   let attempt = 0;
+  const remainingMs = () => (opts?.deadlineMs ? opts.deadlineMs - Date.now() : Number.POSITIVE_INFINITY);
 
   while (redirectCount <= MAX_REDIRECTS) {
     const parsed = new URL(currentUrl);
@@ -178,9 +182,14 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
     // The validated records then PIN the actual connection (below) so fresh
     // DNS between this check and connect() cannot redirect us to a private
     // address.
+    let validatedRecords;
     try {
-      await assertResolvableAndSafe(parsed.hostname);
-    } catch {
+      if (remainingMs() <= 0) {
+        throw new FetchError("Request budget exhausted", 408, "The website took too long to respond.", "TIMEOUT");
+      }
+      validatedRecords = await assertResolvableAndSafe(parsed.hostname);
+    } catch (err) {
+      if (err instanceof FetchError) throw err;
       throw new FetchError(
         "Blocked resolved address (SSRF)",
         422,
@@ -190,7 +199,9 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
     }
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    const hopBudget = Math.max(1, Math.min(FETCH_TIMEOUT_MS + BODY_READ_EXTRA_MS, remainingMs()));
+    const timeoutId = setTimeout(() => controller.abort(), hopBudget);
+    const headersTimeoutId = setTimeout(() => controller.abort(), Math.min(FETCH_TIMEOUT_MS, hopBudget));
 
     // DNS-pinned dispatcher: connections may only use addresses resolved and
     // validated for THIS hop. Destroyed when the hop completes (finally).
@@ -208,9 +219,9 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
         redirect: "manual",
         signal: controller.signal,
         cache: "no-store",
-      }));
+      }, validatedRecords));
 
-      clearTimeout(timeoutId);
+      clearTimeout(headersTimeoutId);
 
       // Manual redirects: validate + SSRF-check every hop, block downgrades.
       if ([301, 302, 303, 307, 308].includes(response.status)) {
@@ -313,11 +324,6 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
       // in-flight read() rejects immediately.
       let html = "";
       let totalBytes = 0;
-      const bodyDeadlineId = setTimeout(
-        () => controller.abort(),
-        BODY_READ_EXTRA_MS
-      );
-
       try {
         if (response.body && typeof response.body.getReader === "function") {
           const reader = response.body.getReader();
@@ -363,7 +369,8 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
         }
         throw readErr;
       } finally {
-        clearTimeout(bodyDeadlineId);
+        // Keep timeoutId live through body consumption so headers + body stay
+        // inside this hop's one bounded allocation.
       }
 
       if (!html || html.trim().length === 0) {
@@ -396,6 +403,7 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
       };
     } catch (err: unknown) {
       clearTimeout(timeoutId);
+      clearTimeout(headersTimeoutId);
       if (err instanceof FetchError) throw err;
 
       // SSRF rejection raised while pinning DNS for this hop.
@@ -414,7 +422,7 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
       if (attempt === 0 && isTransient(code, cause.code)) {
         attempt++;
         console.warn(
-          `[fetchWebsite] Transient failure (${cause.code}) on attempt 1 — retrying: ${currentUrl}`
+          `[fetchWebsite] transient retry host=${parsed.hostname} path=${parsed.pathname} code=${cause.code}`
         );
         await new Promise((r) => setTimeout(r, 400));
         continue;
@@ -424,7 +432,8 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
       console.error(
         `[fetchWebsite] Network failure\n` +
           `  host=${parsed.hostname}\n` +
-          `  url=${currentUrl}\n` +
+          `  protocol=${parsed.protocol}\n` +
+          `  path=${parsed.pathname}\n` +
           `  code=${code}\n` +
           `  rawCode=${cause.code}\n` +
           `  syscall=${cause.syscall ?? "-"}\n` +
@@ -439,6 +448,8 @@ export async function fetchWebsite(targetUrl: string): Promise<RawFetchResult> {
         code
       );
     } finally {
+      clearTimeout(timeoutId);
+      clearTimeout(headersTimeoutId);
       // Release the pinned dispatcher's sockets on every exit path
       // (return, redirect-continue, retry-continue, throw).
       void dispatcher?.destroy();
@@ -499,7 +510,8 @@ export async function diagnoseConnectivity(hostname: string): Promise<NetworkFai
  */
 export async function fetchAuxiliaryFile(
   baseUrl: string,
-  path: string
+  path: string,
+  opts?: { deadlineMs?: number }
 ): Promise<AuxiliaryFetchResult> {
   let currentUrl = new URL(path, baseUrl).toString();
   try {
@@ -514,8 +526,12 @@ export async function fetchAuxiliaryFile(
       if (!isIpSafe(parsed.hostname)) {
         return { url: currentUrl, status: 422, content: "", exists: false };
       }
+      let validatedRecords;
       try {
-        await assertResolvableAndSafe(parsed.hostname);
+        if (opts?.deadlineMs && opts.deadlineMs <= Date.now()) {
+          return { url: currentUrl, status: 408, content: "", exists: false };
+        }
+        validatedRecords = await assertResolvableAndSafe(parsed.hostname);
       } catch {
         return { url: currentUrl, status: 422, content: "", exists: false };
       }
@@ -523,9 +539,10 @@ export async function fetchAuxiliaryFile(
       const controller = new AbortController();
       // Header deadline + body grace under ONE controller so a stalled body
       // read is always abortable.
+      const remaining = opts?.deadlineMs ? opts.deadlineMs - Date.now() : Number.POSITIVE_INFINITY;
       const deadline = setTimeout(
         () => controller.abort(),
-        AUX_TIMEOUT_MS + AUX_BODY_EXTRA_MS
+        Math.max(1, Math.min(AUX_TIMEOUT_MS + AUX_BODY_EXTRA_MS, remaining))
       );
 
       // DNS-pinned dispatcher — identical rebinding protection as the main
@@ -539,14 +556,14 @@ export async function fetchAuxiliaryFile(
           signal: controller.signal,
           cache: "no-store",
           redirect: "manual",
-        }));
+        }, validatedRecords));
       } catch (err) {
         clearTimeout(deadline);
         const { code, cause } = classifyNetworkError(err);
         console.warn(
-          `[fetchAuxiliaryFile] ${path} probe failed · url=${currentUrl} · code=${code} · rawCode=${cause.code}`
+          `[fetchAuxiliaryFile] ${path} probe failed · host=${parsed.hostname} path=${parsed.pathname} · code=${code} · rawCode=${cause.code}`
         );
-        return { url: currentUrl, status: 500, content: "", exists: false };
+    return { url: currentUrl, status: 500, content: "", exists: false };
       }
 
       try {
@@ -583,7 +600,7 @@ export async function fetchAuxiliaryFile(
         // Non-fatal by design, but the production log should still say WHY.
         const { code, cause } = classifyNetworkError(err);
         console.warn(
-          `[fetchAuxiliaryFile] ${path} probe failed · url=${currentUrl} · code=${code} · rawCode=${cause.code}`
+          `[fetchAuxiliaryFile] ${path} probe failed · host=${parsed.hostname} path=${parsed.pathname} · code=${code} · rawCode=${cause.code}`
         );
         return { url: currentUrl, status: 500, content: "", exists: false };
       } finally {

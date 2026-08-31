@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isProductionDeployment } from "@/lib/firebase/admin";
-import { consumeRateLimit, rateLimitKey } from "@/lib/firebase/firestore-repo";
+import { consumeRateLimit, refundRateLimit, rateLimitKey } from "@/lib/firebase/firestore-repo";
 import { antiAbuse } from "@/lib/security/rate-limiter";
 
 export const dynamic = "force-dynamic";
@@ -60,6 +60,14 @@ function fallbackConsume(key: string, max: number, windowMs: number): boolean {
   return true;
 }
 
+function fallbackRefund(key: string): void {
+  const hits = fallbackHits.get(key);
+  if (!hits?.length) return;
+  hits.pop();
+  if (hits.length) fallbackHits.set(key, hits);
+  else fallbackHits.delete(key);
+}
+
 export async function POST(req: NextRequest) {
   let body: { action?: unknown; email?: unknown };
   try {
@@ -105,6 +113,7 @@ export async function POST(req: NextRequest) {
   );
 
   let emailAllowed: boolean;
+  let emailReservedInFirestore = false;
   let retryAfter = 0;
   let degraded = false;
 
@@ -125,6 +134,7 @@ export async function POST(req: NextRequest) {
     emailAllowed = fallbackConsume(emailKey, config.maxPerEmailWindow, config.emailWindowMs);
   } else {
     emailAllowed = emailResult.allowed;
+    emailReservedInFirestore = emailResult.allowed;
     retryAfter = emailResult.retryAfterSeconds;
   }
 
@@ -140,10 +150,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const ipResult = await consumeRateLimit(ipKey, config.maxPerIpWindow, config.ipWindowMs);
+  const rollbackEmailReservation = async () => {
+    if (emailReservedInFirestore) await refundRateLimit(emailKey);
+    else if (degraded) fallbackRefund(emailKey);
+  };
+
+  const ipResult = await consumeRateLimit(ipKey, config.maxPerIpWindow, config.ipWindowMs).catch(() => null);
   let ipAllowed: boolean;
   if (ipResult === null) {
     if (isProductionDeployment()) {
+      await rollbackEmailReservation();
       console.error("[auth/gate] Limiter unavailable in production — failing closed.");
       return NextResponse.json(
         {
@@ -162,6 +178,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (!ipAllowed) {
+    await rollbackEmailReservation();
     return NextResponse.json(
       {
         success: false,

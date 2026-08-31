@@ -17,7 +17,6 @@ import { FirebaseAdminUnavailableError } from "@/lib/firebase/admin";
 import {
   saveAuditToFirestore,
   getAuditFromFirestore,
-  recordDomainAuditInFirestore,
   getDomainCooldown,
   DOMAIN_COOLDOWN_MS,
   tryClaimDomainCooldown,
@@ -55,6 +54,20 @@ function generateAuditRef(): string {
 export const maxDuration = 30; // 30s timeout for Vercel Serverless
 export const dynamic = "force-dynamic";
 
+// The platform permits 30 seconds, but this route deliberately stops work
+// before that limit. The final reserve is for the atomic Firestore batch and
+// response serialization; AI is always an optional enhancement.
+const REQUEST_BUDGET_MS = 27_000;
+const PERSISTENCE_RESERVE_MS = 4_500;
+const MIN_AI_BUDGET_MS = 1_500;
+const MAX_AI_BUDGET_MS = 6_500;
+
+class AuditBudgetExceeded extends Error {
+  constructor(readonly stage: string) {
+    super("AUDIT_REQUEST_BUDGET_EXHAUSTED");
+  }
+}
+
 /**
  * Server-side visibility decision shared by every consumer of an existing
  * report: private reports are visible ONLY to their verified owner.
@@ -87,6 +100,11 @@ function rateLimitMessage(limitType: string | undefined): string {
 
 export async function POST(req: NextRequest) {
   let currentStage = "VALIDATING";
+  const deadlineMs = Date.now() + REQUEST_BUDGET_MS;
+  const remainingMs = () => deadlineMs - Date.now();
+  const requireBudget = (stage: string, reserveMs = 0) => {
+    if (remainingMs() <= reserveMs) throw new AuditBudgetExceeded(stage);
+  };
 
   // Entry diagnostics — safe booleans only, pinpoints production 503s fast.
   console.log(
@@ -211,6 +229,7 @@ export async function POST(req: NextRequest) {
   // 4. Authentication context (optional — guests are supported)
   // Admin infrastructure failure → 503, never a misleading 401.
   let authCtx: AuthContext | null = null;
+  let persistenceState: "RESERVATION_PENDING" | "ANALYSIS_COMPLETE" | "PERSISTENCE_COMMITTED" | "VERIFIED" = "RESERVATION_PENDING";
   try {
     authCtx = await verifyAuthToken(req.headers.get("authorization"));
   } catch (err) {
@@ -445,19 +464,20 @@ export async function POST(req: NextRequest) {
       for (const w of reservedWindows) await refundRateLimit(w.key);
       reservedWindows = [];
     }
-    if (geminiConsumedWindows.length > 0) {
-      for (const k of geminiConsumedWindows) await refundRateLimit(k);
-      geminiConsumedWindows = [];
-    }
     if (guestClaimed) {
-      void releaseGuestClaim(guestId!);
+      await releaseGuestClaim(guestId!);
       guestClaimed = false;
     }
     if (cooldownClaim?.claimed) {
-      void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+      await releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
       cooldownClaim = null;
     }
   };
+
+  // Server-generated operation identity is persisted with the domain claim.
+  // It is never client-controlled and remains the audit ID for this operation.
+  const operationAuditId = generateAuditRef();
+  const operationClaimId = randomBytes(12).toString("hex");
 
   // Atomic 7-day cooldown claim (Firestore transaction).
   let cooldownClaim: Awaited<ReturnType<typeof tryClaimDomainCooldown>> | null = null;
@@ -466,6 +486,8 @@ export async function POST(req: NextRequest) {
       cooldownClaim = await tryClaimDomainCooldown(canonicalHostname, {
         viewerUid: authCtx?.uid ?? null,
         bypassCooldown: cooldownBypassRequested,
+        auditId: operationAuditId,
+        claimId: operationClaimId,
       });
     } catch (claimErr) {
       console.error("[POST /api/audit] Cooldown claim failed:", claimErr);
@@ -543,11 +565,11 @@ export async function POST(req: NextRequest) {
   let guestClaimed = false;
   if (!authCtx && guestId && db) {
     try {
-      const claim = await tryClaimGuestAudit(guestId);
+      const claim = await tryClaimGuestAudit(guestId, operationClaimId);
       if (!claim.claimed) {
         antiAbuse.releaseConcurrency();
         if (cooldownClaim?.claimed) {
-          void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+          await releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
           cooldownClaim = null;
         }
         const res = NextResponse.json(
@@ -569,7 +591,7 @@ export async function POST(req: NextRequest) {
       console.error("[POST /api/audit] Guest claim failed:", claimErr);
       antiAbuse.releaseConcurrency();
       if (cooldownClaim?.claimed) {
-        void releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+        await releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
         cooldownClaim = null;
       }
       const failRes = NextResponse.json(
@@ -653,13 +675,15 @@ export async function POST(req: NextRequest) {
     // canonicalHostname remains the cooldown/identity key.
     currentStage = "FETCHING_WEBSITE";
     const targetUrl = validation.fetchUrl ?? validation.normalizedUrl;
-    const fetchResult = await fetchWebsite(targetUrl);
+    requireBudget("FETCHING_WEBSITE", PERSISTENCE_RESERVE_MS);
+    const fetchResult = await fetchWebsite(targetUrl, { deadlineMs });
+    requireBudget("FETCHING_WEBSITE", PERSISTENCE_RESERVE_MS);
 
     // 7. Parallel Probes for robots.txt & sitemap.xml
     const baseUrl = new URL(fetchResult.finalUrl).origin;
     const [robotsTxt, sitemapXml] = await Promise.all([
-      fetchAuxiliaryFile(baseUrl, "/robots.txt"),
-      fetchAuxiliaryFile(baseUrl, "/sitemap.xml"),
+      fetchAuxiliaryFile(baseUrl, "/robots.txt", { deadlineMs }),
+      fetchAuxiliaryFile(baseUrl, "/sitemap.xml", { deadlineMs }),
     ]);
 
     // 8. Cheerio DOM & Signal Parser
@@ -711,7 +735,7 @@ export async function POST(req: NextRequest) {
       }
     );
 
-    // 12. AI Layer (Gemini with Resilient Fallback + hard budget + app safety caps).
+    // 12. AI Layer (Gemini is optional and shares the request deadline).
     // The AI call can never consume the whole Vercel runtime: a bounded
     // timeout falls back to deterministic output instead of failing.
     currentStage = "GENERATING_AI_INSIGHTS";
@@ -740,22 +764,19 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (!geminiSafetyAllowed) {
+    const aiBudgetMs = Math.min(MAX_AI_BUDGET_MS, remainingMs() - PERSISTENCE_RESERVE_MS);
+    if (!geminiSafetyAllowed || aiBudgetMs < MIN_AI_BUDGET_MS) {
       aiInsightResult = generateDeterministicAiFallback(canonicalHostname, overallScore, categories, checks);
     } else {
       try {
-        const AI_BUDGET_MS = 12_000;
-        let aiTimer: ReturnType<typeof setTimeout> | undefined;
-        const aiTimeout = new Promise<never>((_, reject) => {
-          aiTimer = setTimeout(() => reject(new Error("AI_TIMEOUT")), AI_BUDGET_MS);
-        });
+        const aiController = new AbortController();
+        const aiTimer = setTimeout(() => aiController.abort(), aiBudgetMs);
         try {
-          aiInsightResult = await Promise.race([
-            analyzeWithGemini(canonicalHostname, overallScore, categories, checks),
-            aiTimeout,
-          ]);
+          aiInsightResult = await analyzeWithGemini(canonicalHostname, overallScore, categories, checks, {
+            signal: aiController.signal,
+          });
         } finally {
-          if (aiTimer) clearTimeout(aiTimer);
+          clearTimeout(aiTimer);
         }
       } catch (aiErr) {
         console.warn(
@@ -778,7 +799,7 @@ export async function POST(req: NextRequest) {
       now.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false }) +
       " IST";
 
-    const auditId = generateAuditRef();
+    const auditId = operationAuditId;
 
     const report: SeoAuditReport = {
       id: auditId,
@@ -865,6 +886,8 @@ export async function POST(req: NextRequest) {
     // Firebase is not configured. The guest audit is consumed ONLY after a
     // successful, verified save.
     currentStage = "SAVING_REPORT";
+    persistenceState = "ANALYSIS_COMPLETE";
+    requireBudget("SAVING_REPORT", PERSISTENCE_RESERVE_MS);
 
     // VISIBILITY POLICY (server-authoritative, never client-supplied):
     //   Authenticated user reports → PRIVATE BY DEFAULT (owner-only access,
@@ -883,6 +906,7 @@ export async function POST(req: NextRequest) {
       effectiveWebsiteType = effectiveWebsiteType ?? profile?.onboarding.websiteType ?? "saas";
       effectiveGoals = effectiveGoals ?? profile?.onboarding.goals ?? "all";
     }
+    requireBudget("SAVING_REPORT", PERSISTENCE_RESERVE_MS);
 
     try {
       if (db) {
@@ -892,8 +916,9 @@ export async function POST(req: NextRequest) {
           visibility,
           websiteType: effectiveWebsiteType ?? "saas",
           analysisType: effectiveGoals ?? "all",
+          domainAudit: { hostname: canonicalHostname, when: now },
         });
-        await recordDomainAuditInFirestore(canonicalHostname, auditId, now);
+        persistenceState = "PERSISTENCE_COMMITTED";
       } else {
         await auditStore.set(report);
         await antiAbuse.recordDomainAudit(canonicalHostname, auditId);
@@ -903,12 +928,17 @@ export async function POST(req: NextRequest) {
       // Release EVERY claim and refund EVERY reserved window — a persistence
       // failure must not burn the domain slot, guest attempt, or any
       // rate-limit window.
-      await rollbackAll();
+      let definitelyNotCommitted = false;
+      try {
+        definitelyNotCommitted = !(await getAuditFromFirestore(auditId));
+      } catch {}
+      if (definitelyNotCommitted) await rollbackAll();
       const failRes = NextResponse.json(
         {
           success: false,
           stage: "SAVING_REPORT",
-          error: "PERSISTENCE_FAILED",
+          error: definitelyNotCommitted ? "PERSISTENCE_FAILED" : "PERSISTENCE_VERIFY_FAILED",
+          ...(definitelyNotCommitted ? {} : { reportPersisted: true, auditId }),
           message:
             "Your website was analyzed successfully, but Rankly couldn't save the report right now. This is temporary — please try again in a moment.",
         },
@@ -928,12 +958,13 @@ export async function POST(req: NextRequest) {
     }
     if (!saved || saved.overallScore !== report.overallScore) {
       console.error(`[POST /api/audit] Persistence verification failed for ${auditId}`);
-      await rollbackAll();
       const verifyRes = NextResponse.json(
         {
           success: false,
           stage: "SAVING_REPORT",
           error: "PERSISTENCE_VERIFY_FAILED",
+          reportPersisted: true,
+          auditId,
           message:
             "The report was generated but couldn't be verified in storage. Please try again in a moment.",
         },
@@ -942,6 +973,7 @@ export async function POST(req: NextRequest) {
       if (guestId) attachGuestCookie(verifyRes, guestId);
       return verifyRes;
     }
+    persistenceState = "VERIFIED";
 
     // 16. Success — only NOW convert the pending guest claim into real usage,
     // VERIFIED by read-back. A failed finalization must never be reported as a
@@ -990,7 +1022,21 @@ export async function POST(req: NextRequest) {
     // Release ALL claims and refund ALL reserved windows — failed audits must
     // not permanently burn the domain's cooldown slot, the guest's free
     // attempt, or any rate-limit window.
-    await rollbackAll();
+    if (persistenceState !== "PERSISTENCE_COMMITTED" && persistenceState !== "VERIFIED") {
+      await rollbackAll();
+    }
+
+    if (err instanceof AuditBudgetExceeded) {
+      return NextResponse.json(
+        {
+          success: false,
+          stage: err.stage,
+          error: "TIMEOUT",
+          message: "The website took too long to respond. Please try again shortly.",
+        },
+        { status: 408 }
+      );
+    }
 
     if (err instanceof FetchError) {
       // internalCode gives production logs a stable, searchable category

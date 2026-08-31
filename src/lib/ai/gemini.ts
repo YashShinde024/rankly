@@ -124,14 +124,14 @@ export function generateDeterministicAiFallback(
 /**
  * Server-side Gemini AI caller. Strictly returns structured recommendations with suggested copy.
  */
-/** Hard wall-clock budget for one Gemini request. Never configurable above this. */
-const GEMINI_TIMEOUT_MS = 12_000;
+/** The caller supplies the single authoritative request-level AI deadline. */
 
 export async function analyzeWithGemini(
   domain: string,
   overallScore: number,
   categories: Record<AuditCategory, CategoryScore>,
-  checks: AuditCheck[]
+  checks: AuditCheck[],
+  opts?: { signal?: AbortSignal }
 ): Promise<{
   aiInsight: SeoAuditReport["aiInsight"];
   recommendations: AiRecommendation[];
@@ -146,24 +146,10 @@ export async function analyzeWithGemini(
   // a race guarantees this function returns within GEMINI_TIMEOUT_MS even if
   // the SDK ignores the signal. Timeout → deterministic fallback, never a
   // failed audit.
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
   try {
-    return await Promise.race([
-      runGemini(domain, overallScore, categories, checks, apiKey, controller.signal),
-      new Promise<{ aiInsight: SeoAuditReport["aiInsight"]; recommendations: AiRecommendation[] }>(
-        (_, reject) => {
-          setTimeout(
-            () => reject(new Error("GEMINI_BUDGET_EXCEEDED")),
-            GEMINI_TIMEOUT_MS + 500
-          );
-        }
-      ),
-    ]);
+    return await runGemini(domain, overallScore, categories, checks, apiKey, opts?.signal);
   } catch {
     return generateDeterministicAiFallback(domain, overallScore, categories, checks);
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -173,7 +159,7 @@ async function runGemini(
   categories: Record<AuditCategory, CategoryScore>,
   checks: AuditCheck[],
   apiKey: string,
-  signal: AbortSignal
+  signal?: AbortSignal
 ): Promise<{
   aiInsight: SeoAuditReport["aiInsight"];
   recommendations: AiRecommendation[];
