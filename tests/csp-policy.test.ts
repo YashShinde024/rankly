@@ -5,9 +5,11 @@ import { proxy } from "../src/proxy";
 import {
   buildContentSecurityPolicy,
   CSP_NONCE_HEADER,
+  CSP_PATHNAME_HEADER,
   FIREBASE_AUTH_CONNECT_ORIGINS,
   FIREBASE_AUTH_FRAME_ORIGINS,
   GOOGLE_IMAGE_ORIGINS,
+  MONETAG_CONNECT_ORIGINS,
   MONETAG_SCRIPT_ORIGIN,
 } from "../src/lib/csp/policy";
 
@@ -70,7 +72,12 @@ describe("buildContentSecurityPolicy", () => {
 
   it("uses a self-only default and explicitly lists the enabled Firebase/Google resources", () => {
     expect(prod).toContain("default-src 'self'");
-    expect(prod).toContain(`connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")}`);
+    expect(prod).toContain(
+      `connect-src 'self' ${[
+        ...FIREBASE_AUTH_CONNECT_ORIGINS,
+        ...MONETAG_CONNECT_ORIGINS,
+      ].join(" ")}`
+    );
     expect(prod).toContain(`img-src 'self' blob: data: ${GOOGLE_IMAGE_ORIGINS.join(" ")}`);
     expect(prod).toContain(`frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")}`);
     expect(prod).not.toMatch(/(?:connect-src|img-src|frame-src)[^;]*\*/);
@@ -88,6 +95,10 @@ describe("buildContentSecurityPolicy", () => {
     expect(CSP_NONCE_HEADER).toBe("x-nonce");
   });
 
+  it("uses a Proxy-owned pathname header to scope the head script", () => {
+    expect(CSP_PATHNAME_HEADER).toBe("x-rankly-pathname");
+  });
+
   it("produces a single-line header value (no raw newlines)", () => {
     expect(prod).not.toContain("\n");
     expect(prod.trim()).toBe(prod);
@@ -99,6 +110,7 @@ describe("CSP proxy", () => {
     const response = proxy(new NextRequest("https://rankly.nyxen.in/"));
     const responsePolicy = response.headers.get("Content-Security-Policy");
     const requestPolicy = response.headers.get("x-middleware-request-content-security-policy");
+    const requestPath = response.headers.get("x-middleware-request-x-rankly-pathname");
 
     expect(responsePolicy).toContain("default-src 'self'");
     expect(responsePolicy).toMatch(/'nonce-[A-Za-z0-9+/=]+'/);
@@ -107,5 +119,6 @@ describe("CSP proxy", () => {
     // stamps its inline hydration/runtime scripts.
     expect(requestPolicy).toContain("'nonce-");
     expect(requestPolicy).toBe(responsePolicy);
+    expect(requestPath).toBe("/");
   });
 });

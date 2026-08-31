@@ -40,8 +40,20 @@
  */
 import "server-only";
 
+export { isMonetagAllowedPath } from "@/lib/monetag/routes";
+
 /** Monetag tag host — kept as a legacy-parser fallback; modern browsers rely on nonce + strict-dynamic propagation. */
 export const MONETAG_SCRIPT_ORIGIN = "https://nap5k.com";
+
+/**
+ * Exact provider endpoints observed in production-browser CSP reports while
+ * the configured Monetag tag initialized. They are connect-src only; dynamic
+ * provider scripts remain covered by the nonce + strict-dynamic model.
+ */
+export const MONETAG_CONNECT_ORIGINS = [
+  "https://my.rtmark.net",
+  "https://jhnwr.com",
+] as const;
 
 /** Exact Firebase/Google origins used by the enabled web-auth flows. */
 export const FIREBASE_AUTH_CONNECT_ORIGINS = [
@@ -66,6 +78,9 @@ export const GOOGLE_IMAGE_ORIGINS = [
 
 /** Request header Proxy uses to hand the nonce to server components. */
 export const CSP_NONCE_HEADER = "x-nonce";
+
+/** Internal request header set by Proxy; never trusted from the browser. */
+export const CSP_PATHNAME_HEADER = "x-rankly-pathname";
 
 /**
  * Builds the CSP header value for one request.
@@ -92,7 +107,10 @@ export function buildContentSecurityPolicy(nonce: string, isDev: boolean): strin
     // React inline style attributes (style={{…}}) and Next.js inline <style>
     // require 'unsafe-inline' for styles. Only script-src is nonce-gated.
     "style-src 'self' 'unsafe-inline'",
-    `connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")}`,
+    `connect-src 'self' ${[
+      ...FIREBASE_AUTH_CONNECT_ORIGINS,
+      ...MONETAG_CONNECT_ORIGINS,
+    ].join(" ")}`,
     `img-src 'self' blob: data: ${GOOGLE_IMAGE_ORIGINS.join(" ")}`,
     "font-src 'self'",
     `frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")}`,
