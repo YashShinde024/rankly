@@ -140,6 +140,7 @@ export function HeroSection() {
         createdAt?: string | null;
         limitType?: string;
         retryAfter?: number;
+        reportPersisted?: boolean;
       } | null = null;
       try {
         data = await response.json();
@@ -194,6 +195,18 @@ export function HeroSection() {
           setFinalizeInfo({
             auditId: data.auditId,
             message: data.message || "Your report was saved, but your free-report status couldn't be confirmed.",
+          });
+          return;
+        }
+
+        if (
+          response.status === 503 &&
+          data?.error === "PERSISTENCE_VERIFY_FAILED" &&
+          data.auditId
+        ) {
+          setFinalizeInfo({
+            auditId: data.auditId,
+            message: data.message || "Your report may be saved. Open it instead of analyzing again.",
           });
           return;
         }

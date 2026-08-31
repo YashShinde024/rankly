@@ -44,6 +44,15 @@ afterEach(() => {
 });
 
 describe("fetchWebsite response-type matrix", () => {
+  it("honors an exhausted request-level deadline before connecting", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      fetchWebsite("https://example.com", { deadlineMs: Date.now() - 1 })
+    ).rejects.toMatchObject({ internalCode: "TIMEOUT", statusCode: 408 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("returns a result for 200 HTML", async () => {
     vi.stubGlobal(
       "fetch",

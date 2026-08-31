@@ -89,13 +89,18 @@ export function createPinnedDispatcher(validated: ResolvedAddress[]): Dispatcher
  */
 export async function fetchWithPinnedDns(
   url: string,
-  init: RequestInit & { dispatcher?: unknown } = {}
+  init: RequestInit & { dispatcher?: unknown } = {},
+  validatedRecords?: ResolvedAddress[]
 ): Promise<{ response: Response; dispatcher: Dispatcher }> {
   const parsed = new URL(url);
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
 
   let records: ResolvedAddress[];
-  if (dns.promises && !net_isIP(hostname)) {
+  if (validatedRecords?.length) {
+    // Reuse the exact records already resolved and validated for this hop.
+    // A fresh lookup here would re-open the DNS-rebinding race.
+    records = validatedRecords;
+  } else if (dns.promises && !net_isIP(hostname)) {
     const resolved = await dns.promises.lookup(hostname, { all: true, verbatim: true });
     records = resolved.map((r) => ({ address: r.address, family: r.family === 6 ? 6 : 4 }));
   } else {

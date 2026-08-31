@@ -155,6 +155,8 @@ export async function saveAuditToFirestore(
     visibility: AuditVisibility;
     websiteType: string;
     analysisType: string;
+    /** When present, report + domain cooldown transition commit together. */
+    domainAudit?: { hostname: string; when: Date };
   }
 ): Promise<void> {
   const db = getAdminDb();
@@ -163,7 +165,7 @@ export async function saveAuditToFirestore(
   const now = new Date();
   const docRef = db.collection("audits").doc(report.id);
 
-  await docRef.set({
+  const auditDocument = {
     auditId: report.id,
     auditCode: report.id,
     hostname: extractCanonicalHostname(report.domain),
@@ -214,7 +216,33 @@ export async function saveAuditToFirestore(
       const expiresAt = reportExpiryFor(opts.userId, now);
       return expiresAt ? { expiresAt, retention: RETENTION_POLICY } : {};
     })(),
-  });
+  };
+
+  if (opts.domainAudit) {
+    const canonical = extractCanonicalHostname(opts.domainAudit.hostname);
+    if (!canonical) throw new Error("INVALID_HOSTNAME");
+    const when = opts.domainAudit.when;
+    const batch = db.batch();
+    batch.set(docRef, auditDocument);
+    batch.set(
+      db.collection("domains").doc(canonical),
+      {
+        hostname: canonical,
+        latestAuditId: report.id,
+        lastAuditAt: when,
+        nextAllowedAt: new Date(when.getTime() + DOMAIN_COOLDOWN_MS),
+        pendingClaim: false,
+        pendingSince: FieldValue.delete(),
+        pendingAuditId: FieldValue.delete(),
+        claimId: FieldValue.delete(),
+      },
+      { merge: true }
+    );
+    await batch.commit();
+    return;
+  }
+
+  await docRef.set(auditDocument);
 }
 
 export interface FetchedAudit {
@@ -461,8 +489,9 @@ export const CLAIM_SAFETY_WINDOW_MS = 3 * 60 * 1000; // 3 minutes
  * Failures therefore never consume the guest's single audit (§2).
  */
 export async function tryClaimGuestAudit(
-  guestId: string
-): Promise<{ claimed: true } | { claimed: false; used: boolean }> {
+  guestId: string,
+  claimId?: string
+): Promise<{ claimed: true; claimId?: string } | { claimed: false; used: boolean }> {
   const db = requireDb();
   const ref = db.collection("guests").doc(guestId);
   return db.runTransaction(async (tx) => {
@@ -495,13 +524,14 @@ export async function tryClaimGuestAudit(
       ref,
       {
         pendingClaim: true,
+        ...(claimId ? { claimId } : {}),
         auditUsed: false,
         pendingSince: now,
         updatedAt: now,
       },
       { merge: true }
     );
-    return { claimed: true };
+    return { claimed: true, ...(claimId ? { claimId } : {}) };
   });
 }
 
@@ -646,9 +676,9 @@ export async function recordDomainAuditInFirestore(
  */
 export async function tryClaimDomainCooldown(
   hostname: string,
-  opts?: { viewerUid?: string | null; bypassCooldown?: boolean }
+  opts?: { viewerUid?: string | null; bypassCooldown?: boolean; auditId?: string; claimId?: string }
 ): Promise<
-  | { claimed: true; previous: { latestAuditId: string | null; lastAuditAtMs: number } | null }
+  | { claimed: true; previous: { latestAuditId: string | null; lastAuditAtMs: number } | null; claimId?: string }
   | { claimed: false; existingAuditId: string | null }
 > {
   const db = getAdminDb();
@@ -743,10 +773,12 @@ export async function tryClaimDomainCooldown(
         nextAllowedAt: new Date(Date.now() + DOMAIN_COOLDOWN_MS),
         pendingClaim: true,
         pendingSince: new Date(),
+        ...(opts?.auditId ? { pendingAuditId: opts.auditId } : {}),
+        ...(opts?.claimId ? { claimId: opts.claimId } : {}),
       },
       { merge: false }
     );
-    return { claimed: true, previous };
+    return { claimed: true, previous, ...(opts?.claimId ? { claimId: opts.claimId } : {}) };
   });
 }
 
