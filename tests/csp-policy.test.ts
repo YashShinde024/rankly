@@ -9,9 +9,6 @@ import {
   FIREBASE_AUTH_CONNECT_ORIGINS,
   FIREBASE_AUTH_FRAME_ORIGINS,
   GOOGLE_IMAGE_ORIGINS,
-  MONETAG_CONNECT_ORIGINS,
-  MONETAG_IMAGE_ORIGINS,
-  MONETAG_SCRIPT_ORIGIN,
 } from "../src/lib/csp/policy";
 
 const NONCE = "unit-test-nonce-abcdef123456==";
@@ -24,24 +21,22 @@ describe("buildContentSecurityPolicy", () => {
     expect(prod).toContain(`'nonce-${NONCE}'`);
   });
 
-  it("uses strict-dynamic so provider-injected scripts propagate trust", () => {
+  it("uses strict-dynamic so trusted scripts propagate execution", () => {
     expect(prod).toContain("'strict-dynamic'");
   });
 
-  it("allows the Monetag tag origin", () => {
-    expect(prod).toContain(MONETAG_SCRIPT_ORIGIN);
-  });
-
-  it("keeps only the Monetag origin — no wildcards or broad sources in script-src", () => {
+  it("does not allowlist any ad origins in script-src — no wildcards or broad sources", () => {
     const scriptSrc = prod.split("; ").find((d) => d.startsWith("script-src"))!;
     // No wildcard protocol/host anywhere in the policy.
     expect(prod).not.toMatch(/https?:\*/);
     expect(prod).not.toContain("*");
-    // Only ONE host origin is allowlisted (Monetag's tag host).
+    // No third-party ad script hosts in script-src
     const hostSources = scriptSrc
       .split(" ")
       .filter((s) => s.startsWith("https://") || s.startsWith("http://"));
-    expect(hostSources).toEqual([MONETAG_SCRIPT_ORIGIN]);
+    expect(hostSources).toEqual([]);
+    expect(prod).not.toContain("n6wxm.com");
+    expect(prod).not.toContain("nap5k.com");
   });
 
   it("never allows unsafe-inline for scripts", () => {
@@ -74,34 +69,22 @@ describe("buildContentSecurityPolicy", () => {
   it("uses a self-only default and explicitly lists the enabled Firebase/Google resources", () => {
     expect(prod).toContain("default-src 'self'");
     expect(prod).toContain(
-      `connect-src 'self' ${[
-        ...FIREBASE_AUTH_CONNECT_ORIGINS,
-        ...MONETAG_CONNECT_ORIGINS,
-      ].join(" ")}`
+      `connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")}`
     );
     expect(prod).toContain(
-      `img-src 'self' blob: data: ${[
-        ...GOOGLE_IMAGE_ORIGINS,
-        ...MONETAG_IMAGE_ORIGINS,
-      ].join(" ")}`
+      `img-src 'self' blob: data: ${GOOGLE_IMAGE_ORIGINS.join(" ")}`
     );
     expect(prod).toContain(`frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")}`);
     expect(prod).not.toMatch(/(?:connect-src|img-src|frame-src)[^;]*\*/);
 
-    // New Vignette script origin and runtime connect origins are present
-    expect(prod).toContain("https://n6wxm.com");
-    const connectSrc = prod.split("; ").find((d) => d.startsWith("connect-src"))!;
-    expect(connectSrc).toContain("https://my.rtmark.net");
-    expect(connectSrc).toContain("https://ldrws.com");
-    expect(connectSrc).toContain("https://aichouphaugn.com");
-
-    const imgSrc = prod.split("; ").find((d) => d.startsWith("img-src"))!;
-    expect(imgSrc).toContain("https://aichouphaugn.com");
-
-    // Obsolete IPP-specific origins are removed from policy
-    expect(prod).not.toContain("https://nap5k.com");
-    expect(prod).not.toContain("https://jhnwr.com");
-    expect(prod).not.toContain("https://fleraprt.com");
+    // Monetag and all ad networks completely absent from policy
+    expect(prod).not.toContain("n6wxm.com");
+    expect(prod).not.toContain("rtmark.net");
+    expect(prod).not.toContain("ldrws.com");
+    expect(prod).not.toContain("aichouphaugn.com");
+    expect(prod).not.toContain("nap5k.com");
+    expect(prod).not.toContain("jhnwr.com");
+    expect(prod).not.toContain("fleraprt.com");
   });
 
   it("does NOT allowlist Cloudflare Insights (edge-injected by the zone, blocked by design under strict-dynamic)", () => {

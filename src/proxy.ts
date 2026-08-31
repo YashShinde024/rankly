@@ -26,8 +26,7 @@ export function proxy(request: NextRequest) {
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set(CSP_NONCE_HEADER, nonce);
-  // RootLayout needs the requested document path to scope the head-only
-  // Monetag tag. This overwrites any browser-supplied value.
+  // Internal request pathname header. This overwrites any browser-supplied value.
   requestHeaders.set(CSP_PATHNAME_HEADER, request.nextUrl.pathname);
   requestHeaders.set("Content-Security-Policy", csp);
 
