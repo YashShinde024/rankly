@@ -43,27 +43,21 @@ import "server-only";
 export { isMonetagAllowedPath } from "@/lib/monetag/routes";
 
 /** Monetag tag host — kept as a legacy-parser fallback; modern browsers rely on nonce + strict-dynamic propagation. */
-export const MONETAG_SCRIPT_ORIGIN = "https://nap5k.com";
+export const MONETAG_SCRIPT_ORIGIN = "https://n6wxm.com";
 
 /**
- * Exact provider endpoints observed in production-browser CSP reports while
- * the configured Monetag tag initialized:
- * - fleraprt.com: Monetag logging / telemetry connections (connect-src only)
- * - aichouphaugn.com: Monetag creative image delivery (img-src) and runtime connection (connect-src)
+ * Exact provider endpoints for Monetag Vignette integration:
+ * - my.rtmark.net: Monetag user ID / sync runtime connection (connect-src)
+ * - ldrws.com: Monetag Vignette runtime auction/telemetry endpoint (connect-src)
  *
- * Dynamic provider scripts remain covered by the nonce + strict-dynamic model.
- * These are provider origins observed for the active zone during production verification.
+ * Dynamic provider scripts and runtime connections remain covered by the nonce + strict-dynamic model.
  */
 export const MONETAG_CONNECT_ORIGINS = [
   "https://my.rtmark.net",
-  "https://jhnwr.com",
-  "https://fleraprt.com",
-  "https://aichouphaugn.com",
+  "https://ldrws.com",
 ] as const;
 
-export const MONETAG_IMAGE_ORIGINS = [
-  "https://aichouphaugn.com",
-] as const;
+export const MONETAG_IMAGE_ORIGINS: readonly string[] = [] as const;
 
 /** Exact Firebase/Google origins used by the enabled web-auth flows. */
 export const FIREBASE_AUTH_CONNECT_ORIGINS = [

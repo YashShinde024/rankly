@@ -27,9 +27,12 @@ describe("Monetag integration", () => {
     expect(layoutSource).toContain('src={MONETAG_SCRIPT_SRC}');
     expect(layoutSource).toContain('strategy="beforeInteractive"');
     expect(layoutSource).toContain('data-zone={MONETAG_ZONE}');
-    expect(layoutSource).toContain('data-cfasync="false"');
-    expect(source).toContain('const MONETAG_SCRIPT_SRC = "https://nap5k.com/tag.min.js"');
-    expect(source).toContain('const MONETAG_ZONE = "11688447"');
+    expect(source).toContain('const MONETAG_SCRIPT_SRC = "https://n6wxm.com/vignette.min.js"');
+    expect(source).toContain('const MONETAG_ZONE = "11697149"');
+    expect(source).not.toContain("nap5k.com");
+    expect(source).not.toContain("11688447");
+    expect(layoutSource).not.toContain("nap5k.com");
+    expect(layoutSource).not.toContain("11688447");
   });
 
   it("keeps the script outside React-owned ad markup and has no imperative injection model", () => {

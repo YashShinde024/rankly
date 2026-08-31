@@ -71,7 +71,7 @@ describe("buildContentSecurityPolicy", () => {
     expect(prod).toContain("style-src 'self' 'unsafe-inline'");
   });
 
-  it("uses a self-only default and explicitly lists the enabled Firebase/Google/Monetag resources", () => {
+  it("uses a self-only default and explicitly lists the enabled Firebase/Google resources", () => {
     expect(prod).toContain("default-src 'self'");
     expect(prod).toContain(
       `connect-src 'self' ${[
@@ -88,20 +88,17 @@ describe("buildContentSecurityPolicy", () => {
     expect(prod).toContain(`frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")}`);
     expect(prod).not.toMatch(/(?:connect-src|img-src|frame-src)[^;]*\*/);
 
-    // Explicit verification of Monetag connect-src origins
+    // New Vignette script origin and runtime connect origins are present
+    expect(prod).toContain("https://n6wxm.com");
     const connectSrc = prod.split("; ").find((d) => d.startsWith("connect-src"))!;
-    expect(connectSrc).toContain("https://fleraprt.com");
-    expect(connectSrc).toContain("https://aichouphaugn.com");
     expect(connectSrc).toContain("https://my.rtmark.net");
-    expect(connectSrc).toContain("https://jhnwr.com");
+    expect(connectSrc).toContain("https://ldrws.com");
 
-    // Script origin remains
-    expect(prod).toContain("https://nap5k.com");
-
-    // Explicit verification of Monetag img-src origins
-    const imgSrc = prod.split("; ").find((d) => d.startsWith("img-src"))!;
-    expect(imgSrc).toContain("https://aichouphaugn.com");
-    expect(imgSrc).not.toContain("https://fleraprt.com");
+    // Obsolete IPP-specific origins are removed from policy
+    expect(prod).not.toContain("https://nap5k.com");
+    expect(prod).not.toContain("https://jhnwr.com");
+    expect(prod).not.toContain("https://fleraprt.com");
+    expect(prod).not.toContain("https://aichouphaugn.com");
   });
 
   it("does NOT allowlist Cloudflare Insights (edge-injected by the zone, blocked by design under strict-dynamic)", () => {
