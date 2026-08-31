@@ -2,59 +2,60 @@
 import { describe, it, expect } from "vitest";
 import fs from "fs";
 import path from "path";
+import { isMonetagAllowedPath } from "@/lib/monetag/routes";
 
-/**
- * Monetag route-exclusion guard (structural).
- *
- * Monetag must stay limited to the content surfaces — the homepage, blog
- * posts, and the resources index — and must NEVER be mounted on product or
- * account surfaces where ad execution would be intrusive or problematic:
- * audit/report pages, my-reports, account, onboarding, auth pages, and API
- * routes.
- */
-describe("MonetagAd route exclusion", () => {
-  const appDir = path.resolve(__dirname, "../src/app");
-
-  /** Collect every page/route file under src/app. */
-  function collectFiles(dir: string, out: string[] = []): string[] {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) collectFiles(full, out);
-      else if (/\.tsx$/.test(entry.name)) out.push(full);
-    }
-    return out;
-  }
-
-  const FORBIDDEN = [
-    /^audit(\/|$)/, // audit list + /audit/[id] reports
-    /^my-reports(\/|$)/,
-    /^account(\/|$)/,
-    /^onboarding(\/|$)/,
-    /^login(\/|$)/,
-    /^signup(\/|$)/,
-    /^auth(\/|$)/,
-    /^api(\/|$)/,
-  ];
-
-  function routeOf(file: string): string {
-    const rel = path.relative(appDir, file).replace(/\\+/g, "/");
-    const withoutPage = rel === "page.tsx" ? "" : rel.replace(/\/page\.tsx$/, "");
-    return withoutPage === "" ? "/" : `/${withoutPage}/`;
-  }
-
-  it("MonetagAd is mounted on exactly the allowed content surfaces", () => {
-    const all = collectFiles(appDir).filter((f) => !f.includes("csp-report"));
-    const mounters = all.filter((f) => fs.readFileSync(f, "utf-8").includes("<MonetagAd"));
-    const routes = mounters.map(routeOf).sort();
-    expect(routes).toEqual(["/", "/blog/[slug]/", "/resources/"]);
+describe("Monetag route exclusion", () => {
+  it("permits exactly the public content routes", () => {
+    expect(isMonetagAllowedPath("/")).toBe(true);
+    expect(isMonetagAllowedPath("/blog/a-real-post")).toBe(true);
+    expect(isMonetagAllowedPath("/resources")).toBe(true);
+    expect(isMonetagAllowedPath("/blog")).toBe(false);
   });
 
-  it("MonetagAd is never mounted on product/account/auth/api surfaces", () => {
-    const all = collectFiles(appDir);
-    const offenders = all.filter((f) => {
-      const route = routeOf(f);
-      return FORBIDDEN.some((re) => re.test(route)) && fs.readFileSync(f, "utf-8").includes("MonetagAd");
-    });
-    expect(offenders).toEqual([]);
+  it("never permits product, account, auth, or API routes", () => {
+    for (const pathname of [
+      "/audit/example",
+      "/my-reports",
+      "/account",
+      "/onboarding",
+      "/login",
+      "/signup",
+      "/auth/callback",
+      "/api/audit/example",
+    ]) {
+      expect(isMonetagAllowedPath(pathname)).toBe(false);
+    }
+  });
+
+  it("keeps the single document-level loader in RootLayout, not page markup", () => {
+    const root = path.resolve(__dirname, "../src/app/layout.tsx");
+    const appDir = path.resolve(__dirname, "../src/app");
+    const rootSource = fs.readFileSync(root, "utf-8");
+
+    expect(rootSource).toContain("strategy=\"beforeInteractive\"");
+    expect(rootSource).toContain("isMonetagAllowedPath");
+    expect(rootSource).toContain("<MonetagRouteBoundary />");
+
+    const pageFiles = [
+      path.join(appDir, "page.tsx"),
+      path.join(appDir, "blog", "[slug]", "page.tsx"),
+      path.join(appDir, "resources", "page.tsx"),
+    ];
+    for (const page of pageFiles) {
+      expect(fs.readFileSync(page, "utf-8")).not.toContain("<MonetagScript");
+    }
+  });
+
+  it("uses a document navigation when a client transition crosses the ad boundary", () => {
+    const boundary = path.resolve(
+      __dirname,
+      "../src/components/ads/monetag-route-boundary.tsx"
+    );
+    const source = fs.readFileSync(boundary, "utf-8");
+
+    expect(source).toContain("window.location.reload()");
+    expect(source).toContain("isMonetagAllowedPath(previous) !== isMonetagAllowedPath(pathname)");
+    expect(source).not.toContain("createElement");
+    expect(source).not.toContain("appendChild");
   });
 });

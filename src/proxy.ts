@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { buildContentSecurityPolicy, CSP_NONCE_HEADER } from "@/lib/csp/policy";
+import {
+  buildContentSecurityPolicy,
+  CSP_NONCE_HEADER,
+  CSP_PATHNAME_HEADER,
+} from "@/lib/csp/policy";
 
 /**
  * Per-request Content-Security-Policy with a nonce (Next.js App Router).
@@ -22,6 +26,9 @@ export function proxy(request: NextRequest) {
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set(CSP_NONCE_HEADER, nonce);
+  // RootLayout needs the requested document path to scope the head-only
+  // Monetag tag. This overwrites any browser-supplied value.
+  requestHeaders.set(CSP_PATHNAME_HEADER, request.nextUrl.pathname);
   requestHeaders.set("Content-Security-Policy", csp);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
