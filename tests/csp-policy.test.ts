@@ -93,12 +93,15 @@ describe("buildContentSecurityPolicy", () => {
     const connectSrc = prod.split("; ").find((d) => d.startsWith("connect-src"))!;
     expect(connectSrc).toContain("https://my.rtmark.net");
     expect(connectSrc).toContain("https://ldrws.com");
+    expect(connectSrc).toContain("https://aichouphaugn.com");
+
+    const imgSrc = prod.split("; ").find((d) => d.startsWith("img-src"))!;
+    expect(imgSrc).toContain("https://aichouphaugn.com");
 
     // Obsolete IPP-specific origins are removed from policy
     expect(prod).not.toContain("https://nap5k.com");
     expect(prod).not.toContain("https://jhnwr.com");
     expect(prod).not.toContain("https://fleraprt.com");
-    expect(prod).not.toContain("https://aichouphaugn.com");
   });
 
   it("does NOT allowlist Cloudflare Insights (edge-injected by the zone, blocked by design under strict-dynamic)", () => {
