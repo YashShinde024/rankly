@@ -49,15 +49,19 @@ export const MONETAG_SCRIPT_ORIGIN = "https://n6wxm.com";
  * Exact provider endpoints for Monetag Vignette integration:
  * - my.rtmark.net: Monetag user ID / sync runtime connection (connect-src)
  * - ldrws.com: Monetag Vignette runtime auction/telemetry endpoint (connect-src)
+ * - aichouphaugn.com: Observed Vignette creative origin captured from production browser requests for zone 11697149 (img-src and connect-src runtime connection)
  *
  * Dynamic provider scripts and runtime connections remain covered by the nonce + strict-dynamic model.
  */
 export const MONETAG_CONNECT_ORIGINS = [
   "https://my.rtmark.net",
   "https://ldrws.com",
+  "https://aichouphaugn.com",
 ] as const;
 
-export const MONETAG_IMAGE_ORIGINS: readonly string[] = [] as const;
+export const MONETAG_IMAGE_ORIGINS = [
+  "https://aichouphaugn.com",
+] as const;
 
 /** Exact Firebase/Google origins used by the enabled web-auth flows. */
 export const FIREBASE_AUTH_CONNECT_ORIGINS = [
