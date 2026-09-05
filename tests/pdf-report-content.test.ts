@@ -329,7 +329,7 @@ describe("full detailed PDF export", () => {
 describe("Rankly certification eligibility", () => {
   const perfect: SeoAuditReport = { ...FULL_REPORT, overallScore: 100 };
 
-  it("renders the certification section and cover mark for an exact 100/100 score", () => {
+  it("renders the certification section and cover mark for a 100/100 score", () => {
     expect(isRanklyCertified(perfect)).toBe(true);
     const html = generateAuditPdfHtml(perfect);
     expect(html).toContain("RANKLY CERTIFIED");
@@ -341,18 +341,37 @@ describe("Rankly certification eligibility", () => {
     expect(html).toContain("Rankly Certification");
   });
 
-  it("does NOT certify a report scoring 99", () => {
+  it("certifies a report scoring 96", () => {
+    const report = { ...FULL_REPORT, overallScore: 96 };
+    expect(isRanklyCertified(report)).toBe(true);
+    const html = generateAuditPdfHtml(report);
+    expect(html).toContain("RANKLY CERTIFIED");
+    expect(html).toContain("96/100");
+    expect(html).not.toContain("perfect 100/100");
+  });
+
+  it("certifies a report scoring 99", () => {
     const report = { ...FULL_REPORT, overallScore: 99 };
-    expect(isRanklyCertified(report)).toBe(false);
+    expect(isRanklyCertified(report)).toBe(true);
     const html = generateAuditPdfHtml(report);
-    expect(html).not.toContain("RANKLY CERTIFIED");
-    expect(html).not.toContain("Certified for Exceptional");
-    expect(html).not.toContain("Rankly Certification");
-    expect(html).not.toContain("rkl-seal-arc");
+    expect(html).toContain("RANKLY CERTIFIED");
+    expect(html).toContain("99/100");
   });
 
-  it("does NOT certify a report scoring 99.9 (no rounding up)", () => {
+  it("certifies a report scoring 99.9 (strict comparison, no rounding involved)", () => {
     const report = { ...FULL_REPORT, overallScore: 99.9 };
+    expect(isRanklyCertified(report)).toBe(true);
+    expect(generateAuditPdfHtml(report)).toContain("RANKLY CERTIFIED");
+  });
+
+  it("certifies a report scoring 95.1", () => {
+    const report = { ...FULL_REPORT, overallScore: 95.1 };
+    expect(isRanklyCertified(report)).toBe(true);
+    expect(generateAuditPdfHtml(report)).toContain("RANKLY CERTIFIED");
+  });
+
+  it("does NOT certify a report scoring exactly 95", () => {
+    const report = { ...FULL_REPORT, overallScore: 95 };
     expect(isRanklyCertified(report)).toBe(false);
     const html = generateAuditPdfHtml(report);
     expect(html).not.toContain("RANKLY CERTIFIED");
@@ -361,7 +380,7 @@ describe("Rankly certification eligibility", () => {
     expect(html).not.toContain("rkl-seal-arc");
   });
 
-  it("certification text and mark are absent from ordinary non-100 reports", () => {
+  it("certification text and mark are absent from ordinary non-qualifying reports", () => {
     const html = generateAuditPdfHtml(FULL_REPORT); // overallScore 78
     expect(html).not.toContain("RANKLY CERTIFIED");
     expect(html).not.toContain("Certified for Exceptional");

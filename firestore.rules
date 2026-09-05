@@ -66,6 +66,24 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ---- certifications/{auditId} ---------------------------------------
+    // Rankly certification records (public-audit score summaries only — no
+    // PII, no tokens, no findings). Written exclusively by the Admin SDK in
+    // the audit-completion path; reads are mediated by API routes and server
+    // pages that revalidate against the authoritative audit every time.
+    match /certifications/{auditId} {
+      allow read, write: if false;
+    }
+
+    // ---- leaderboard/{domain} -------------------------------------------
+    // One canonical public row per certified domain (safe summary fields
+    // only). Server-only writes; public reads go through API routes and
+    // server pages, never direct client access (prevents enumeration and
+    // guarantees every displayed row was revalidated).
+    match /leaderboard/{domain} {
+      allow read, write: if false;
+    }
+
     // ---- rateLimits/{key}, auditIpLimits/{ipHash} --------------------------
     // Distributed rate-limit counters. Server-only; readable values would
     // leak traffic patterns and aid limiter evasion.

@@ -50,7 +50,7 @@ Rankly enforces strict deterministic scoring rules, immutable evidence-based fin
 | **AI / LLM** | `@google/genai` (Google Gemini) | Generates prioritized remediation advice; deterministic fallback on missing key |
 | **Database & Auth** | Google Cloud Firestore, Firebase Auth | Multi-tenant auth, atomic transactions, 7-day cooldowns, distributed rate limiters |
 | **Blob Storage** | `@vercel/blob` | Scalable profile avatar storage and durable audit snapshots |
-| **Testing** | Vitest | Unit, integration, and API contract test suites (41 files, 368 tests) |
+| **Testing** | Vitest | Unit, integration, and API contract test suites (45 files, 410 tests) |
 | **Type System** | TypeScript 5 | Strict mode enabled, zero `any` leaks |
 
 Dependency security: `package.json` overrides transitive `uuid` to `^11.1.1`. This remediates GHSA-w5hq-g745-h8pq / CVE-2026-41907 in the Firebase Admin → Cloud Storage HTTP dependency path (checked 2026-08-28). The affected libraries use UUID v4 boundaries; no application code imports UUID or uses v3/v5/v6.
@@ -260,6 +260,18 @@ firestore/
 │       ├── auditIds: string[]
 │       └── createdAt: Timestamp
 │
+├── certifications/
+│   └── {auditId}                  # One record per QUALIFYING public audit
+│       ├── domain, auditId, overallScore, seoScore, aeoScore, geoScore
+│       ├── confidencePercent, certifiedAt, auditCreatedAt, updatedAt
+│       └── status: "certified" | "superseded", verificationVersion: "1"
+│
+├── leaderboard/
+│   └── {domain}                   # ONE canonical row per certified domain
+│       ├── domain, auditId, scores, confidencePercent
+│       ├── certifiedAt, auditCreatedAt, updatedAt
+│       └── status: "certified", verificationVersion: "1"
+│
 └── rate_limits/
     └── {rateKey}                  # e.g., "audit-uid:abc", "auth-ip:1.2.3.4"
         ├── count: number
@@ -384,7 +396,7 @@ npm run build
 
 ### CI / CD Verification Checklist
 Before deploying to production:
-1. `npm test` — Ensure all test suites pass (currently 41 files, 368 tests).
+1. `npm test` — Ensure all test suites pass (currently 45 files, 410 tests).
 2. `npx tsc --noEmit` — Ensure 0 type errors.
 3. `npm run lint` — Ensure 0 ESLint errors.
 4. `npm run build` — Verify the production compilation succeeds.
@@ -466,13 +478,24 @@ Document properties:
 
 ## 14. Rankly Certification
 
-A report is certified **only when `overallScore === 100`** — strict equality on the final deterministic score:
+A report is certified **only when `overallScore > 95`** — strict numeric comparison on the final deterministic score, with no rounding:
 
 | Score | Certified |
 | :--- | :--- |
 | 100 | Yes |
-| 99 | No |
-| 99.9 | No |
-| Rounded-to-100 | No |
+| 99 / 99.9 | Yes |
+| 96 / 95.1 | Yes |
+| 95 / 94.9 / 90 | No |
 
-AI recommendations cannot influence eligibility. Certified PDFs carry a seal mark on the cover plus a dedicated **RANKLY CERTIFIED** section: “Certified for Exceptional Web Visibility”, 100/100 Rankly Score, website, audit ID, verification date, and “Issued by Rankly by Nyxen”. Certification represents the measured Rankly evaluation only — it does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.
+AI recommendations cannot influence eligibility. The single canonical rule lives in `src/lib/certification/eligibility.ts` and is shared verbatim by the web report badge, the PDF seal/section, Firestore persistence, and leaderboard eligibility — it is never restated or duplicated.
+
+Certified web reports show a **RANKLY CERTIFIED** badge in the report header linking to `/certificate/[id]`. Certified PDFs carry a seal mark on the cover plus a dedicated certification section (“Certified for Exceptional Web Visibility”, the report's own score, pillar scores, website, audit ID, verification date, “Issued by Rankly by Nyxen”).
+
+### 14.1 Persistence, leaderboard & verification
+
+- `certifications/{auditId}` — one record per qualifying audit (deterministic ID ⇒ idempotent), holding only public summary metadata (domain, scores, confidence, timestamps, `status`, `verificationVersion: "1"`). No PII, tokens, findings, or report contents.
+- `leaderboard/{domain}` — one canonical row per certified domain, ranked overall DESC with deterministic tie-breaks (seo, aeo, geo DESC, certifiedAt ASC). A newer qualifying audit updates the row and supersedes the old record; a newer failing public audit removes the row and supersedes the record; private audits never touch certification state.
+- Creation happens server-side in the audit-completion path from the authoritative stored audit (fail-open: it can never break an audit). No endpoint accepts a client-submitted score.
+- Every display (`/certificate/[id]`, `/api/certificates/[id]`, `/api/leaderboard`, `/leaderboard`) revalidates: the audit must still exist, be unexpired and public, match stored scores, satisfy the rule, and carry the current verification version. Firestore rules deny all client access to both collections; all reads/writes use the Admin SDK.
+
+Certification means the website achieved a Rankly score above 95 under the measured deterministic rubric. It does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.

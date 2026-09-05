@@ -35,6 +35,7 @@ import { attachGuestCookie, readGuestId, createGuestId } from "@/lib/auth/guest"
 import { enforceActiveStatus } from "@/lib/account/guard";
 import { readJsonBody } from "@/lib/api/validate";
 import { isCooldownBypassDomain } from "@/lib/security/cooldown-bypass";
+import { reconcileCertificationForAudit } from "@/lib/certification/records";
 import type { AuthContext } from "@/lib/firebase/admin";
 import type { AuditVisibility, RateLimitWindow } from "@/lib/firebase/firestore-repo";
 import { detectPageType } from "@/lib/seo/page-classifier";
@@ -1010,6 +1011,18 @@ export async function POST(req: NextRequest) {
     }
 
     currentStage = "COMPLETE";
+
+    // Certification reconciliation — fail-open by design. It reads the
+    // authoritative stored audit and computes eligibility server-side, so a
+    // failure here must never break, delay, or reshape a completed audit.
+    if (db) {
+      try {
+        await reconcileCertificationForAudit(auditId);
+      } catch (certErr) {
+        console.error(`[POST /api/audit] Certification reconciliation failed for ${auditId}:`, certErr);
+      }
+    }
+
     const successRes = NextResponse.json(
       {
         success: true,

@@ -40,6 +40,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.5,
     })),
     { url: `${SITE_URL}/about`, changeFrequency: "monthly", priority: 0.6 },
+    // Public certified leaderboard (evergreen). Individual /certificate/[id]
+    // pages are intentionally excluded: they resolve per-request against
+    // live Firestore state and carry noindex metadata.
+    { url: `${SITE_URL}/leaderboard`, changeFrequency: "daily", priority: 0.7 },
     { url: `${SITE_URL}/blog`, changeFrequency: "weekly", priority: 0.6 },
     ...BLOG_POSTS.map((p) => ({
       url: `${SITE_URL}/blog/${p.slug}`,
