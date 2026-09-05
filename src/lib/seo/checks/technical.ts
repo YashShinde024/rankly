@@ -348,10 +348,14 @@ export function runTechnicalChecks(
     });
   }
 
-  // 8. Response Time Performance — tiered: the pass band is strict, but a
-  // good-but-not-great TTFB still earns partial credit rather than parity.
+  // 8. Response Time Performance — 5 deterministic quality tiers:
+  // < 400ms = excellent (pass, info)
+  // 400–600ms = strong (warning, low)
+  // 600–800ms = acceptable (warning, medium)
+  // 800–1200ms = weak (warning, medium)
+  // > 1200ms = poor (error, high)
   const rt = fetchResult.responseTimeMs;
-  if (rt > 2500) {
+  if (rt > 1200) {
     checks.push({
       id: "tech-response-time",
       category: "technical",
@@ -360,14 +364,14 @@ export function runTechnicalChecks(
       status: "error",
       severity: "high",
       value: `${rt}ms`,
-      expected: "< 1500ms first response",
+      expected: "< 400ms top-tier latency (<1200ms acceptable)",
       actual: `${rt}ms`,
-      details: `The server took ${rt}ms to respond. Slow responses degrade crawl efficiency and Core Web Vitals.`,
-      recommendation: "Investigate server performance, caching layers, and CDN configuration to bring first response under 1.5s.",
+      details: `The server took ${rt}ms to respond — poor response latency exceeding 1200ms. Slow responses degrade crawl efficiency and user engagement.`,
+      recommendation: "Investigate backend bottleneck, caching layers, and CDN edge configuration to bring response time below 600ms.",
       impact: "high",
       effort: "high",
     });
-  } else if (rt > 1200) {
+  } else if (rt > 800) {
     checks.push({
       id: "tech-response-time",
       category: "technical",
@@ -376,10 +380,10 @@ export function runTechnicalChecks(
       status: "warning",
       severity: "medium",
       value: `${rt}ms`,
-      expected: "< 1200ms first response",
+      expected: "< 400ms top-tier latency (<800ms baseline)",
       actual: `${rt}ms`,
-      details: `First response took ${rt}ms — acceptable but leaves little headroom for traffic spikes.`,
-      recommendation: "Consider edge caching or a CDN to reduce server response time.",
+      details: `First response took ${rt}ms — weak response latency. Leaves little margin for peak traffic or crawler rate limits.`,
+      recommendation: "Enable edge caching and optimize origin response rendering to reduce latency below 600ms.",
       impact: "medium",
       effort: "medium",
     });
@@ -390,14 +394,30 @@ export function runTechnicalChecks(
       title: "Server Response Time",
       description: "Measures time-to-first-byte latency of the analyzed page.",
       status: "warning",
+      severity: "medium",
+      value: `${rt}ms`,
+      expected: "< 400ms top-tier latency (<600ms strong)",
+      actual: `${rt}ms`,
+      details: `First response took ${rt}ms — acceptable baseline, but leaves little margin for network variance and falls short of top-tier performance (<400ms).`,
+      recommendation: "Deploy edge caching via a CDN to bring first response into the strong/excellent band (<400ms).",
+      impact: "medium",
+      effort: "medium",
+    });
+  } else if (rt > 400) {
+    checks.push({
+      id: "tech-response-time",
+      category: "technical",
+      title: "Server Response Time",
+      description: "Measures time-to-first-byte latency of the analyzed page.",
+      status: "warning",
       severity: "low",
       value: `${rt}ms`,
-      expected: "< 600ms for top-tier response",
+      expected: "< 400ms for top-tier response",
       actual: `${rt}ms`,
-      details: `First response took ${rt}ms — acceptable, but slower than the <600ms band that top-performing pages achieve with edge caching.`,
-      recommendation: "Add edge caching or a CDN to bring first response under 600ms.",
+      details: `First response took ${rt}ms — strong performance, but slightly above the top-tier <400ms band achievable with edge cache hits.`,
+      recommendation: "Ensure static and dynamic assets are served directly from edge CDN cache points to drop under 400ms.",
       impact: "low",
-      effort: "medium",
+      effort: "low",
     });
   } else {
     checks.push({
@@ -408,7 +428,7 @@ export function runTechnicalChecks(
       status: "pass",
       severity: "info",
       value: `${rt}ms`,
-      details: `Excellent first response in ${rt}ms — within the top performance band.`,
+      details: `Excellent first response in ${rt}ms — within top-tier performance band (<400ms).`,
       impact: "medium",
     });
   }

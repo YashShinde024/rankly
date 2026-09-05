@@ -4,6 +4,7 @@ import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { getVerifiedCertification } from "@/lib/certification/records";
 import { normalizeAuditIdParam } from "@/lib/api/validate";
+import { BadgeEmbedSection } from "@/components/certificate/badge-embed-section";
 
 export const dynamic = "force-dynamic";
 
@@ -46,10 +47,11 @@ export default async function CertificatePage({ params }: PageProps) {
         <Navbar />
         <main className="mx-auto max-w-2xl px-6 py-16">
           {certificate ? (
-            <section
-              aria-label="Rankly certificate verification"
-              className="border-2 border-[#121214] bg-white p-8 sm:p-10 text-center space-y-4"
-            >
+            <>
+              <section
+                aria-label="Rankly certificate verification"
+                className="border-2 border-[#121214] bg-white p-8 sm:p-10 text-center space-y-4"
+              >
               <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#66666E]">
                 Rankly Certificate Verification
               </p>
@@ -128,6 +130,12 @@ export default async function CertificatePage({ params }: PageProps) {
                 >
                   View / Print Certificate Document
                 </Link>
+                <a
+                  href="#badge"
+                  className="inline-flex items-center justify-center min-h-[44px] border border-[#121214] bg-white text-[#121214] px-6 py-3 text-xs font-medium hover:bg-[#FBFBFA] transition-colors"
+                >
+                  Get Embedded Badge
+                </a>
               </div>
               <p className="text-xs italic text-[#66666E]">
                 “This website met every Rankly certification quality gate — overall ≥ 98, every pillar
@@ -143,6 +151,8 @@ export default async function CertificatePage({ params }: PageProps) {
                 outcomes on any external platform.
               </p>
             </section>
+            <BadgeEmbedSection certificate={certificate} />
+          </>
           ) : (
             <section aria-label="No certificate" className="text-center space-y-4 py-12">
               <h1 className="text-xl sm:text-2xl font-light tracking-tight">Not currently certified.</h1>

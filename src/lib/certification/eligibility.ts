@@ -9,7 +9,7 @@ import { SCORE_VERSION } from "@/lib/seo/scorer";
  * certificate document). Do not duplicate or restate this policy anywhere
  * else.
  *
- * Rule (rubric v2): a report is certified ONLY when ALL gates pass:
+ * Rule (rubric v3): a report is certified ONLY when ALL gates pass:
  *   A) overallScore  >= CERTIFICATION_MIN_OVERALL  (98)
  *   B) every pillar  >= CERTIFICATION_MIN_PILLAR   (97)  — SEO, AEO, GEO
  *   C) audit confidence >= CERTIFICATION_MIN_CONFIDENCE (95)
@@ -23,7 +23,7 @@ import { SCORE_VERSION } from "@/lib/seo/scorer";
  *
  * Eligibility reads ONLY the authoritative persisted report. AI
  * recommendations can never influence it. Missing/unknown gate inputs fail
- * CLOSED (legacy reports without the v2 fields can never certify).
+ * CLOSED (legacy reports without the v3 fields can never certify).
  * ==================================================================== */
 
 /** Minimum authoritative overall score (exact, no rounding). */
@@ -40,7 +40,7 @@ export const CERTIFICATION_MIN_CONFIDENCE = 95;
  * Bumped together with the rubric (see SCORE_VERSION in the scorer): old
  * certifications are refused at verification time.
  */
-export const CERTIFICATION_VERIFICATION_VERSION = "2";
+export const CERTIFICATION_VERIFICATION_VERSION = "3";
 
 /** Human-readable summary of each certification gate. */
 export interface CertificationGateReport {

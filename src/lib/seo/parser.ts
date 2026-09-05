@@ -322,6 +322,7 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
   // deterministic question→answer relationship AEO scoring requires;
   // FAQ schema alone never substitutes for it.
   let answerBlocksCount = 0;
+  const uncoveredQuestions: string[] = [];
   const QUESTION_RE =
     /^(how|what|why|when|where|who|can|is|are|does|which|should|will)\b|\?$/i;
   $("h1, h2, h3").each((_, el) => {
@@ -336,7 +337,11 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
       if (answerLen >= 80) break;
       node = node.next();
     }
-    if (answerLen >= 80) answerBlocksCount++;
+    if (answerLen >= 80) {
+      answerBlocksCount++;
+    } else {
+      uncoveredQuestions.push(headingText);
+    }
   });
 
   // Visible FAQ markup WITHOUT any FAQ/QA schema — scored separately from
@@ -460,6 +465,7 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
     faqSchemaEntries,
     visibleFaqEntries,
     answerBlocksCount,
+    uncoveredQuestions,
     hasAuthor,
     hasOrganizationSchema,
     hasWebSiteSchema,

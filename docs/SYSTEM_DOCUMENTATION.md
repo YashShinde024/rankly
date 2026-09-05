@@ -533,7 +533,47 @@ Certification means the website met every gate under the measured deterministic 
 
 ### 14.4 Certificate document
 
-The certificate is a real issued document, distinct from the verification page:
-
 - **Verification page** (`/certificate/[id]`) — whether the certificate is currently valid, authoritative scores, certificate number, issuance date, rubric/verification versions, and a CTA to the document.
 - **Certificate document** (`/certificate/[id]/print`) — "Certificate of Exceptional Web Visibility": framed, seal-stamped, print-friendly A4/letter layout with certificate ID, audit ID, issue/verification dates, issuer area ("Rankly by Nyxen"), verification statement, and the no-guarantees disclaimer. Rendered from the same verified record; any non-current state is an indistinguishable not-found.
+
+### 14.5 Live Embedded Certification Badges (`badgeVersion: "1"`)
+
+Website owners can embed a live, server-verified Rankly certification badge on their web properties using standard HTML without third-party client JavaScript:
+
+```html
+<a
+  href="https://rankly.nyxen.in/certificate/RKL-CERT-XXXXXXXX"
+  target="_blank"
+  rel="noopener noreferrer"
+  aria-label="Rankly Certified"
+>
+  <img
+    src="https://rankly.nyxen.in/api/badge/RKL-CERT-XXXXXXXX.svg"
+    alt="Rankly Certified — Exceptional Web Visibility"
+    width="280"
+    height="120"
+  />
+</a>
+```
+
+#### Architecture & Authoritative Source of Truth
+1. **Server-Authored Only**: The badge endpoint `GET /api/badge/[id].svg` (or `/api/badge/[id]`) rejects all customer-supplied score, domain, or validity parameters. Identity and score data come strictly from the authoritative stored certificate and audit records in Cloud Firestore.
+2. **Variants**:
+   - `compact`: (180×44px) Compact inline badge showing Rankly mark, score, and verified pill.
+   - `standard`: (280×120px) Primary recommended badge featuring official Rankly mark, certified domain, score, and verification statement.
+   - `detailed`: (320×170px) Full pillar breakdown badge displaying Overall, SEO, AEO, and GEO scores with certificate number.
+3. **Live State Resolution**:
+   - `valid`: Website meets all certification gates (`overall ≥ 98`, pillars `≥ 97`, confidence `≥ 95%`, zero critical/high errors, unexpired, public).
+   - `expired`: Underlying audit has passed its TTL. Displays neutral "CERTIFICATION EXPIRED".
+   - `superseded`: Newer public audit superseded certification. Displays neutral "CERTIFICATION NO LONGER VALID".
+   - `unavailable`: Private, missing, or non-qualifying. Displays neutral "CERTIFICATION UNAVAILABLE" with no error leaks.
+4. **Anti-Tampering HMAC Signature**:
+   The server generates an HMAC-SHA256 signature across the canonical payload:
+   `certificateId:domain:overallScore:seoScore:aeoScore:geoScore:issuedAt:scoreVersion:verificationVersion:badgeVersion`. The truncated signature identifier is embedded inside the server-rendered SVG metadata.
+5. **Caching & Revalidation Policy**:
+   - Valid badges: `Cache-Control: public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400`
+   - Expired/superseded/unavailable badges: `Cache-Control: public, max-age=300, s-maxage=300, stale-while-revalidate=600`
+   - Transitions from valid to revoked/superseded take effect reliably across CDNs within the bounded cache window.
+6. **SVG Security & Accessibility**:
+   - Strict XML escaping for all injected fields prevents SVG/XML injection and XSS.
+   - Includes `<title>`, `<desc>`, `role="img"`, and aria labels for full screen-reader accessibility.

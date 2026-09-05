@@ -66,7 +66,7 @@ function qualifyingReport(id: string, domain: string): SeoAuditReport {
     domain,
     url: `https://${domain}/`,
     overallScore: 100,
-    scoreVersion: "2",
+    scoreVersion: "3",
     scoreCeilings: [],
     auditConfidence: { percent: 100, htmlFetched: true, robotsChecked: true, sitemapChecked: true, structuredDataParsed: true, notes: [] },
     checks: CLEAN_CHECKS,
@@ -108,8 +108,8 @@ describe("E2E: certification + leaderboard + certificate lifecycle", () => {
       domain: DOMAIN,
       overallScore: 100,
       status: "certified",
-      scoreVersion: "2",
-      verificationVersion: "2",
+      scoreVersion: "3",
+      verificationVersion: "3",
     });
     const certificateId = certificateIdForAudit(GOOD_ID);
     expect(certDoc.certificateId).toBe(certificateId);

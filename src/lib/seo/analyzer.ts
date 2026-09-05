@@ -219,6 +219,10 @@ export function analyzeSeo(
   // extractable answers? Partial coverage now warns — every question without
   // an adjacent answer is a missed extraction unit.
   if (qCount > 0 && ab < qCount) {
+    const uncovered = (doc.uncoveredQuestions ?? []).slice(0, 4);
+    const uncoveredList = uncovered.length > 0
+      ? ` Uncovered: ${uncovered.map((q) => `"${q}"`).join(", ")}${doc.uncoveredQuestions.length > 4 ? ` (+${doc.uncoveredQuestions.length - 4} more)` : ""}.`
+      : "";
     aeoChecks.push({
       id: "aeo-answer-coverage",
       category: "aeo",
@@ -229,9 +233,11 @@ export function analyzeSeo(
       severity: "medium",
       value: `${ab}/${qCount} question(s) answered`,
       expected: "Every question heading resolves into an extractable direct answer",
-      actual: `${qCount - ab} question heading(s) left without an adjacent answer`,
-      details: "Not every question heading on the page resolves into a direct answer. Answer engines index the extractable pairs they find; uncovered questions waste their query-mapping potential.",
-      recommendation: "Add a direct 40–60 word answer paragraph beneath every remaining question heading.",
+      actual: `${qCount - ab} question heading(s) left without an adjacent answer.${uncoveredList}`,
+      details: `Not every question heading on the page resolves into a direct answer.${uncoveredList} Answer engines index the extractable pairs they find; uncovered questions waste their query-mapping potential.`,
+      recommendation: uncovered.length > 0
+        ? `Add a direct 40–60 word answer paragraph beneath each uncovered question: ${uncovered.map((q) => `"${q}"`).join(", ")}.`
+        : "Add a direct 40–60 word answer paragraph beneath every remaining question heading.",
       impact: "medium",
       effort: "low",
     });

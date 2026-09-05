@@ -197,6 +197,7 @@ export function buildPageIntelligence(
       faqSchemaPresent: Boolean(doc.faqSchemaDetected),
       visibleFaqWithoutSchema:
         doc.visibleFaqOnly === true ? true : doc.faqDetected ? false : null,
+      uncoveredQuestions: doc.uncoveredQuestions ?? [],
     },
     freshness: {
       publishedAt: doc.publishedAt ?? null,

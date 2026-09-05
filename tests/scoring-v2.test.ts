@@ -301,7 +301,7 @@ describe("rubric v2: arithmetic invariants", () => {
     expect(result.scoreDeductions).toHaveLength(0);
     expect(checks.filter((c) => c.status !== "pass" && !c.notVerified)).toHaveLength(0);
     expect(result.scoreVersion).toBe(SCORE_VERSION);
-    expect(SCORE_VERSION).toBe("2");
+    expect(SCORE_VERSION).toBe("3");
   });
 
   it("score boundaries map to the documented bands", () => {

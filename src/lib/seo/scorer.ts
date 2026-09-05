@@ -31,7 +31,7 @@ import {
  * that makes older scores incomparable. Persisted on every report and on
  * certification records; verification refuses stale versions.
  */
-export const SCORE_VERSION = "2";
+export const SCORE_VERSION = "3";
 
 /**
  * Pillar composition (all pillars sum to exactly 100 raw points):
@@ -120,7 +120,20 @@ function earn(
     return { earned: 0, max, present: Boolean(check) };
   }
   if (check.status === "pass") return { earned: max, max, present: true };
-  if (check.status === "warning") return { earned: rubric.warning ?? 0, max, present: true };
+  if (check.status === "warning") {
+    // Deterministic tiered scoring for response time:
+    // <400ms: pass (4)
+    // 400-600ms: warning / low severity -> 3 pts
+    // 600-800ms: warning / medium severity (acceptable) -> 2 pts
+    // 800-1200ms: warning / medium severity (weak) -> 1 pt
+    if (id === "tech-response-time") {
+      if (check.severity === "low") return { earned: 3, max, present: true };
+      const ms = typeof check.actual === "string" ? parseInt(check.actual.replace(/[^0-9]/g, ""), 10) : 0;
+      if (ms > 0 && ms <= 800) return { earned: 2, max, present: true };
+      return { earned: 1, max, present: true };
+    }
+    return { earned: rubric.warning ?? 0, max, present: true };
+  }
   return { earned: rubric.error ?? 0, max, present: true };
 }
 
@@ -491,7 +504,40 @@ export function calculateIntelligenceScores(
   const geoFinal = applyCeiling(geoFinalBase, "GEO");
 
   /* ---------------------------------------------------------------- */
-  /* 5. Overall score                                                 */
+  /* 5. Confidence — deterministic EVIDENCE COVERAGE                  */
+  /* ---------------------------------------------------------------- */
+
+  const confidenceNotes: string[] = [];
+  let confidencePercent = 100;
+  if (!evidence.htmlFetched) {
+    confidencePercent -= 60;
+    confidenceNotes.push("The main page could not be fetched.");
+  }
+  if (!evidence.robotsVerified) {
+    confidencePercent -= 15;
+    confidenceNotes.push("robots.txt could not be verified.");
+  }
+  if (!evidence.sitemapVerified) {
+    confidencePercent -= 15;
+    confidenceNotes.push("sitemap.xml could not be verified.");
+  }
+  if (doc.invalidJsonLdCount > 0) {
+    confidencePercent -= Math.min(10, doc.invalidJsonLdCount * 5);
+    confidenceNotes.push(`${doc.invalidJsonLdCount} structured-data block(s) failed to parse.`);
+  }
+  confidencePercent = Math.max(0, Math.min(100, confidencePercent));
+
+  const auditConfidence: AuditConfidence = {
+    percent: confidencePercent,
+    htmlFetched: evidence.htmlFetched,
+    robotsChecked: evidence.robotsVerified,
+    sitemapChecked: evidence.sitemapVerified,
+    structuredDataParsed: evidence.htmlFetched,
+    notes: confidenceNotes,
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* 6. Overall score                                                 */
   /* ---------------------------------------------------------------- */
 
   let overallScore = Math.round(seoFinal * 0.5 + aeoFinal * 0.25 + geoFinal * 0.25);
@@ -542,6 +588,28 @@ export function calculateIntelligenceScores(
       code: "gate-high-severity-findings",
     });
     overallScore = Math.min(overallScore, 82);
+  }
+
+  // v3 SCORE SATURATION & CEILINGS
+  // Any unresolved non-pass check (warning or error) prevents reaching the certification tier (98+)
+  const nonPassedFindings = checks.filter((c) => c.status !== "pass" && !c.notVerified);
+  if (nonPassedFindings.length > 0) {
+    scoreCeilingPush(scoreCeilings, {
+      pillar: "SEO",
+      ceiling: Math.min(overallScore, 97),
+      reason: `${nonPassedFindings.length} unresolved check(s) with warnings or errors prevent reaching the certification tier (98+).`,
+      code: "gate-nonpassed-ceiling",
+    });
+    overallScore = Math.min(overallScore, 97);
+  }
+
+  // Perfect 100 is exceptionally rare:
+  // Requires: zero critical, zero high, zero warnings, zero active ceilings, and confidence >= 95%
+  if (overallScore === 100) {
+    const unearnedLost = seoRaw < 100 || aeoRaw < 100 || geoRaw < 100;
+    if (criticalCount > 0 || warningCount > 0 || scoreCeilings.length > 0 || confidencePercent < 95 || unearnedLost) {
+      overallScore = 98;
+    }
   }
 
   overallScore = Math.max(0, Math.min(100, overallScore));
@@ -668,38 +736,6 @@ export function calculateIntelligenceScores(
     geo: { rows: toBreakdownRows(geoRows), raw: geoRaw, final: geoFinal },
   };
 
-  /* ---------------------------------------------------------------- */
-  /* 8. Confidence — deterministic EVIDENCE COVERAGE                  */
-  /* ---------------------------------------------------------------- */
-
-  const confidenceNotes: string[] = [];
-  let confidencePercent = 100;
-  if (!evidence.htmlFetched) {
-    confidencePercent -= 60;
-    confidenceNotes.push("The main page could not be fetched.");
-  }
-  if (!evidence.robotsVerified) {
-    confidencePercent -= 15;
-    confidenceNotes.push("robots.txt could not be verified.");
-  }
-  if (!evidence.sitemapVerified) {
-    confidencePercent -= 15;
-    confidenceNotes.push("sitemap.xml could not be verified.");
-  }
-  if (doc.invalidJsonLdCount > 0) {
-    confidencePercent -= Math.min(10, doc.invalidJsonLdCount * 5);
-    confidenceNotes.push(`${doc.invalidJsonLdCount} structured-data block(s) failed to parse.`);
-  }
-  confidencePercent = Math.max(0, Math.min(100, confidencePercent));
-
-  const auditConfidence: AuditConfidence = {
-    percent: confidencePercent,
-    htmlFetched: evidence.htmlFetched,
-    robotsChecked: evidence.robotsVerified,
-    sitemapChecked: evidence.sitemapVerified,
-    structuredDataParsed: evidence.htmlFetched,
-    notes: confidenceNotes,
-  };
 
   /* ---------------------------------------------------------------- */
   /* 9. WHY YOUR SCORE ISN'T HIGHER (derived, no double counting)     */
