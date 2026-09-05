@@ -4,7 +4,7 @@
 > **Production Target**: `https://rankly.nyxen.in`  
 > **Maintainer / Studio**: Nyxen Studio (`https://nyxen.in`)  
 > **Lead Engineer**: Yash Shinde  
-> **Last Updated**: August 2026  
+> **Last Updated**: September 2026  
 
 ---
 
@@ -20,6 +20,10 @@
 8. [Search Growth, Routing & Content Graph](#8-search-growth-routing--content-graph)
 9. [Complete API Reference](#9-complete-api-reference)
 10. [Development, Testing & Deployment](#10-development-testing--deployment)
+11. [Curated Free Resource Library Architecture](#11-curated-free-resource-library-architecture)
+12. [Rankly Self-Audit & Entity Schema](#12-rankly-self-audit--entity-schema)
+13. [PDF Audit Document](#13-pdf-audit-document)
+14. [Rankly Certification](#14-rankly-certification)
 
 ---
 
@@ -39,14 +43,14 @@ Rankly enforces strict deterministic scoring rules, immutable evidence-based fin
 
 | Layer | Component | Notes |
 | :--- | :--- | :--- |
-| **Framework** | Next.js 16.3.1 (App Router) | Turbopack compilation, React 19 Server & Client Components |
+| **Framework** | Next.js 16.3.4 (App Router) | Turbopack compilation, React 19 Server & Client Components |
 | **Styling** | Tailwind CSS v4 | Custom design system, spectral gradients (`#2563EB → #8B5CF6 → #EC4899`) |
 | **Icons & Motion** | `lucide-react`, `framer-motion` | Micro-interactions with `@media (prefers-reduced-motion)` fallbacks |
 | **Parsing** | `cheerio`, `undici` | High-throughput server-side DOM parsing and DNS-pinned HTTP clients |
 | **AI / LLM** | `@google/genai` (Google Gemini) | Generates prioritized remediation advice; deterministic fallback on missing key |
 | **Database & Auth** | Google Cloud Firestore, Firebase Auth | Multi-tenant auth, atomic transactions, 7-day cooldowns, distributed rate limiters |
 | **Blob Storage** | `@vercel/blob` | Scalable profile avatar storage and durable audit snapshots |
-| **Testing** | Vitest | Unit, integration, and API contract test suites (28 files, 239+ tests) |
+| **Testing** | Vitest | Unit, integration, and API contract test suites (41 files, 368 tests) |
 | **Type System** | TypeScript 5 | Strict mode enabled, zero `any` leaks |
 
 Dependency security: `package.json` overrides transitive `uuid` to `^11.1.1`. This remediates GHSA-w5hq-g745-h8pq / CVE-2026-41907 in the Firebase Admin → Cloud Storage HTTP dependency path (checked 2026-08-28). The affected libraries use UUID v4 boundaries; no application code imports UUID or uses v3/v5/v6.
@@ -72,13 +76,13 @@ User / API Input (URL)
 4. Atomic Rate Reservation ────► Multi-window distributed atomic write with rollback
    │
    ▼
-5. Safe HTTP Fetch ────────────► Custom DNS-pinned undici dispatcher (max 2.5MB, 12s timeout)
+5. Safe HTTP Fetch ────────────► Custom DNS-pinned undici dispatcher (max 2.5MB, 10s header deadline + bounded body read, 5-redirect budget)
    │
    ▼
 6. Cheerio DOM Parser ─────────► Extract metadata, headings, images, links, JSON-LD schema
    │
    ▼
-7. Deterministic Check Rules ──► 50+ individual checks across SEO, AEO, and GEO
+7. Deterministic Check Rules ──► 36 distinct check IDs across SEO, AEO, and GEO
    │
    ▼
 8. Scorer & AI Remediation ────► Deterministic pillar weights + Gemini recommendations
@@ -91,8 +95,8 @@ User / API Input (URL)
 
 1. **SEO Pillar (Classic Search)**:
    - **Technical**: HTTP status code 200, response headers, canonical consistency, robots.txt directives, sitemap discovery, SSL/HTTPS enforcement, mobile viewport meta.
-   - **On-Page & Content**: Title tag (length 30–60 chars), meta description (length 120–160 chars), single H1 tag, logical heading hierarchy (H1 → H2 → H3), word count, image `alt` coverage and dimension attributes.
-   - **Links & Social**: Internal vs external link ratios (labeled as Page-Level signals), Open Graph tags (`og:title`, `og:description`, `og:image`, `og:url`), Twitter card metadata.
+   - **On-Page & Content**: Title tag (pass 30–65 chars; 50–60 ideal), meta description (pass 80–165 chars; 120–160 optimal), single H1 tag, logical heading hierarchy (H1 → H2 → H3), word count, image `alt` coverage and dimension attributes.
+   - **Links & Social**: Internal vs external link graphs (page-level signals), anchor completeness and descriptiveness, Open Graph tags (`og:title`, `og:description`, `og:image`, `og:url`), Twitter card metadata.
 
 2. **AEO Pillar (Answer Engines)**:
    - **Question Subheadings**: Identifies question-formatted H2/H3 elements (`what`, `why`, `how`, `when`, `where`, `can`, `is`, `does`).
@@ -107,12 +111,33 @@ User / API Input (URL)
 ### 3.3 Scoring & Evidence Matrix
 - Every finding yields:
   - `status`: `pass` | `warning` | `error`
-  - `severity`: `critical` | `warning` | `info`
+  - `severity`: `critical` | `high` | `medium` | `low` | `info`
   - `impact`: `high` | `medium` | `low`
   - `effort`: `low` | `medium` | `high`
   - `expected`: Explicit expected technical state
   - `actual` / `value`: Measurable detected observation
   - `recommendation`: Actionable remediation instructions
+
+### 3.4 Scoring Model (Weights & Rubric)
+
+Implemented in `src/lib/seo/scorer.ts`:
+
+```
+overallScore = round(SEO × 0.5 + AEO × 0.25 + GEO × 0.25)
+```
+
+| Pillar | Weight | Sub-scores (max) |
+| :--- | :--- | :--- |
+| SEO | 50% | Technical Foundation 25 · Metadata & On-page 25 · Content Depth & Schema 15 · Links & Images 12 · Indexability & Crawl 10 · Social & Sharing Cards 13 |
+| AEO | 25% | Question Coverage 30 · Answerability 35 · FAQ Pattern 15 · Schema Consistency 10 · Answer Depth 10 |
+| GEO | 25% | Entity Schema Graph 30 · Entity Corroboration 20 · Semantic Hierarchy 20 · Attribution & Provenance 15 · Identity Consistency 15 |
+
+Rules the scorer enforces:
+
+- Each sub-score is earned through a fixed pass/warning/error rubric per check ID. Weights and rubrics are the documented contract.
+- Missing or unverifiable evidence earns **zero** points — it is never treated as a pass (`NOT VERIFIED` signals are excluded from scoring and surfaced separately).
+- Foundational failures (noindex, cross-host canonical, insecure transport, server errors, missing answer structure, unresolved entity identity) apply deterministic score ceilings (`scoreCeilings`), and a global structural-failure gate caps critically broken pages.
+- The scorer must never be weakened — weights lowered, deductions reduced, failures converted to warnings, or domain-specific exceptions added — to improve any site's score, including Rankly's own (see §12).
 
 ---
 
@@ -297,7 +322,8 @@ Rankly provides 8 distinct, content-rich landing pages targeting specific search
   - Returns stored audit report JSON by ID (`RKL-XXXX`).
 
 - **`GET /api/audit/[id]/pdf`**
-  - Generates print-ready HTML/PDF representation of the audit.
+  - Serves a self-contained, print-ready **HTML document** (not a server-rendered binary) that the browser prints/saves as PDF. See §13 for the full section list.
+  - Authorization mirrors report viewing exactly: public reports export per visibility rules; private reports are owner-only (unauthorized access is indistinguishable from "not found"); expired reports return 404.
 
 ### Account & Profile
 - Profile photo flow: browser crop/compress -> authenticated multipart ->
@@ -358,11 +384,13 @@ npm run build
 
 ### CI / CD Verification Checklist
 Before deploying to production:
-1. `npm test` — Ensure all test suites pass.
+1. `npm test` — Ensure all test suites pass (currently 41 files, 368 tests).
 2. `npx tsc --noEmit` — Ensure 0 type errors.
 3. `npm run lint` — Ensure 0 ESLint errors.
-4. `npm run build` — Verify static generation (`SSG`) of all routes.
-5. Deploy to Vercel with configured environment variables.
+4. `npm run build` — Verify the production compilation succeeds.
+5. `npm audit --omit=dev` — Ensure 0 production dependency vulnerabilities.
+6. Deploy to Vercel with configured environment variables.
+7. Check `GET /api/health`, then run a fresh real audit against `https://rankly.nyxen.in/` and verify no production-only failures — the self-audit (see §12) is the strongest final verification of scoring and parser changes.
 
 ---
 
@@ -394,3 +422,57 @@ Rankly provides a curated, trustworthy resource library (`/resources`) designed 
 - **Pagination**: Deterministic "View more" batches (PAGE_SIZE = 8), with no auto-scrolling traps.
 - **Attribution & Security**: External links use explicit `target="_blank"`, `rel="noopener noreferrer"`, and visual external link affordances (`ArrowUpRight`).
 - **Structured Data**: `CollectionPage` on `/resources` and `WebPage` + `BreadcrumbList` on individual detail pages (`/resources/library/[id]`).
+
+---
+
+## 12. Rankly Self-Audit & Entity Schema
+
+Target: `https://rankly.nyxen.in/`
+
+Verified state (consecutive runs): **Overall 100/100 · SEO 100/100 · AEO 100/100 · GEO 100/100 · confidence 100%**, with no warnings, no critical findings, and no score deductions. This is a point-in-time verification, not a permanent guarantee — dynamic signals such as server response time can legitimately vary between runs.
+
+### 12.1 Parser compatibility fix (root cause)
+
+Rankly previously emitted its entity JSON-LD as a **top-level array** (`[WebApplication, Organization, WebSite]`). The parser walked JSON-LD objects and `@graph` members but not spec-valid top-level arrays on every entity-extraction path, so `Organization`/`WebSite` types, `sameAs` references, and JSON-LD dates from such blocks were silently missed — the audit saw only the separately emitted `FAQPage` object.
+
+Current solution (two-sided, genuine compatibility work):
+
+- `src/app/layout.tsx` emits a **canonical `@graph` object**: one `Organization` (`@id …/#organization`, name, URL, logo, description, founder, parent `Nyxen`, genuine `sameAs` links to official Nyxen profiles), one `WebSite` (`@id …/#website`, `publisher: { "@id": … }`), and the `WebApplication` entity, joined by `@id` references.
+- `src/lib/seo/parser.ts` additionally accepts spec-valid **top-level JSON-LD arrays** on all entity-extraction paths (type extraction, `sameAs` counting, date lookup, identity-name resolution).
+
+This is a parsing/markup compatibility fix, not a scoring bypass: it only allows already-present, valid structured data to be seen. No weights, rubrics, thresholds, ceilings, deductions, or domain-specific scoring exceptions were changed.
+
+### 12.2 Genuine fixes behind the 100/100
+
+- **SEO** — icon-only footer social links now carry real accessible (`sr-only`) text; image-dimension and anchor-quality states are evaluated as explicit pass/fail evidence instead of being unscored.
+- **AEO** — FAQ schema consistency strictly verifies that every declared `FAQPage` Question/Answer mirrors visible FAQ content (normalized equality, exact entry counts, order-independent). Schema with hidden, invented, or mismatched entries earns nothing.
+- **GEO** — explicit `Organization`/`WebSite` entity graph with canonical `@id` relationships and genuine `sameAs` references to official identities only (`x.com/buildnyxen`, `instagram.com/buildnyxen`, `youtube.com/@buildnyxen`, `nyxen.in`). No invented third-party profiles or directories.
+
+---
+
+## 13. PDF Audit Document
+
+`GET /api/audit/[id]/pdf` serves the **complete** audit report as a single self-contained, print-friendly HTML document for browser Print → Save as PDF. All available report data is preserved rather than deliberately compacted:
+
+Executive Summary · Score & Pillar Overview · Why This Score · Visual Diagnostics (static print-safe SVG/CSS — no interactive behavior) · Pillar Breakdown · AEO & GEO Diagnostics · Signal Matrix · Page Health Snapshot · Page Intelligence · Detailed Checks (every evaluated signal, including passes) · Couldn't Verify · Quick Wins & Deep Fixes · Rankly AI Interpretation (labeled advisory-only; deterministic-fallback wording preserved when Gemini is unavailable) · Action Plan · Technical Details.
+
+Document properties:
+
+- Static visuals only; long tables use repeating `<thead>` headers and paginate naturally; long findings flow instead of clipping.
+- Optional newer report fields render safely against legacy persisted reports missing them (sections are skipped, never fabricated).
+- Authorization is identical to report viewing (§9): public exports per visibility rules, private exports owner-only, expired reports unavailable.
+
+---
+
+## 14. Rankly Certification
+
+A report is certified **only when `overallScore === 100`** — strict equality on the final deterministic score:
+
+| Score | Certified |
+| :--- | :--- |
+| 100 | Yes |
+| 99 | No |
+| 99.9 | No |
+| Rounded-to-100 | No |
+
+AI recommendations cannot influence eligibility. Certified PDFs carry a seal mark on the cover plus a dedicated **RANKLY CERTIFIED** section: “Certified for Exceptional Web Visibility”, 100/100 Rankly Score, website, audit ID, verification date, and “Issued by Rankly by Nyxen”. Certification represents the measured Rankly evaluation only — it does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.

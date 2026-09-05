@@ -83,56 +83,72 @@ export const metadata: Metadata = {
   },
 };
 
-const jsonLd = [
-  {
-    "@context": "https://schema.org",
-    "@type": "WebApplication",
-    name: "Rankly",
-    url: SITE_URL,
-    applicationCategory: "BusinessApplication",
-    operatingSystem: "Web",
-    description:
-      "Website intelligence tool auditing SEO, AEO (answer engine optimization), and GEO (generative engine optimization) signals with deterministic checks and AI-assisted prioritization.",
-    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-    author: {
-      "@type": "Person",
-      name: "Yash Shinde",
-      url: "https://yashshinde.is-a.dev",
-    },
-    publisher: {
+/**
+ * Canonical Rankly entity graph.
+ *
+ * A single JSON-LD object with an @graph so every consumer — including
+ * parsers that only walk objects/@graph (never top-level arrays) — sees
+ * one coherent Organization → WebSite → WebApplication graph joined by
+ * @id references. Entities, names, URLs, and sameAs profile links below
+ * describe real Rankly/Nyxen identities only.
+ */
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
       "@type": "Organization",
-      name: "Nyxen",
-      url: "https://nyxen.in",
+      "@id": `${SITE_URL}/#organization`,
+      name: "Rankly",
+      url: SITE_URL,
+      logo: `${SITE_URL}/favicons/web-app-manifest-512x512.png`,
+      image: `${SITE_URL}/branding/og-image.png`,
+      description:
+        "Rankly is a website intelligence platform by Nyxen that audits websites for SEO, AEO and GEO visibility.",
+      founder: {
+        "@type": "Person",
+        name: "Yash Shinde",
+        url: "https://yashshinde.is-a.dev",
+      },
+      parentOrganization: { "@type": "Organization", name: "Nyxen", url: "https://nyxen.in" },
+      sameAs: [
+        "https://x.com/buildnyxen",
+        "https://www.instagram.com/buildnyxen",
+        "https://www.youtube.com/@buildnyxen",
+        "https://nyxen.in",
+      ],
     },
-  },
-  {
-    "@context": "https://schema.org",
-    "@type": "Organization",
-    name: "Rankly",
-    url: SITE_URL,
-    logo: `${SITE_URL}/favicons/web-app-manifest-512x512.png`,
-    image: `${SITE_URL}/branding/og-image.png`,
-    description:
-      "Rankly is a website intelligence platform by Nyxen that audits websites for SEO, AEO and GEO visibility.",
-    parentOrganization: { "@type": "Organization", name: "Nyxen", url: "https://nyxen.in" },
-    founder: { "@type": "Person", name: "Yash Shinde", url: "https://yashshinde.is-a.dev" },
-    sameAs: [
-      "https://x.com/buildnyxen",
-      "https://www.instagram.com/buildnyxen",
-      "https://www.youtube.com/@buildnyxen",
-      "https://nyxen.in",
-    ],
-  },
-  {
-    "@context": "https://schema.org",
-    "@type": "WebSite",
-    name: "Rankly",
-    url: SITE_URL,
-    description:
-      "Audit your website's visibility across search engines, answer engines, and generative AI systems.",
-    publisher: { "@type": "Organization", name: "Nyxen", url: "https://nyxen.in" },
-  },
-];
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      name: "Rankly",
+      url: SITE_URL,
+      description:
+        "Audit your website's visibility across search engines, answer engines, and generative AI systems.",
+      publisher: { "@id": `${SITE_URL}/#organization` },
+    },
+    {
+      "@type": "WebApplication",
+      "@id": `${SITE_URL}/#app`,
+      name: "Rankly",
+      url: SITE_URL,
+      applicationCategory: "BusinessApplication",
+      operatingSystem: "Web",
+      description:
+        "Website intelligence tool auditing SEO, AEO (answer engine optimization), and GEO (generative engine optimization) signals with deterministic checks and AI-assisted prioritization.",
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      author: {
+        "@type": "Person",
+        name: "Yash Shinde",
+        url: "https://yashshinde.is-a.dev",
+      },
+      publisher: {
+        "@type": "Organization",
+        name: "Nyxen",
+        url: "https://nyxen.in",
+      },
+    },
+  ],
+};
 
 export default async function RootLayout({
   children,

@@ -168,6 +168,12 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
   /** Recursively collect `sameAs` arrays (entity corroboration signals). */
   const collectSameAs = (obj: unknown): number => {
     if (!obj || typeof obj !== "object") return 0;
+    // Top-level JSON-LD arrays are valid structured data — walk each member.
+    if (Array.isArray(obj)) {
+      let n = 0;
+      for (const entry of obj) n += collectSameAs(entry);
+      return n;
+    }
     let count = 0;
     const rec = obj as Record<string, unknown>;
     if (Array.isArray(rec.sameAs)) count += rec.sameAs.filter((u) => typeof u === "string").length;
@@ -175,6 +181,18 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
       for (const g of rec["@graph"]) count += collectSameAs(g);
     }
     return count;
+  };
+
+  /** Flatten any JSON-LD node (object, @graph, or top-level array) into objects. */
+  const flattenNodes = (obj: unknown): Record<string, unknown>[] => {
+    if (!obj || typeof obj !== "object") return [];
+    if (Array.isArray(obj)) return obj.flatMap(flattenNodes);
+    const rec = obj as Record<string, unknown>;
+    const nodes: Record<string, unknown>[] = [rec];
+    if (Array.isArray(rec["@graph"])) {
+      for (const g of rec["@graph"]) nodes.push(...flattenNodes(g));
+    }
+    return nodes;
   };
 
   $('script[type="application/ld+json"]').each((_, el) => {
@@ -186,15 +204,14 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
 
         const extractType = (obj: Record<string, unknown>) => {
           if (!obj) return;
-          if (obj["@type"]) {
-            if (Array.isArray(obj["@type"])) {
-              schemaTypes.push(...(obj["@type"] as string[]));
-            } else {
-              schemaTypes.push(obj["@type"] as string);
+          for (const node of flattenNodes(obj)) {
+            if (node["@type"]) {
+              if (Array.isArray(node["@type"])) {
+                schemaTypes.push(...(node["@type"] as string[]));
+              } else {
+                schemaTypes.push(node["@type"] as string);
+              }
             }
-          }
-          if (Array.isArray(obj["@graph"])) {
-            (obj["@graph"] as Record<string, unknown>[]).forEach(extractType);
           }
         };
         extractType(parsed);
@@ -241,9 +258,16 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
     if (metaModified) modifiedAt = metaModified;
     dateSource = "meta";
   } else {
-    /** Depth-first search for a date-ish key inside JSON-LD (incl. @graph). */
+    /** Depth-first search for a date-ish key inside JSON-LD (incl. @graph and top-level arrays). */
     const findJsonLdDate = (obj: unknown, key: string): string | undefined => {
       if (!obj || typeof obj !== "object") return undefined;
+      if (Array.isArray(obj)) {
+        for (const entry of obj) {
+          const found = findJsonLdDate(entry, key);
+          if (found) return found;
+        }
+        return undefined;
+      }
       const rec = obj as Record<string, unknown>;
       if (typeof rec[key] === "string" && rec[key]) return rec[key] as string;
       if (Array.isArray(rec["@graph"])) {
@@ -319,6 +343,84 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
   // faqSchemaDetected so "schema exists" can never masquerade as answerability.
   const visibleFaqOnly = !faqSchemaDetected && faqDetected;
 
+  // 11. FAQ correspondence data — structured entries vs visible entries.
+  // Used ONLY by the FAQ schema-consistency check to verify that declared
+  // FAQPage/QAPage data faithfully mirrors questions users can actually see.
+  const cleanText = (s: string): string => s.replace(/\s+/g, " ").trim();
+
+  /** Question/answer pairs declared inside FAQPage/QAPage JSON-LD. */
+  const faqSchemaEntries: { question: string; answer: string }[] = [];
+  for (const block of jsonLdBlocks) {
+    for (const node of flattenNodes(block)) {
+      const nodeType = String(node["@type"] ?? "").toLowerCase();
+      const entities: unknown[] = [];
+      if (nodeType === "faqpage" || nodeType === "qapage") {
+        const main = node.mainEntity;
+        if (Array.isArray(main)) entities.push(...main);
+        else if (main && typeof main === "object") entities.push(main);
+      } else if (nodeType === "question") {
+        entities.push(node);
+      }
+      for (const e of entities) {
+        if (!e || typeof e !== "object") continue;
+        const q = e as Record<string, unknown>;
+        const question = typeof q.name === "string" ? cleanText(q.name) : "";
+        let answer = "";
+        const accepted = q.acceptedAnswer;
+        const answerSources: unknown[] = Array.isArray(accepted) ? accepted : [accepted, q.suggestedAnswer];
+        for (const src of answerSources) {
+          if (src && typeof src === "object" && typeof (src as Record<string, unknown>).text === "string") {
+            answer = cleanText((src as Record<string, unknown>).text as string);
+            if (answer) break;
+          }
+        }
+        if (question) faqSchemaEntries.push({ question, answer });
+      }
+    }
+  }
+
+  /**
+   * Question/answer pairs from VISIBLE FAQ markup. Only question-shaped
+   * headings (or details/summary pairs) with a non-empty adjacent answer
+   * count — decorative headings can never satisfy schema correspondence.
+   */
+  const visibleFaqEntries: { question: string; answer: string }[] = [];
+  const seenFaqPairs = new Set<string>();
+  const pushVisibleFaq = (question: string, answer: string) => {
+    const q = cleanText(question);
+    const a = cleanText(answer);
+    if (!q || !a) return;
+    const key = `${q}|||${a}`;
+    if (seenFaqPairs.has(key)) return;
+    seenFaqPairs.add(key);
+    visibleFaqEntries.push({ question: q, answer: a });
+  };
+  // Native disclosure accordions: <summary> is the question by semantics.
+  $("details").each((_, el) => {
+    const summary = $(el).children("summary").first().text();
+    const full = $(el).text();
+    const answer = full.replace(summary, "");
+    pushVisibleFaq(summary, answer);
+  });
+  // FAQ sections: question-shaped headings paired with following content.
+  $("#faq, [id*='faq' i]").each((_, container) => {
+    $(container).find("h2, h3, h4").each((_, hel) => {
+      // Skip headings nested inside a <details> (already paired above).
+      if ($(hel).closest("details").length > 0) return;
+      const headingText = $(hel).text().replace(/\s+/g, " ").trim();
+      if (!headingText || !QUESTION_RE.test(headingText)) return;
+      let answerLen = "";
+      let node = $(hel).next();
+      while (node.length > 0) {
+        const tag = ((node.get(0) as { tagName?: string } | null)?.tagName ?? "").toLowerCase();
+        if (/^h[1-6]$/.test(tag)) break;
+        answerLen += ` ${node.text().replace(/\s+/g, " ").trim()}`;
+        node = node.next();
+      }
+      pushVisibleFaq(headingText, answerLen);
+    });
+  });
+
   return {
     title,
     metaDescription,
@@ -355,6 +457,8 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
     faqDetected,
     faqSchemaDetected,
     visibleFaqOnly,
+    faqSchemaEntries,
+    visibleFaqEntries,
     answerBlocksCount,
     hasAuthor,
     hasOrganizationSchema,

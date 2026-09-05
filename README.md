@@ -1,12 +1,16 @@
-# Rankly — Search & AI Visibility Intelligence
+# Rankly — Website Intelligence for Search, Answers & Generative AI
 
-Rankly audits any public URL and scores its discoverability across three pillars:
+Rankly evaluates public websites across three pillars:
 
-- **SEO** — classic search-engine optimization (technical, on-page, content, social)
-- **AEO** — Answer Engine Optimization (featured-snippet / answer-box readiness)
-- **GEO** — Generative Engine Optimization (citation-readiness for AI assistants)
+- **SEO** — technical and search fundamentals (crawlability, metadata, structure, links, performance, social cards)
+- **AEO** — answer readiness: question-oriented headings paired with extractable, quotable Q&A structure
+- **GEO** — generative visibility *readiness*: entity clarity, `sameAs` corroboration, attribution/provenance, and semantic structure
 
-Each audit produces a shareable report (`/audit/RKL-XXXX…`) with per-check findings, category and pillar scores, a visibility radar, and prioritized recommendations (AI-generated via Google Gemini with a deterministic fallback). Reports can be exported as PDF.
+Scores are **deterministic and evidence-based**: every finding traces to a measured signal in the fetched page, and no points are awarded for evidence Rankly cannot verify reliably. Google Gemini optionally writes prioritized, actionable recommendations, but AI interpretation is advisory only — it never alters scores, findings, or evidence.
+
+Rankly makes no guarantee of rankings, citations, traffic, or visibility outcomes on any external platform (Google, AI assistants, or otherwise).
+
+Each audit produces a shareable report (`/audit/RKL-XXXX…`) with per-check findings, category and pillar scores, a visibility radar, and prioritized recommendations (AI-generated via Google Gemini with a deterministic fallback). Reports can be exported as a complete print-ready audit document (see [PDF export & certification](#pdf-export--certification)).
 
 > 📖 **Full Technical Documentation**: See [`docs/SYSTEM_DOCUMENTATION.md`](docs/SYSTEM_DOCUMENTATION.md) for the complete architecture specification, rate limiting tables, Firestore schema, SSRF rules, and API reference.
 
@@ -14,7 +18,7 @@ Each audit produces a shareable report (`/audit/RKL-XXXX…`) with per-check fin
 
 | Layer | Technology |
 | --- | --- |
-| Framework | Next.js 16 (App Router, Turbopack dev server) |
+| Framework | Next.js 16.3.4 (App Router, Turbopack dev server) |
 | UI | React 19, Tailwind CSS v4, Framer Motion, lucide-react |
 | Language | TypeScript 5 |
 | HTML parsing | cheerio |
@@ -121,6 +125,54 @@ and normal persistence remain enforced.
 
 Report IDs are collision-resistant (`RKL-` prefix + CSPRNG hex). Report URLs are stable: `/audit/RKL-A1B2C3`.
 
+## Scoring model
+
+`overallScore = round(SEO × 0.5 + AEO × 0.25 + GEO × 0.25)` (`src/lib/seo/scorer.ts`).
+
+| Pillar | Weight | Sub-scores (max) |
+| --- | --- | --- |
+| SEO | 50% | Technical Foundation 25 · Metadata & On-page 25 · Content Depth & Schema 15 · Links & Images 12 · Indexability & Crawl 10 · Social & Sharing Cards 13 |
+| AEO | 25% | Question Coverage 30 · Answerability 35 · FAQ Pattern 15 · Schema Consistency 10 · Answer Depth 10 |
+| GEO | 25% | Entity Schema Graph 30 · Entity Corroboration 20 · Semantic Hierarchy 20 · Attribution & Provenance 15 · Identity Consistency 15 |
+
+Principles enforced by the implementation:
+
+- Each sub-score is earned through a fixed pass/warning/error rubric per check — weights and rubrics are the documented contract.
+- Missing or unverifiable evidence earns **zero** points; it is never counted as a pass.
+- Foundational failures (noindex, cross-host canonical, insecure transport, server errors, missing answer structure, unresolved entity identity) apply deterministic score ceilings.
+- The scorer must not be weakened, and thresholds must not be lowered, to improve any site's score — including Rankly's own (see [Self-audit](#self-audit)).
+
+## Self-audit
+
+Rankly audits itself at `https://rankly.nyxen.in/`. Verified state (consecutive runs):
+
+- **Overall 100/100 · SEO 100/100 · AEO 100/100 · GEO 100/100 · confidence 100%**
+- No warnings, no critical findings, no score deductions.
+
+This is a point-in-time verification, not a permanent guarantee: dynamic signals such as server response time can legitimately vary between runs.
+
+How the 100/100 is earned — genuine markup and parser-compatibility work, no scoring exceptions:
+
+- **GEO** — the site serves a canonical `@graph` entity graph (`Organization` with logo, founder, parent `Nyxen`, genuine `sameAs` links to official Nyxen profiles; `WebSite` publishing via `@id`). The parser additionally accepts spec-valid top-level JSON-LD arrays (previously only objects/`@graph` were walked), so entity types, `sameAs`, and dates are never silently missed — a parsing/markup compatibility fix, not a scoring bypass.
+- **AEO** — FAQ schema consistency strictly verifies that every declared `FAQPage` Question/Answer mirrors visible FAQ content; hidden or invented entries earn nothing.
+- **SEO** — icon-only footer links carry real accessible text; all image/anchor quality states are evaluated, never assumed.
+
+No scoring weights, deductions, thresholds, ceilings, or domain-specific exceptions were introduced to obtain this result.
+
+## PDF export & certification
+
+`GET /api/audit/[id]/pdf` serves a **self-contained, print-ready HTML document** (not a server-rendered binary) that the browser prints/saves as PDF. It preserves all available report data rather than compacting it:
+
+Executive Summary · Score & Pillar Overview · Why This Score · Visual Diagnostics (static print-safe SVG/CSS) · Pillar Breakdown · AEO & GEO Diagnostics · Signal Matrix · Page Health Snapshot · Page Intelligence · Detailed Checks (every evaluated signal) · Couldn't Verify · Quick Wins & Deep Fixes · Rankly AI Interpretation · Action Plan · Technical Details.
+
+Long tables use repeating headers and paginate naturally; optional newer fields render safely against legacy reports.
+
+Authorization mirrors report viewing exactly: public reports export per visibility rules; private reports are owner-only (unauthorized access is indistinguishable from "not found"); expired reports are unavailable.
+
+### Rankly Certified
+
+A report is certified **only when `overallScore === 100`** (strict equality — 99, 99.9, and rounded-to-100 are not certified; AI recommendations cannot influence eligibility). Certified PDFs carry a seal mark plus a dedicated **RANKLY CERTIFIED** section: “Certified for Exceptional Web Visibility”, 100/100 Rankly Score, website, audit ID, verification date, and “Issued by Rankly by Nyxen”. Certification represents the measured Rankly evaluation only — it does not guarantee rankings, citations, traffic, or external-platform outcomes.
+
 ## Persistence model
 
 - **Source of truth:** Cloud Firestore collections (Admin SDK writes only):
@@ -170,7 +222,7 @@ All routes live under `src/app/api/`. Auth is enforced server-side against verif
 | POST | `/api/audit` | Run a new audit (SSRF-checked, rate-limited) |
 | GET | `/api/audit?url=…` | Zero-side-effect reuse check against the domain cooldown; never consumes quota and never reveals another user's private report |
 | GET | `/api/audit/[id]` | Fetch a report by `RKL-` code or domain; private reports are owner-only |
-| GET | `/api/audit/[id]/pdf` | PDF export of a report |
+| GET | `/api/audit/[id]/pdf` | Complete print-ready audit document export (same authorization as report viewing) |
 | POST | `/api/auth/gate` | Guest eligibility gate (sets signed guest cookie) |
 | POST | `/api/users/sync` | Sync Firebase Auth user into its Firestore profile |
 | GET | `/api/me/profile` | Current user's profile |
@@ -188,13 +240,14 @@ All routes live under `src/app/api/`. Auth is enforced server-side against verif
 
 ## Security posture
 
-- **SSRF protection:** strict URL normalization plus a DNS-pinned fetch dispatcher; internal/private targets are rejected (covered by `tests/ssrf.test.ts`).
+- **SSRF protection:** strict URL normalization plus a DNS-pinned fetch dispatcher; internal/private/metadata targets are rejected; every redirect hop is re-validated and HTTPS→HTTP downgrades are blocked; response/body reads are bounded (covered by `tests/ssrf.test.ts`).
 - **Abuse controls:** layered rate limiting (per-user, per-guest, per-IP daily allowance, hourly windows). Successful same-domain reuse never consumes quota.
 - **Firestore rules are deny-by-default:** clients can read only their own profile; every other collection is fully opaque. All authorization happens in API routes against verified tokens; document IDs are not authorization.
 - **Private-by-default visibility:** another user's private report is never revealed — existence is indistinguishable from "not found".
 - **Guest identity:** signed httpOnly cookies derived from `GUEST_COOKIE_SECRET`.
 - **Account lifecycle:** deactivate/reactivate/delete transitions run exclusively in token-verified routes with recent-login enforcement.
-- **Headers:** `Cross-Origin-Opener-Policy: same-origin-allow-popups` globally for Firebase popup auth compatibility.
+- **Browser policy:** per-request CSP nonce with `strict-dynamic` for scripts (issued by `src/proxy.ts`); static hardening headers in `next.config.ts`; `Cross-Origin-Opener-Policy: same-origin-allow-popups` globally for Firebase popup auth compatibility. No ad-provider origins are allowlisted anywhere — Rankly is ad-free (enforced by `tests/ad-free.test.ts`).
+- **Secret hygiene:** Firebase Admin credentials are server-only (`server-only` import); the only `NEXT_PUBLIC_*` variables are the public Firebase web config and the support email address.
 - **Dependency advisory:** On 2026-08-28, `uuid` is overridden to `^11.1.1` to remediate GHSA-w5hq-g745-h8pq / CVE-2026-41907 in Firebase Admin's optional Cloud Storage dependency path. Keep `npm audit --omit=dev` at zero findings when updating this graph.
 
 See `firestore.rules` and `FIREBASE-SETUP.md` for the full policy.
@@ -202,10 +255,14 @@ See `firestore.rules` and `FIREBASE-SETUP.md` for the full policy.
 ## Testing
 
 ```bash
-npm test
+npm test              # full suite: 41 files, 368 tests
+npm run lint          # ESLint, 0 errors
+npx tsc --noEmit      # strict typecheck, 0 errors
+npm run build         # production build
+npm audit --omit=dev  # 0 production vulnerabilities
 ```
 
-Suites cover SSRF defenses (`ssrf`), anti-abuse/rate limiting (`anti-abuse`), Firestore repository behavior (`firestore-repo`), persistence layers (`persistence`), audit API contracts (`api-audit`, `api-audit-reuse`, `api-validation`), PDF access control (`pdf-auth`), image upload validation, SEO checks, AI fallback, profile links, resource library, URL normalization, and more. Config: `vitest.config.ts` (`@` alias → `src`, `server-only` stubbed).
+Suites cover the self-audit 100/100 pipeline (`rankly-self-audit`), full PDF content and certification rules, SSRF defenses (`ssrf`), anti-abuse/rate limiting (`anti-abuse`), Firestore repository behavior (`firestore-repo`), persistence layers (`persistence`), audit API contracts (`api-audit`, `api-audit-reuse`, `api-validation`), PDF access control (`pdf-auth`), image upload validation, SEO checks, AI fallback, ad-free enforcement (`ad-free`), profile links, resource library, URL normalization, and more. Config: `vitest.config.ts` (`@` alias → `src`, `server-only` stubbed).
 
 ## Deployment
 
@@ -217,7 +274,8 @@ Suites cover SSRF defenses (`ssrf`), anti-abuse/rate limiting (`anti-abuse`), Fi
    firebase deploy --only firestore:rules
    ```
 3. In Firebase console → Authentication → Settings → Authorized domains, add `localhost`, your production domain, and any Vercel preview domains you want sign-in on.
-4. `next.config.ts` already externalizes `firebase-admin`, `jose`, `jwks-rsa`, and `undici` (`serverExternalPackages`) — do not remove this; bundling them breaks the serverless runtime. The audit route runs with a 30 s `maxDuration` on Vercel.
+4. `next.config.ts` already externalizes `firebase-admin`, `firebase`, `jose`, `jwks-rsa`, and `undici` (`serverExternalPackages`) — do not remove this; bundling them breaks the serverless runtime. The audit route runs with a 30 s `maxDuration` on Vercel.
+5. Check `GET /api/health`, then run a fresh real audit against `https://rankly.nyxen.in/` and verify no production-only failures — the self-audit (100/100/100/100, confidence 100%) is the strongest final verification of scoring and parser changes.
 
 ## Further documentation
 

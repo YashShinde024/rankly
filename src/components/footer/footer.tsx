@@ -78,6 +78,10 @@ export function Footer() {
                   className="flex h-9 w-9 items-center justify-center border border-[#EFEFEA] bg-white text-[#8C8C94] hover:text-[#121214] hover:border-[#D4D4D0] transition-colors"
                 >
                   <Icon />
+                  {/* Accessible name as real text: icon-only links must not be
+                      empty anchors for crawlers and text-based clients. The
+                      sr-only span keeps the visual design icon-only. */}
+                  <span className="sr-only">{label}</span>
                 </a>
               ))}
             </div>

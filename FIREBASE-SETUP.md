@@ -40,6 +40,28 @@ FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY
 
 Never commit service-account JSON files. `.gitignore` already covers `*serviceAccount*.json`.
 
+### Full environment reference (public vs server)
+
+Public by design (safe to expose; Firebase web config + support address):
+
+```
+NEXT_PUBLIC_FIREBASE_API_KEY / _AUTH_DOMAIN / _PROJECT_ID / _STORAGE_BUCKET / _MESSAGING_SENDER_ID / _APP_ID
+NEXT_PUBLIC_SUPPORT_EMAIL   # optional: support address shown on the contact page
+```
+
+Server-only (never use a `NEXT_PUBLIC_` prefix):
+
+```
+FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY   # Admin SDK service account (required)
+GUEST_COOKIE_SECRET        # required in production: signs the httpOnly guest identity cookie
+BLOB_STORE_ID / BLOB_READ_WRITE_TOKEN   # required for /api/me/photo (private avatar store)
+RANKLY_COOLDOWN_BYPASS_DOMAINS          # optional: exact-host cooldown bypass allowlist (see below)
+GEMINI_API_KEY             # optional: enables AI recommendations; deterministic fallback otherwise
+RESEND_API_KEY / CONTACT_EMAIL_TO / CONTACT_EMAIL_FROM   # optional: contact-form delivery
+DIAG_SECRET                # optional: gates GET /api/diag/net (x-diag-key match or indistinguishable 404)
+KV_REST_API_URL / KV_REST_API_TOKEN (or UPSTASH_REDIS_REST_*)   # optional: extra KV replication layer
+```
+
 ### Internal cooldown-bypass configuration
 
 `RANKLY_COOLDOWN_BYPASS_DOMAINS` is optional and server-only. It is a
@@ -157,8 +179,11 @@ Guest audit documents (and, under `"all-7d"`, every audit document) carry an
 ## 9. Legacy storage migration
 
 Audits created before Firebase integration live in Vercel Blob / local `.data`.
-Read paths fall back to the legacy store, so existing report URLs keep working until they
-naturally expire under the old 30-day retention.
+When Firebase Admin is configured (all production environments), Firestore is
+authoritative and the legacy store is never consulted, so private reports can
+never be reached through a stale copy that bypasses ownership checks. The
+legacy store is read only when Firebase is unconfigured (local development
+without credentials).
 
 ## 10. Profile photo storage
 

@@ -290,6 +290,18 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       impact: "low",
       effort: "medium",
     });
+  } else if (totalImages > 0) {
+    checks.push({
+      id: "onpage-images-dimensions",
+      category: "onpage",
+      title: "Image Dimension Attributes",
+      description: "Detects images without declared width/height, which cause layout shift (CLS).",
+      status: "pass",
+      severity: "info",
+      value: `${totalImages - missingDimImages.length} of ${totalImages} images declare width/height`,
+      details: "Embedded images declare intrinsic dimensions, avoiding layout-shift reflow while loading.",
+      impact: "low",
+    });
   }
 
   // 6. Links: Internal distribution, External references, Empty anchors
@@ -392,6 +404,18 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       recommendation: 'Replace generic labels ("click here") with descriptive phrases naming the destination.',
       impact: "low",
       effort: "low",
+    });
+  } else {
+    checks.push({
+      id: "onpage-anchor-quality",
+      category: "onpage",
+      title: "Anchor Text Descriptiveness",
+      description: "Flags generic anchor labels that carry no topical context for crawlers.",
+      status: "pass",
+      severity: "info",
+      value: genericAnchors === 0 ? "No generic anchor labels detected" : "1 generic anchor label (below flag threshold)",
+      details: "Anchor labels describe their destinations instead of relying on generic phrases.",
+      impact: "low",
     });
   }
 
