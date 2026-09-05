@@ -12,6 +12,7 @@ export const DEMO_AUDIT: SeoAuditReport = {
   formattedDate: "Aug 19, 2026 · 14:32 IST",
   overallScore: 78,
   scoreInterpretation: "Good, but important gaps remain",
+  scoreVersion: "2",
   scoreBreakdown: {
     technical: { earned: 28, max: 30 },
     onpage: { earned: 23, max: 30 },

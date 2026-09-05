@@ -21,6 +21,7 @@ import {
   PillarBreakdownTable,
   QuickWinsDeepFixesSection,
   ScoreCeilingBanner,
+  ScoreMilestonesSection,
   SignalMatrixSection,
   WhyNotHigherSection,
 } from "@/components/audit/report-intelligence-sections";
@@ -314,6 +315,9 @@ export function AuditReportClient({ auditId, variant }: Props) {
 
       {/* 02. Why this score — largest deterministic score-impacting factors */}
       <WhyNotHigherSection factors={report.whyNotHigher} />
+
+      {/* 02·B. Milestones — what prevented 90 / 95 / 98 / 100 */}
+      <ScoreMilestonesSection milestones={report.milestones} />
 
       {/* 3. Visual Diagnostic Charts */}
       <VisualChartsSection report={report} />

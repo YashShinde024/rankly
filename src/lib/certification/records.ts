@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "crypto";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getAuditFromFirestore } from "@/lib/firebase/firestore-repo";
 import {
@@ -38,8 +39,25 @@ import { extractCanonicalHostname } from "@/lib/url";
 
 export type CertificationStatus = "certified" | "superseded";
 
+/**
+ * Deterministic certificate ID for an audit: RKL-CERT-XXXXXXXX, derived from
+ * the audit ID via keyed SHA-256. Unique per audit, stable across reprocessing
+ * (therefore immutable after issuance — the same audit always resolves to the
+ * same certificate number), and carries no PII.
+ */
+export function certificateIdForAudit(auditId: string): string {
+  const h = createHash("sha256")
+    .update(`rankly-cert:${auditId}`)
+    .digest("hex")
+    .slice(0, 8)
+    .toUpperCase();
+  return `RKL-CERT-${h}`;
+}
+
 /** Minimum public metadata stored per qualifying audit. No PII, no tokens. */
 export interface CertificationRecord {
+  /** Stable certificate number: RKL-CERT-XXXXXXXX. */
+  certificateId: string;
   domain: string;
   auditId: string;
   overallScore: number;
@@ -51,11 +69,14 @@ export interface CertificationRecord {
   auditCreatedAt: Date;
   updatedAt: Date;
   status: CertificationStatus;
+  /** Rubric version that scored the audit ("2"). */
+  scoreVersion: string;
   verificationVersion: string;
 }
 
 /** Canonical per-domain leaderboard row. Safe public fields only. */
 export interface LeaderboardEntry {
+  certificateId: string;
   domain: string;
   auditId: string;
   overallScore: number;
@@ -68,11 +89,13 @@ export interface LeaderboardEntry {
   auditCreatedAt: Date;
   updatedAt: Date;
   status: "certified";
+  scoreVersion: string;
   verificationVersion: string;
 }
 
 /** Public certificate view — the ONLY shape ever exposed to clients. */
 export interface PublicCertificateView {
+  certificateId: string;
   domain: string;
   auditId: string;
   overallScore: number;
@@ -82,6 +105,7 @@ export interface PublicCertificateView {
   confidencePercent: number | null;
   certifiedAt: string;
   status: "certified";
+  scoreVersion: string;
   verificationVersion: string;
 }
 
@@ -108,12 +132,14 @@ export function leaderboardDocIdForDomain(canonicalDomain: string): string | nul
 }
 
 interface StoredAuditBits {
+  certificateId: string;
   domain: string;
   overallScore: number;
   seoScore: number;
   aeoScore: number;
   geoScore: number;
   confidencePercent: number | null;
+  scoreVersion: string;
   createdAtMs: number;
 }
 
@@ -157,6 +183,7 @@ export async function reconcileCertificationForAudit(
 
   const r = record.report;
   const bits: StoredAuditBits = {
+    certificateId: certificateIdForAudit(auditId),
     domain,
     overallScore: r.overallScore,
     seoScore: r.pillars?.seo?.score ?? 0,
@@ -164,6 +191,7 @@ export async function reconcileCertificationForAudit(
     geoScore: r.pillars?.geo?.score ?? 0,
     confidencePercent:
       typeof r.auditConfidence?.percent === "number" ? r.auditConfidence.percent : null,
+    scoreVersion: typeof r.scoreVersion === "string" ? r.scoreVersion : "",
     createdAtMs: record.createdAtMs,
   };
 
@@ -201,6 +229,7 @@ export async function reconcileCertificationForAudit(
       isSameAudit &&
       lb?.status === "certified" &&
       lb?.verificationVersion === CERTIFICATION_VERIFICATION_VERSION &&
+      lb?.certificateId === bits.certificateId &&
       Number(lb?.overallScore) === bits.overallScore &&
       Number(lb?.seoScore) === bits.seoScore &&
       Number(lb?.aeoScore) === bits.aeoScore &&
@@ -208,6 +237,7 @@ export async function reconcileCertificationForAudit(
       (lb?.confidencePercent ?? null) === bits.confidencePercent &&
       prevCert?.status === "certified" &&
       prevCert?.verificationVersion === CERTIFICATION_VERIFICATION_VERSION &&
+      prevCert?.certificateId === bits.certificateId &&
       Number(prevCert?.overallScore) === bits.overallScore;
     if (converged) return "certified" as const;
 
@@ -215,6 +245,7 @@ export async function reconcileCertificationForAudit(
     tx.set(
       certRef,
       {
+        certificateId: bits.certificateId,
         domain: bits.domain,
         auditId,
         overallScore: bits.overallScore,
@@ -226,6 +257,7 @@ export async function reconcileCertificationForAudit(
         auditCreatedAt: new Date(bits.createdAtMs),
         updatedAt: now,
         status: "certified",
+        scoreVersion: bits.scoreVersion,
         verificationVersion: CERTIFICATION_VERIFICATION_VERSION,
       },
       { merge: true }
@@ -246,6 +278,7 @@ export async function reconcileCertificationForAudit(
     tx.set(
       lbRef,
       {
+        certificateId: bits.certificateId,
         domain: bits.domain,
         auditId,
         overallScore: bits.overallScore,
@@ -257,6 +290,7 @@ export async function reconcileCertificationForAudit(
         auditCreatedAt: new Date(bits.createdAtMs),
         updatedAt: now,
         status: "certified",
+        scoreVersion: bits.scoreVersion,
         verificationVersion: CERTIFICATION_VERIFICATION_VERSION,
       },
       { merge: true }
@@ -313,6 +347,7 @@ function toPublicView(
 ): PublicCertificateView {
   const certifiedMs = toMs(stored.certifiedAt) ?? Date.now();
   return {
+    certificateId: stored.certificateId ?? certificateIdForAudit(stored.auditId),
     domain: stored.domain,
     auditId: stored.auditId,
     overallScore: Number(stored.overallScore),
@@ -323,6 +358,7 @@ function toPublicView(
       typeof stored.confidencePercent === "number" ? stored.confidencePercent : null,
     certifiedAt: new Date(certifiedMs).toISOString(),
     status: "certified",
+    scoreVersion: stored.scoreVersion ?? "2",
     verificationVersion: CERTIFICATION_VERIFICATION_VERSION,
   };
 }

@@ -84,20 +84,22 @@ vi.mock("@/lib/seo/intelligence", () => ({
 }));
 
 vi.mock("@/lib/seo/scorer", () => ({
+  SCORE_VERSION: "2",
   calculateIntelligenceScores: vi.fn(() => ({
     overallScore: 98,
     scoreInterpretation: "Excellent",
+    scoreVersion: "2",
     scoreDeductions: [],
     scoreBreakdown: {},
     executiveSummary: { headline: "h", subheadline: "s", keyIssues: [] },
-    pillars: { seo: { score: 99 }, aeo: { score: 97 }, geo: { score: 98 } },
+    pillars: { seo: { score: 99 }, aeo: { score: 99 }, geo: { score: 99 } },
     categories: {},
     aeoSignals: {},
     geoSignals: {},
     visibilityRadar: {},
     summary: { criticalCount: 0, warningCount: 0, passedCount: 1, totalChecks: 1 },
     nextSteps: [],
-    rawPillarScores: { seo: 99, aeo: 97, geo: 98 },
+    rawPillarScores: { seo: 99, aeo: 99, geo: 99 },
     scoreCeilings: [],
     pillarBreakdown: {},
     auditConfidence: {
@@ -109,6 +111,7 @@ vi.mock("@/lib/seo/scorer", () => ({
     couldntVerify: [],
     quickWins: [],
     deepFixes: [],
+    milestones: [],
   })),
 }));
 

@@ -20,6 +20,20 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
     });
   } else {
     const titleLen = parsedDoc.title.length;
+    // QUALITY TIERS: length alone is not quality. A passing title must also be
+    // specific — multi-word and not a lazy placeholder — and should not
+    // keyword-stuff by repeating the same significant word.
+    const words = parsedDoc.title.split(/\s+/).filter(Boolean);
+    const genericTitle = /^(home|welcome|untitled|index|new page|document|default)$/i.test(parsedDoc.title.trim());
+    const tooFewWords = words.length < 3;
+    const significant = new Map<string, number>();
+    for (const w of words) {
+      const key = w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+      if (key.length >= 3) significant.set(key, (significant.get(key) ?? 0) + 1);
+    }
+    let maxRepeat = 0;
+    for (const n of significant.values()) maxRepeat = Math.max(maxRepeat, n);
+    const keywordStuffed = maxRepeat >= 3;
     if (titleLen < 30) {
       checks.push({
         id: "onpage-title",
@@ -50,6 +64,26 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
         codeSnippet: `<title>${parsedDoc.title}</title>`,
         impact: "high",
       });
+    } else if (genericTitle || tooFewWords || keywordStuffed) {
+      checks.push({
+        id: "onpage-title",
+        category: "onpage",
+        title: "Page Title Tag",
+        description: "Evaluates title descriptiveness beyond raw length.",
+        status: "warning",
+        severity: "medium",
+        value: `${parsedDoc.title} (${titleLen} chars)`,
+        expected: "A specific, descriptive 50-60 character title naming the page topic",
+        actual: genericTitle
+          ? "Generic placeholder title"
+          : tooFewWords
+          ? `Only ${words.length} word(s) — low descriptive specificity`
+          : "Repetitive keyword stuffing detected",
+        details: "Title length is acceptable but its content is weak: it is generic, too short on meaningful words, or repeats the same keyword. Search engines favor titles that state the page topic specifically.",
+        recommendation: "Rewrite the title to describe the page topic with distinct descriptive words and the brand name.",
+        codeSnippet: `<title>${parsedDoc.title}</title>`,
+        impact: "high",
+      });
     } else {
       checks.push({
         id: "onpage-title",
@@ -59,14 +93,14 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
         status: "pass",
         severity: "info",
         value: `${parsedDoc.title} (${titleLen} chars)`,
-        details: `Title length (${titleLen} characters) is in the ideal 50-60 character range.`,
+        details: `Title length (${titleLen} characters) is in the ideal 50-60 character range and carries distinct descriptive wording.`,
         codeSnippet: `<title>${parsedDoc.title}</title>`,
         impact: "high",
       });
     }
   }
 
-  // 2. Meta Description Existence & Length
+  // 2. Meta Description Existence, Length & Quality
   if (!parsedDoc.metaDescription) {
     checks.push({
       id: "onpage-meta-desc",
@@ -83,6 +117,13 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
     });
   } else {
     const descLen = parsedDoc.metaDescription.length;
+    // QUALITY: a passing description must have sentence structure (a
+    // punctuation delimiter) and must not merely mirror the title — a
+    // duplicated title adds no snippet information.
+    const hasSentence = /[.,;:!?\u2014\u2013\u2019"'\u201C\u201D)]/.test(parsedDoc.metaDescription);
+    const duplicatesTitle =
+      Boolean(parsedDoc.title) &&
+      parsedDoc.metaDescription.trim().toLowerCase() === parsedDoc.title!.trim().toLowerCase();
     if (descLen < 80) {
       checks.push({
         id: "onpage-meta-desc",
@@ -113,6 +154,22 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
         recommendation: "Trim the description to under 160 characters.",
         impact: "high",
       });
+    } else if (!hasSentence || duplicatesTitle) {
+      checks.push({
+        id: "onpage-meta-desc",
+        category: "onpage",
+        title: "Meta Description Tag",
+        description: "Evaluates meta description quality beyond length.",
+        status: "warning",
+        severity: "medium",
+        value: `${descLen} characters`,
+        expected: "A self-contained sentence summarizing the page proposition",
+        actual: duplicatesTitle ? "Description duplicates the title verbatim" : "No sentence punctuation — reads as a keyword list",
+        details: "Description length is in range but its content is weak: it either mirrors the title verbatim or reads as a bare keyword list. Search snippets favor a complete sentence that states the value proposition.",
+        recommendation: "Write a complete 120-160 character sentence describing what the page offers and why it matters.",
+        codeSnippet: `<meta name="description" content="${parsedDoc.metaDescription}" />`,
+        impact: "high",
+      });
     } else {
       checks.push({
         id: "onpage-meta-desc",
@@ -122,7 +179,7 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
         status: "pass",
         severity: "info",
         value: `${descLen} characters`,
-        details: `Meta description length (${descLen} characters) is within the optimal 120-160 character window.`,
+        details: `Meta description length (${descLen} characters) is within the optimal 120-160 character window and reads as a complete sentence.`,
         codeSnippet: `<meta name="description" content="${parsedDoc.metaDescription}" />`,
         impact: "high",
       });
@@ -212,6 +269,24 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       recommendation: "Follow sequential heading hierarchy (H1 → H2 → H3) for accessibility and crawl structure.",
       impact: "medium",
     });
+  } else if (parsedDoc.h2s.length < 2 || headings.length < 3) {
+    // STRUCTURE QUALITY: a flat page with a lone H1 and no sectioning gives
+    // crawlers and assistive tech no topical map. "No skipped levels" alone
+    // no longer earns full credit — real section structure is required.
+    checks.push({
+      id: "onpage-hierarchy",
+      category: "onpage",
+      title: "Heading Hierarchy",
+      description: "Evaluates semantic nesting and section structure of headings (H1-H6).",
+      status: "warning",
+      severity: "low",
+      value: `Flat structure (${parsedDoc.h1s.length} H1, ${parsedDoc.h2s.length} H2, ${headings.length} total)`,
+      expected: "1 H1 plus 2+ H2 sections (3+ headings total) in sequential order",
+      actual: `${headings.length} heading(s) with ${parsedDoc.h2s.length} H2 section(s)`,
+      details: "Headings are in valid order, but the page has almost no section structure: content is not divided into H2-level topics, which weakens topical mapping for crawlers and screen readers.",
+      recommendation: "Divide the page into at least two H2 sections beneath the H1 (H1 → H2 → H3).",
+      impact: "medium",
+    });
   } else {
     checks.push({
       id: "onpage-hierarchy",
@@ -220,8 +295,8 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       description: "Evaluates semantic nesting of headings (H1-H6).",
       status: "pass",
       severity: "info",
-      value: `Semantic hierarchy valid (${headings.length} total headings)`,
-      details: "Headings follow a clean, accessible nesting order without skipped levels.",
+      value: `Semantic hierarchy valid (${headings.length} total headings, ${parsedDoc.h2s.length} sections)`,
+      details: "Headings follow a clean, accessible nesting order and divide the page into distinct sections.",
       impact: "medium",
     });
   }
@@ -229,6 +304,10 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
   // 5. Images and Alt Attributes (+ declared dimensions)
   const totalImages = parsedDoc.images.length;
   const missingAltImages = parsedDoc.images.filter((img) => !img.hasAlt);
+  const emptyAltImages = parsedDoc.images.filter((img) => img.alt !== undefined && img.alt.trim().length === 0);
+  const meaningfulAltImages = parsedDoc.images.filter(
+    (img) => img.hasAlt && (img.alt ?? "").trim().length >= 4
+  );
   const missingDimImages = parsedDoc.images.filter((img) => !img.hasDimensions);
   if (totalImages === 0) {
     checks.push({
@@ -260,6 +339,25 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       impact: "medium",
       effort: "low",
     });
+  } else if (emptyAltImages.length / totalImages > 0.2 || meaningfulAltImages.length / totalImages < 0.75) {
+    // ALT QUALITY: decorative alt="" is legitimate for bullets/icons, but a
+    // page where most images carry empty or too-short alt text is not
+    // genuinely accessible — content images need meaningful descriptions.
+    checks.push({
+      id: "onpage-images-alt",
+      category: "onpage",
+      title: "Image Alt Attributes",
+      description: "Evaluates alt-text meaningfulness, not just presence.",
+      status: "warning",
+      severity: "medium",
+      value: `${totalImages - meaningfulAltImages.length} of ${totalImages} images lack meaningful alt text`,
+      expected: "At least 75% of images with descriptive (4+ character) alt text; decorative alt=\"\" used sparingly",
+      actual: `${meaningfulAltImages.length}/${totalImages} images have meaningful alt; ${emptyAltImages.length} use alt=\"\"`,
+      details: "Every image technically carries an alt attribute, but most alt values are empty or too short to describe the visual. Screen-reader users and image search indexers get no usable context.",
+      recommendation: "Write specific alt descriptions (what the image shows and why it matters) for content images; reserve alt=\"\" for purely decorative graphics.",
+      impact: "medium",
+      effort: "low",
+    });
   } else {
     checks.push({
       id: "onpage-images-alt",
@@ -268,13 +366,27 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       description: "Checks image tags for descriptive alt attributes.",
       status: "pass",
       severity: "info",
-      value: `All ${totalImages} images contain alt attributes`,
-      details: "All detected images include descriptive alt attributes.",
+      value: `All ${totalImages} images contain descriptive alt attributes`,
+      details: "All detected images include meaningful alt text suitable for accessibility and image search.",
       impact: "medium",
     });
   }
 
-  if (totalImages > 0 && missingDimImages.length / totalImages > 0.5) {
+  // Dimension coverage — always emitted so the rubric row is stable. Full
+  // coverage (or no images at all) passes; ANY missing dimensions warn.
+  if (totalImages === 0) {
+    checks.push({
+      id: "onpage-images-dimensions",
+      category: "onpage",
+      title: "Image Dimension Attributes",
+      description: "Detects images without declared width/height, which cause layout shift (CLS).",
+      status: "pass",
+      severity: "info",
+      value: "0 images found",
+      details: "No image tags detected — no layout-shift risk from undimensioned images.",
+      impact: "low",
+    });
+  } else if (missingDimImages.length > 0) {
     checks.push({
       id: "onpage-images-dimensions",
       category: "onpage",
@@ -283,14 +395,14 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       status: "warning",
       severity: "low",
       value: `${missingDimImages.length} of ${totalImages} images missing width/height`,
-      expected: "Explicit width and height attributes on embedded images",
+      expected: "Explicit width and height attributes on every embedded image",
       actual: `${missingDimImages.length}/${totalImages} images render without intrinsic dimensions`,
       details: "Images without declared dimensions force browsers to reflow content while loading, degrading Cumulative Layout Shift.",
       recommendation: 'Add width and height attributes (or CSS aspect-ratio) to <img> elements.',
       impact: "low",
       effort: "medium",
     });
-  } else if (totalImages > 0) {
+  } else {
     checks.push({
       id: "onpage-images-dimensions",
       category: "onpage",
@@ -298,8 +410,8 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       description: "Detects images without declared width/height, which cause layout shift (CLS).",
       status: "pass",
       severity: "info",
-      value: `${totalImages - missingDimImages.length} of ${totalImages} images declare width/height`,
-      details: "Embedded images declare intrinsic dimensions, avoiding layout-shift reflow while loading.",
+      value: `All ${totalImages} images declare width/height`,
+      details: "Every embedded image declares intrinsic dimensions, avoiding layout-shift reflow while loading.",
       impact: "low",
     });
   }
@@ -347,7 +459,7 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       status: "error",
       severity: "high",
       value: "0 internal links",
-      expected: "At least 3 contextual internal links",
+      expected: "At least 5 contextual internal links",
       actual: "No crawlable same-host links found on the page",
       details: "The page contains no internal links to other pages on this host. Crawlers cannot flow authority or discover additional pages from here.",
       recommendation: "Link to your key pages (products, articles, contact) from the page body — not only navigation.",
@@ -360,12 +472,28 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       category: "onpage",
       title: "Internal Link Structure",
       description: "Evaluates internal linking so crawlers can discover related pages.",
+      status: "error",
+      severity: "medium",
+      value: `${totalInternal} internal link(s)`,
+      expected: "At least 5 contextual internal links",
+      actual: `Only ${totalInternal} same-host link(s) detected`,
+      details: "The page links to almost no other pages on this host. Weak internal discoverability limits how deeply crawlers index the site.",
+      recommendation: "Add contextual internal links to related pages within the main content.",
+      impact: "high",
+      effort: "low",
+    });
+  } else if (totalInternal < 5) {
+    checks.push({
+      id: "onpage-links-internal",
+      category: "onpage",
+      title: "Internal Link Structure",
+      description: "Evaluates internal linking so crawlers can discover related pages.",
       status: "warning",
       severity: "medium",
       value: `${totalInternal} internal link(s)`,
-      expected: "At least 3 contextual internal links",
+      expected: "At least 5 contextual internal links",
       actual: `Only ${totalInternal} same-host link(s) detected`,
-      details: "Very few internal links were found. Weak internal discoverability limits how deeply crawlers index the site.",
+      details: "Few internal links were found. Thin internal linking limits crawl depth and topical clustering of the site.",
       recommendation: "Add contextual internal links to related pages within the main content.",
       impact: "medium",
       effort: "low",
@@ -379,15 +507,16 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       status: "pass",
       severity: "info",
       value: `${totalInternal} internal links`,
-      details: "Healthy internal link presence for crawler discovery.",
+      details: "Healthy internal link presence for crawler discovery and topical clustering.",
       impact: "medium",
     });
   }
 
-  // Generic anchor-text share ("click here", "read more", bare URLs).
+  // Generic anchor-text share ("click here", "read more", bare URLs) plus
+  // overly short non-generic anchors — both carry no topical context.
   const GENERIC_ANCHORS = /^(click here|read more|learn more|more|here|this link|this page|link)$/i;
   const genericAnchors = parsedDoc.internalLinks.filter(
-    (l) => !l.isEmpty && GENERIC_ANCHORS.test(l.text.trim())
+    (l) => !l.isEmpty && (GENERIC_ANCHORS.test(l.text.trim()) || l.text.trim().length < 4)
   ).length;
   if (genericAnchors >= 2) {
     checks.push({
@@ -397,10 +526,10 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       description: "Flags generic anchor labels that carry no topical context for crawlers.",
       status: "warning",
       severity: "low",
-      value: `${genericAnchors} generic anchor(s)`,
-      expected: "Descriptive anchors describing the destination",
-      actual: `${genericAnchors} anchors use generic labels such as "click here"`,
-      details: "Generic anchors give crawlers and screen readers no context about the linked page's topic.",
+      value: `${genericAnchors} weak anchor(s)`,
+      expected: "Descriptive anchors (4+ characters) describing the destination",
+      actual: `${genericAnchors} anchors use generic labels such as "click here" or bare words`,
+      details: "Generic or too-short anchors give crawlers and screen readers no context about the linked page's topic.",
       recommendation: 'Replace generic labels ("click here") with descriptive phrases naming the destination.',
       impact: "low",
       effort: "low",
@@ -413,7 +542,7 @@ export function runOnPageChecks(parsedDoc: ParsedSeoDoc): AuditCheck[] {
       description: "Flags generic anchor labels that carry no topical context for crawlers.",
       status: "pass",
       severity: "info",
-      value: genericAnchors === 0 ? "No generic anchor labels detected" : "1 generic anchor label (below flag threshold)",
+      value: genericAnchors === 0 ? "No generic anchor labels detected" : "1 weak anchor label (below flag threshold)",
       details: "Anchor labels describe their destinations instead of relying on generic phrases.",
       impact: "low",
     });

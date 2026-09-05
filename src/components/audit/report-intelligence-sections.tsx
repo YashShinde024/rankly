@@ -9,6 +9,7 @@ import type {
   RemediationItem,
   ScoreCeiling,
   ScoreImpactFactor,
+  ScoreMilestone,
   SignalMatrixEntry,
   UnverifiedItem,
 } from "@/types/audit";
@@ -152,6 +153,51 @@ export function WhyNotHigherSection({ factors }: { factors?: ScoreImpactFactor[]
           </li>
         ))}
       </ol>
+    </SectionShell>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* MILESTONES — what prevented 90 / 95 / 98 / 100                      */
+/* ------------------------------------------------------------------ */
+
+export function ScoreMilestonesSection({ milestones }: { milestones?: ScoreMilestone[] }) {
+  if (!milestones || milestones.length === 0) return null;
+  const remaining = milestones.filter((m) => m.gap > 0);
+  if (remaining.length === 0) return null;
+  return (
+    <SectionShell
+      n="02·B"
+      title="What stands between you and the next milestone"
+      subtitle="Deterministic bands derived from the scoring math — never a prediction."
+    >
+      <div className="space-y-4">
+        {remaining.map((m) => (
+          <div key={m.threshold} className="border border-[#EFEFEA] bg-white px-5 py-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
+              <p className="text-sm font-medium text-[#121214]">{m.label}</p>
+              <p className="font-mono text-xs text-[#66666E] tabular-nums">
+                {m.gap > 0 ? `${m.gap} point${m.gap === 1 ? "" : "s"} away` : "reached"}
+              </p>
+            </div>
+            <p className="mt-1.5 text-xs text-[#8C8C94] leading-relaxed">{m.summary}</p>
+            {m.blockers.length > 0 && (
+              <ul className="mt-3 space-y-1.5">
+                {m.blockers.map((b) => (
+                  <li key={`${m.threshold}-${b.checkId}`} className="flex items-baseline gap-2 text-[11px] text-[#66666E]">
+                    <span className="font-mono text-[#B9B9B4]">▸</span>
+                    <span className="truncate">
+                      <span className="text-[#121214] font-medium">{b.title}</span>
+                      {b.lost > 0 ? ` — ${b.lost} pts · ` : " — "}
+                      {b.reason}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
+      </div>
     </SectionShell>
   );
 }

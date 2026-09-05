@@ -17,6 +17,7 @@ const ANALYZER_LINKS = [
 ];
 
 const PRODUCT_LINKS = [
+  { href: "/leaderboard", label: "Certified Leaderboard" },
   { href: "/how-it-works", label: "How it works" },
   { href: "/resources", label: "Resources" },
   { href: "/seo-audit", label: "SEO Audit" },

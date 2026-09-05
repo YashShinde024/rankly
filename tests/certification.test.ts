@@ -5,7 +5,10 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
  * verification. Uses an in-memory fake Firestore (same pattern as
  * firestore-repo.test.ts).
  *
- * Canonical rule under test: overallScore > 95 (strict, no rounding).
+ * Canonical policy under test (rubric v2): ALL gates must pass —
+ * overall >= 98, every pillar >= 97, confidence >= 95, zero critical
+ * findings, zero high-severity findings, no active ceiling, and the
+ * current scoreVersion. Exact comparisons; no rounding.
  */
 
 let db = makeFakeFirestore();
@@ -15,12 +18,20 @@ vi.mock("@/lib/firebase/admin", () => ({
 }));
 
 import { makeFakeFirestore } from "./helpers/fake-firestore";
-import { isRanklyCertified } from "@/lib/certification/eligibility";
+import {
+  isRanklyCertified,
+  evaluateCertificationEligibility,
+  CERTIFICATION_MIN_OVERALL,
+  CERTIFICATION_MIN_PILLAR,
+  CERTIFICATION_MIN_CONFIDENCE,
+  CERTIFICATION_VERIFICATION_VERSION,
+} from "@/lib/certification/eligibility";
 import { isRanklyCertified as pdfIsRanklyCertified } from "@/lib/pdf/generate-pdf";
 import {
   reconcileCertificationForAudit,
   getVerifiedCertification,
   leaderboardDocIdForDomain,
+  certificateIdForAudit,
 } from "@/lib/certification/records";
 import { DEMO_AUDIT } from "../src/lib/demo-data";
 import type { SeoAuditReport } from "@/types/audit";
@@ -31,19 +42,25 @@ const ID2 = "RKL-DDDDEEEEFFFF";
 const ID3 = "RKL-111122223333";
 const DOMAIN = "example.com";
 
+const CLEAN_CHECKS = (DEMO_AUDIT.checks ?? []).map((c) => ({ ...c, status: "pass" as const, severity: "info" as const }));
+
+/** A fully gate-passing baseline report — tests override single gates. */
 function storedReport(overrides: Partial<SeoAuditReport> = {}): SeoAuditReport {
   return {
     ...DEMO_AUDIT,
     id: ID1,
     domain: DOMAIN,
     url: `https://${DOMAIN}/`,
-    overallScore: 98,
+    overallScore: 99,
+    scoreVersion: "2",
+    scoreCeilings: [],
+    auditConfidence: { percent: 100, htmlFetched: true, robotsChecked: true, sitemapChecked: true, structuredDataParsed: true, notes: [] },
+    checks: CLEAN_CHECKS,
     pillars: {
       seo: { ...DEMO_AUDIT.pillars.seo, score: 99 },
-      aeo: { ...DEMO_AUDIT.pillars.aeo, score: 97 },
-      geo: { ...DEMO_AUDIT.pillars.geo, score: 98 },
+      aeo: { ...DEMO_AUDIT.pillars.aeo, score: 99 },
+      geo: { ...DEMO_AUDIT.pillars.geo, score: 99 },
     },
-    auditConfidence: { percent: 100, htmlFetched: true, robotsChecked: true, sitemapChecked: true, structuredDataParsed: true, notes: [] },
     ...overrides,
   } as SeoAuditReport;
 }
@@ -51,7 +68,7 @@ function storedReport(overrides: Partial<SeoAuditReport> = {}): SeoAuditReport {
 function seedAudit(
   id: string,
   opts: {
-    score?: number;
+    report?: Partial<SeoAuditReport>;
     visibility?: "public" | "private";
     createdAtMs?: number;
     expiresAtMs?: number | null;
@@ -62,7 +79,7 @@ function seedAudit(
     id,
     domain: opts.domain ?? DOMAIN,
     url: `https://${opts.domain ?? DOMAIN}/`,
-    overallScore: opts.score ?? 98,
+    ...opts.report,
   });
   const doc: Record<string, unknown> = {
     auditId: id,
@@ -98,79 +115,217 @@ function liveKeys(prefix: string): string[] {
     .map(([k]) => k);
 }
 
-describe("certification eligibility rule (overallScore > 95, strict)", () => {
+describe("certification eligibility (rubric v2 multi-gate)", () => {
   it.each([
-    [96, true],
-    [95.1, true],
-    [99, true],
-    [99.9, true],
     [100, true],
+    [99.9, true],
+    [99, true],
+    [98, true],
+    [97.9, false],
+    [97, false],
     [95, false],
-    [94.9, false],
     [90, false],
     [0, false],
-  ])("score %s → certified=%s", (score, expected) => {
-    expect(isRanklyCertified({ overallScore: score })).toBe(expected);
+  ])("overall %s → certified=%s (other gates passing)", (score, expected) => {
+    const report = storedReport({ overallScore: score });
+    expect(isRanklyCertified(report)).toBe(expected);
   });
 
-  it("rounding can never manufacture certification", () => {
-    // 94.96 displays as 95 when rounded, yet it does not exceed 95.
-    expect(Math.round(94.96)).toBe(95);
-    expect(isRanklyCertified({ overallScore: 94.96 })).toBe(false);
-    // 95.04 genuinely exceeds 95, so it certifies on its raw value.
-    expect(isRanklyCertified({ overallScore: 95.04 })).toBe(true);
+  it("constants are the documented v2 values", () => {
+    expect(CERTIFICATION_MIN_OVERALL).toBe(98);
+    expect(CERTIFICATION_MIN_PILLAR).toBe(97);
+    expect(CERTIFICATION_MIN_CONFIDENCE).toBe(95);
+    expect(CERTIFICATION_VERIFICATION_VERSION).toBe("2");
   });
 
-  it("rejects non-numeric and non-finite scores", () => {
-    expect(isRanklyCertified({ overallScore: NaN })).toBe(false);
-    expect(isRanklyCertified({ overallScore: Infinity })).toBe(false);
-    expect(isRanklyCertified({} as { overallScore: number })).toBe(false);
-    expect(isRanklyCertified(null as never)).toBe(false);
+  it("no rounding exploits: 97.99 fails, 98 exactly passes", () => {
+    expect(isRanklyCertified(storedReport({ overallScore: 97.99 }))).toBe(false);
+    expect(isRanklyCertified(storedReport({ overallScore: 98 }))).toBe(true);
+  });
+
+  it("strong overall but weak AEO pillar fails", () => {
+    const report = storedReport({
+      pillars: {
+        seo: { ...DEMO_AUDIT.pillars.seo, score: 99 },
+        aeo: { ...DEMO_AUDIT.pillars.aeo, score: 95 },
+        geo: { ...DEMO_AUDIT.pillars.geo, score: 99 },
+      },
+    });
+    const gates = evaluateCertificationEligibility(report);
+    expect(gates.pillarsOk).toBe(false);
+    expect(gates.eligible).toBe(false);
+    expect(gates.failures.some((f) => f.includes("Pillar"))).toBe(true);
+  });
+
+  it("strong overall but weak GEO pillar fails", () => {
+    const report = storedReport({
+      pillars: {
+        seo: { ...DEMO_AUDIT.pillars.seo, score: 99 },
+        aeo: { ...DEMO_AUDIT.pillars.aeo, score: 99 },
+        geo: { ...DEMO_AUDIT.pillars.geo, score: 90 },
+      },
+    });
+    expect(isRanklyCertified(report)).toBe(false);
+  });
+
+  it("weak SEO pillar fails even at overall 100", () => {
+    const report = storedReport({
+      overallScore: 100,
+      pillars: {
+        seo: { ...DEMO_AUDIT.pillars.seo, score: 96 },
+        aeo: { ...DEMO_AUDIT.pillars.aeo, score: 100 },
+        geo: { ...DEMO_AUDIT.pillars.geo, score: 100 },
+      },
+    });
+    expect(isRanklyCertified(report)).toBe(false);
+  });
+
+  it("a critical finding fails even with perfect scores", () => {
+    const report = storedReport({
+      overallScore: 100,
+      pillars: {
+        seo: { ...DEMO_AUDIT.pillars.seo, score: 100 },
+        aeo: { ...DEMO_AUDIT.pillars.aeo, score: 100 },
+        geo: { ...DEMO_AUDIT.pillars.geo, score: 100 },
+      },
+      checks: [...CLEAN_CHECKS, { id: "x", category: "technical", title: "Broken", description: "", status: "error", severity: "critical", impact: "high" }],
+    });
+    const gates = evaluateCertificationEligibility(report);
+    expect(gates.noCriticalFindings).toBe(false);
+    expect(gates.eligible).toBe(false);
+  });
+
+  it("a high-severity warning-tier finding fails certification", () => {
+    const report = storedReport({
+      checks: [...CLEAN_CHECKS, { id: "y", category: "onpage", title: "Severe warning", description: "", status: "warning", severity: "high", impact: "high" }],
+    });
+    const gates = evaluateCertificationEligibility(report);
+    expect(gates.noHighSeverityFindings).toBe(false);
+    expect(gates.eligible).toBe(false);
+  });
+
+  it("low confidence fails certification", () => {
+    const report = storedReport({
+      auditConfidence: { percent: 85, htmlFetched: true, robotsChecked: false, sitemapChecked: false, structuredDataParsed: true, notes: ["x"] },
+    });
+    const gates = evaluateCertificationEligibility(report);
+    expect(gates.confidenceOk).toBe(false);
+    expect(gates.eligible).toBe(false);
+  });
+
+  it("an active score ceiling fails certification", () => {
+    const report = storedReport({
+      scoreCeilings: [{ pillar: "SEO", ceiling: 55, reason: "canonical mismatch", code: "seo-canonical-mismatch" }],
+    });
+    const gates = evaluateCertificationEligibility(report);
+    expect(gates.noActiveCeiling).toBe(false);
+    expect(gates.eligible).toBe(false);
+  });
+
+  it("legacy reports without v2 fields fail closed", () => {
+    const legacy = storedReport() as unknown as Record<string, unknown>;
+    delete legacy.scoreVersion;
+    delete legacy.scoreCeilings;
+    delete legacy.auditConfidence;
+    delete legacy.checks;
+    expect(isRanklyCertified(legacy as unknown as SeoAuditReport)).toBe(false);
+  });
+
+  it("stale scoreVersion fails certification", () => {
+    expect(isRanklyCertified(storedReport({ scoreVersion: "1" }))).toBe(false);
+  });
+
+  it("failures list explains every failed gate", () => {
+    const report = storedReport({
+      overallScore: 50,
+      pillars: {
+        seo: { ...DEMO_AUDIT.pillars.seo, score: 50 },
+        aeo: { ...DEMO_AUDIT.pillars.aeo, score: 50 },
+        geo: { ...DEMO_AUDIT.pillars.geo, score: 50 },
+      },
+      auditConfidence: { percent: 0, htmlFetched: false, robotsChecked: false, sitemapChecked: false, structuredDataParsed: false, notes: [] },
+    });
+    const gates = evaluateCertificationEligibility(report);
+    expect(gates.eligible).toBe(false);
+    expect(gates.failures.length).toBeGreaterThanOrEqual(3);
   });
 
   it("PDF uses the exact same shared helper (no duplicated rule)", () => {
-    for (const score of [94.9, 95, 95.1, 96, 99, 99.9, 100]) {
-      expect(pdfIsRanklyCertified({ overallScore: score }), `score ${score}`).toBe(
-        isRanklyCertified({ overallScore: score })
+    for (const score of [90, 95, 97.9, 98, 99, 99.9, 100]) {
+      const report = storedReport({ overallScore: score });
+      expect(pdfIsRanklyCertified(report), `score ${score}`).toBe(
+        isRanklyCertified(report)
       );
     }
+  });
+
+  it("rejects non-numeric and non-finite scores", () => {
+    expect(isRanklyCertified({ overallScore: NaN } as SeoAuditReport)).toBe(false);
+    expect(isRanklyCertified({ overallScore: Infinity } as SeoAuditReport)).toBe(false);
+    expect(isRanklyCertified({} as SeoAuditReport)).toBe(false);
+    expect(isRanklyCertified(null)).toBe(false);
   });
 });
 
 describe("certification persistence integrity", () => {
-  it("a qualifying public audit creates one certification + one leaderboard row with safe fields only", async () => {
-    seedAudit(ID1, { score: 98 });
+  it("a fully gate-passing public audit creates certification + leaderboard row with certificate ID and safe fields", async () => {
+    seedAudit(ID1);
     const res = await reconcileCertificationForAudit(ID1);
     expect(res.action).toBe("certified");
 
     const cert = db._store.get(`certifications/${ID1}`)!.data!;
     expect(cert).toMatchObject({
-      domain: DOMAIN, auditId: ID1, overallScore: 98,
-      seoScore: 99, aeoScore: 97, geoScore: 98, confidencePercent: 100,
-      status: "certified", verificationVersion: "1",
+      domain: DOMAIN, auditId: ID1, overallScore: 99,
+      seoScore: 99, aeoScore: 99, geoScore: 99, confidencePercent: 100,
+      status: "certified", scoreVersion: "2", verificationVersion: "2",
     });
+    expect(cert.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
     // No PII, tokens, findings, or report contents in the public record.
     for (const forbidden of ["userId", "email", "reportData", "checks", "token", "secret", "guestId"]) {
       expect(cert, `leaked field: ${forbidden}`).not.toHaveProperty(forbidden);
     }
 
     const lb = db._store.get(`leaderboard/${DOMAIN}`)!.data!;
-    expect(lb).toMatchObject({ domain: DOMAIN, auditId: ID1, overallScore: 98, status: "certified" });
+    expect(lb).toMatchObject({ domain: DOMAIN, auditId: ID1, overallScore: 99, status: "certified" });
+    expect(lb.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
     expect(lb).not.toHaveProperty("userId");
   });
 
+  it("certificate IDs are deterministic and stable per audit", () => {
+    expect(certificateIdForAudit(ID1)).toBe(certificateIdForAudit(ID1));
+    expect(certificateIdForAudit(ID1)).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+    expect(certificateIdForAudit(ID1)).not.toBe(certificateIdForAudit(ID2));
+  });
+
   it("eligibility derives from the STORED audit — caller-supplied scores cannot certify", async () => {
-    // Stored score is 90; reconcile takes only the audit ID, so there is no
-    // channel for a client to inject "score": 98.
-    seedAudit(ID1, { score: 90 });
+    seedAudit(ID1, {
+      report: {
+        overallScore: 90,
+        pillars: {
+          seo: { ...DEMO_AUDIT.pillars.seo, score: 90 },
+          aeo: { ...DEMO_AUDIT.pillars.aeo, score: 90 },
+          geo: { ...DEMO_AUDIT.pillars.geo, score: 90 },
+        },
+      },
+    });
     const res = await reconcileCertificationForAudit(ID1);
     expect(res.action).toBe("left-unchanged");
     expectGone(`certifications/${ID1}`);
     expectGone(`leaderboard/${DOMAIN}`);
   });
 
+  it("a high-severity finding in the stored audit never certifies", async () => {
+    seedAudit(ID1, {
+      report: {
+        checks: [...CLEAN_CHECKS, { id: "z", category: "onpage", title: "Severe", description: "", status: "warning", severity: "high", impact: "high" }],
+      },
+    });
+    const res = await reconcileCertificationForAudit(ID1);
+    expect(res.action).toBe("left-unchanged");
+  });
+
   it("reprocessing the same audit is idempotent (no duplicates, stable values)", async () => {
-    seedAudit(ID1, { score: 98 });
+    seedAudit(ID1);
     await reconcileCertificationForAudit(ID1);
     const firstCert = { ...db._store.get(`certifications/${ID1}`)!.data! };
     const firstLb = { ...db._store.get(`leaderboard/${DOMAIN}`)!.data! };
@@ -183,7 +338,7 @@ describe("certification persistence integrity", () => {
   });
 
   it("concurrent duplicate processing converges on single documents", async () => {
-    seedAudit(ID1, { score: 98 });
+    seedAudit(ID1);
     await Promise.all([
       reconcileCertificationForAudit(ID1),
       reconcileCertificationForAudit(ID1),
@@ -195,20 +350,20 @@ describe("certification persistence integrity", () => {
   });
 
   it("a newer qualifying audit updates the row and supersedes the old certification", async () => {
-    seedAudit(ID1, { score: 96, createdAtMs: NOW });
+    seedAudit(ID1, { createdAtMs: NOW });
     await reconcileCertificationForAudit(ID1);
-    seedAudit(ID2, { score: 99, createdAtMs: NOW + 1000 });
+    seedAudit(ID2, { createdAtMs: NOW + 1000, report: { overallScore: 100 } });
     const res = await reconcileCertificationForAudit(ID2);
     expect(res.action).toBe("certified");
-    expect(db._store.get(`leaderboard/${DOMAIN}`)!.data!).toMatchObject({ auditId: ID2, overallScore: 99 });
+    expect(db._store.get(`leaderboard/${DOMAIN}`)!.data!).toMatchObject({ auditId: ID2, overallScore: 100 });
     expect(db._store.get(`certifications/${ID1}`)!.data!.status).toBe("superseded");
     expect(db._store.get(`certifications/${ID2}`)!.data!.status).toBe("certified");
   });
 
   it("an older qualifying audit never clobbers the current entry", async () => {
-    seedAudit(ID2, { score: 99, createdAtMs: NOW + 1000 });
+    seedAudit(ID2, { createdAtMs: NOW + 1000, report: { overallScore: 100 } });
     await reconcileCertificationForAudit(ID2);
-    seedAudit(ID1, { score: 97, createdAtMs: NOW });
+    seedAudit(ID1, { createdAtMs: NOW });
     const res = await reconcileCertificationForAudit(ID1);
     expect(res.action).toBe("left-unchanged");
     expect(db._store.get(`leaderboard/${DOMAIN}`)!.data!).toMatchObject({ auditId: ID2 });
@@ -216,9 +371,9 @@ describe("certification persistence integrity", () => {
   });
 
   it("a newer failing audit invalidates the current certification (delete row + supersede)", async () => {
-    seedAudit(ID1, { score: 98, createdAtMs: NOW });
+    seedAudit(ID1, { createdAtMs: NOW });
     await reconcileCertificationForAudit(ID1);
-    seedAudit(ID3, { score: 90, createdAtMs: NOW + 1000 });
+    seedAudit(ID3, { createdAtMs: NOW + 1000, report: { overallScore: 90 } });
     const res = await reconcileCertificationForAudit(ID3);
     expect(res.action).toBe("invalidated");
     expectGone(`leaderboard/${DOMAIN}`);
@@ -227,9 +382,9 @@ describe("certification persistence integrity", () => {
   });
 
   it("an older failing audit does not disturb a newer certification", async () => {
-    seedAudit(ID1, { score: 98, createdAtMs: NOW + 1000 });
+    seedAudit(ID1, { createdAtMs: NOW + 1000 });
     await reconcileCertificationForAudit(ID1);
-    seedAudit(ID3, { score: 80, createdAtMs: NOW });
+    seedAudit(ID3, { createdAtMs: NOW, report: { overallScore: 80 } });
     const res = await reconcileCertificationForAudit(ID3);
     expect(res.action).toBe("left-unchanged");
     expect(db._store.get(`leaderboard/${DOMAIN}`)!.data!).toMatchObject({ auditId: ID1 });
@@ -237,9 +392,9 @@ describe("certification persistence integrity", () => {
   });
 
   it("a private qualifying audit never touches certification state", async () => {
-    seedAudit(ID1, { score: 98, createdAtMs: NOW, visibility: "public" });
+    seedAudit(ID1, { createdAtMs: NOW, visibility: "public" });
     await reconcileCertificationForAudit(ID1);
-    seedAudit(ID2, { score: 99, createdAtMs: NOW + 1000, visibility: "private" });
+    seedAudit(ID2, { createdAtMs: NOW + 1000, visibility: "private", report: { overallScore: 100 } });
     const res = await reconcileCertificationForAudit(ID2);
     expect(res.action).toBe("skipped-private");
     expect(db._store.get(`leaderboard/${DOMAIN}`)!.data!).toMatchObject({ auditId: ID1 });
@@ -247,7 +402,7 @@ describe("certification persistence integrity", () => {
   });
 
   it("an expired audit is never certified", async () => {
-    seedAudit(ID1, { score: 99, expiresAtMs: NOW - 1000 });
+    seedAudit(ID1, { expiresAtMs: NOW - 1000 });
     const res = await reconcileCertificationForAudit(ID1);
     expect(res.action).toBe("skipped-missing");
     expectGone(`certifications/${ID1}`);
@@ -272,19 +427,20 @@ describe("certification persistence integrity", () => {
 });
 
 describe("certificate verification integrity", () => {
-  it("resolves by audit ID and by domain", async () => {
-    seedAudit(ID1, { score: 98, createdAtMs: NOW });
+  it("resolves by audit ID and by domain with certificate ID present", async () => {
+    seedAudit(ID1, { createdAtMs: NOW });
     await reconcileCertificationForAudit(ID1);
     const byId = await getVerifiedCertification(ID1);
     const byDomain = await getVerifiedCertification(DOMAIN);
-    expect(byId).toMatchObject({ auditId: ID1, domain: DOMAIN, overallScore: 98, status: "certified" });
-    expect(byDomain).toMatchObject({ auditId: ID1, domain: DOMAIN, overallScore: 98, status: "certified" });
+    expect(byId).toMatchObject({ auditId: ID1, domain: DOMAIN, overallScore: 99, status: "certified", scoreVersion: "2", verificationVersion: "2" });
+    expect(byId!.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+    expect(byDomain).toMatchObject({ auditId: ID1, certificateId: byId!.certificateId });
     expect(byId).not.toHaveProperty("reportData");
     expect(byId).not.toHaveProperty("userId");
   });
 
   it("rejects expired, private, superseded, version-stale, missing, and tampered records", async () => {
-    seedAudit(ID1, { score: 98, createdAtMs: NOW });
+    seedAudit(ID1, { createdAtMs: NOW });
     await reconcileCertificationForAudit(ID1);
 
     // Expired underlying audit.
@@ -308,14 +464,14 @@ describe("certificate verification integrity", () => {
     cert.data!.status = "certified";
 
     // Stale verification version.
-    cert.data!.verificationVersion = "0";
-    expect(await getVerifiedCertification(ID1)).toBeNull();
     cert.data!.verificationVersion = "1";
+    expect(await getVerifiedCertification(ID1)).toBeNull();
+    cert.data!.verificationVersion = "2";
 
     // Tampered stored scores no longer match the authoritative audit.
     cert.data!.overallScore = 97;
     expect(await getVerifiedCertification(ID1)).toBeNull();
-    cert.data!.overallScore = 98;
+    cert.data!.overallScore = 99;
 
     // Missing audit entirely.
     db._store.delete(`audits/${ID1}`);
@@ -331,7 +487,7 @@ describe("certificate verification integrity", () => {
   });
 
   it("an audit that no longer qualifies is not presented as certified", async () => {
-    seedAudit(ID1, { score: 98, createdAtMs: NOW });
+    seedAudit(ID1, { createdAtMs: NOW });
     await reconcileCertificationForAudit(ID1);
     expect(await getVerifiedCertification(ID1)).not.toBeNull();
     // Scores in the authoritative audit drop (re-scored/restored older data).

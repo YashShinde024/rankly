@@ -183,6 +183,8 @@ export async function saveAuditToFirestore(
      * server-derived from the deterministic engine. */
     scoreSummary: {
       interpretation: report.scoreInterpretation ?? null,
+      /** Deterministic rubric version that produced these scores ("2"). */
+      scoreVersion: report.scoreVersion ?? null,
       rawPillars: report.rawPillarScores ?? null,
       ceilings: (report.scoreCeilings ?? []).map((c) => ({ pillar: c.pillar, ceiling: c.ceiling, code: c.code })),
       categories: Object.fromEntries(
