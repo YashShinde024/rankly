@@ -171,7 +171,11 @@ Authorization mirrors report viewing exactly: public reports export per visibili
 
 ### Rankly Certified
 
-A report is certified **only when `overallScore === 100`** (strict equality — 99, 99.9, and rounded-to-100 are not certified; AI recommendations cannot influence eligibility). Certified PDFs carry a seal mark plus a dedicated **RANKLY CERTIFIED** section: “Certified for Exceptional Web Visibility”, 100/100 Rankly Score, website, audit ID, verification date, and “Issued by Rankly by Nyxen”. Certification represents the measured Rankly evaluation only — it does not guarantee rankings, citations, traffic, or external-platform outcomes.
+A report is certified **only when `overallScore > 95`** — strict numeric comparison on the final deterministic score, no rounding: 96–100 qualify (including 95.1 and 99.9); 95 and below do not. AI recommendations cannot influence eligibility. The single canonical rule lives in `src/lib/certification/eligibility.ts` and is shared by the web badge, the PDF, persistence, and leaderboard eligibility.
+
+Certified reports show a **RANKLY CERTIFIED** badge in the report header (linking to public verification) and carry a seal mark plus a dedicated certification section in the PDF: “Certified for Exceptional Web Visibility”, the report's own Rankly Score, website, audit ID, pillar scores, verification date, and “Issued by Rankly by Nyxen”. Certification means the website achieved a Rankly score above 95 under the measured deterministic rubric — it does not guarantee rankings, citations, traffic, or external-platform outcomes.
+
+Certification state is persisted server-side (`certifications/{auditId}`, one canonical `leaderboard/{domain}` row per domain) from the authoritative stored audit only — clients can never submit a score. Every display revalidates: the audit must still exist, be unexpired and public, match stored scores, and still satisfy the rule. Verify any certificate at `/certificate/[audit-id-or-domain]`; browse current holders at `/leaderboard` (safe summary fields only — private reports never appear).
 
 ## Persistence model
 
@@ -180,6 +184,8 @@ A report is certified **only when `overallScore === 100`** (strict equality — 
   - `audits/{auditId}` — full report, index card, ownership, visibility (`public`/`private`); guest docs carry a 7-day expiry
   - `domains/{hostname}` — 7-day audit cooldown source of truth
   - `guests/{guestId}` — guest free-analysis consumption flag
+  - `certifications/{auditId}` — certification record per qualifying public audit (scores, timestamps, `status`, `verificationVersion`); no PII, tokens, or findings
+  - `leaderboard/{domain}` — one canonical row per certified domain (safe summary fields only)
 - **Secondary layer:** `AuditPersistenceEngine` (`src/lib/store/persistence.ts`) mirrors audits to Vercel Blob in production, the local `.data/` directory in development, `/tmp` as best-effort cache on serverless, with optional Upstash KV replication and a 30-day blob retention sweep.
 
 ### Profile-photo storage
@@ -255,14 +261,14 @@ See `firestore.rules` and `FIREBASE-SETUP.md` for the full policy.
 ## Testing
 
 ```bash
-npm test              # full suite: 41 files, 368 tests
+npm test              # full suite: 45 files, 410 tests
 npm run lint          # ESLint, 0 errors
 npx tsc --noEmit      # strict typecheck, 0 errors
 npm run build         # production build
 npm audit --omit=dev  # 0 production vulnerabilities
 ```
 
-Suites cover the self-audit 100/100 pipeline (`rankly-self-audit`), full PDF content and certification rules, SSRF defenses (`ssrf`), anti-abuse/rate limiting (`anti-abuse`), Firestore repository behavior (`firestore-repo`), persistence layers (`persistence`), audit API contracts (`api-audit`, `api-audit-reuse`, `api-validation`), PDF access control (`pdf-auth`), image upload validation, SEO checks, AI fallback, ad-free enforcement (`ad-free`), profile links, resource library, URL normalization, and more. Config: `vitest.config.ts` (`@` alias → `src`, `server-only` stubbed).
+Suites cover the self-audit 100/100 pipeline (`rankly-self-audit`), full PDF content and certification rules, certification eligibility/persistence/verification and leaderboard ordering/privacy/APIs (`certification`, `leaderboard`), SSRF defenses (`ssrf`), anti-abuse/rate limiting (`anti-abuse`), Firestore repository behavior (`firestore-repo`), persistence layers (`persistence`), audit API contracts (`api-audit`, `api-audit-reuse`, `api-validation`), PDF access control (`pdf-auth`), image upload validation, SEO checks, AI fallback, ad-free enforcement (`ad-free`), profile links, resource library, URL normalization, and more. Config: `vitest.config.ts` (`@` alias → `src`, `server-only` stubbed).
 
 ## Deployment
 

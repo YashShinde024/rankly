@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { isRanklyCertified } from "@/lib/certification/eligibility";
 import type {
   AuditCategory,
   AuditCheck,
@@ -71,26 +72,22 @@ function getRanklyLogoBase64(): string {
 /* ------------------------------------------------------------------ */
 /*  CERTIFICATION                                                      */
 /*                                                                     */
-/*  Eligibility is based ONLY on the authoritative final deterministic */
-/*  overall score. Strict equality: 99 and 99.9 are NOT certified.      */
+/*  Eligibility is the single canonical rule in                        */
+/*  @/lib/certification/eligibility (`overallScore > 95`, strict, no   */
+/*  rounding). Re-exported here so existing import sites keep working. */
 /* ------------------------------------------------------------------ */
 
-/**
- * Whether this report earns the Rankly Certified distinction.
- * Strict `=== 100` on the final deterministic overall score — never
- * rounded, never `>=`, never a pillar average, never AI-influenced.
- */
-export function isRanklyCertified(report: Pick<SeoAuditReport, "overallScore">): boolean {
-  return report.overallScore === 100;
-}
+export { isRanklyCertified };
 
 /**
  * Reusable Rankly certification seal (inline SVG, no remote assets).
  * Monochrome-safe: dark strokes on white print cleanly in grayscale
- * as well as in color.
+ * as well as in color. The rendered score is the report's own overall
+ * score — never rounded, never hardcoded.
  */
-export function renderCertificationSeal(sizePx = 120): string {
+export function renderCertificationSeal(sizePx = 120, score: number = 100): string {
   const s = Math.max(32, Math.min(320, Math.floor(sizePx)));
+  const label = typeof score === "number" && Number.isFinite(score) ? String(score) : "100";
   return (
     `<svg width="${s}" height="${s}" viewBox="0 0 120 120" role="img" aria-label="Rankly Certified seal" xmlns="http://www.w3.org/2000/svg">` +
     `<circle cx="60" cy="60" r="56" fill="#FFFFFF" stroke="#121214" stroke-width="3"/>` +
@@ -99,7 +96,7 @@ export function renderCertificationSeal(sizePx = 120): string {
     `<text font-family="monospace, monospace" font-size="10" font-weight="700" letter-spacing="2.2" fill="#121214">` +
     `<textPath href="#rkl-seal-arc" startOffset="2">RANKLY CERTIFIED &#183; RANKLY CERTIFIED &#183;</textPath></text>` +
     `<path d="M44 61 l11 11 l21 -25" fill="none" stroke="#121214" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` +
-    `<text x="60" y="97" text-anchor="middle" font-family="monospace, monospace" font-size="13" font-weight="700" fill="#121214">100/100</text>` +
+    `<text x="60" y="97" text-anchor="middle" font-family="monospace, monospace" font-size="13" font-weight="700" fill="#121214">${escapeHtml(label)}/100</text>` +
     `</svg>`
   );
 }
@@ -808,26 +805,32 @@ function buildTechnicalDetails(report: SeoAuditReport): string {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Certification section (overallScore === 100 ONLY)                  */
+/*  Certification section (overallScore > 95 ONLY — canonical rule)    */
 /* ------------------------------------------------------------------ */
 
 function buildCertification(report: SeoAuditReport): string {
   if (!isRanklyCertified(report)) return "";
+  const score = report.overallScore;
+  const statement =
+    score === 100
+      ? "“This website achieved a perfect 100/100 Rankly evaluation across the measured SEO, AEO and GEO signals included in this audit.”"
+      : `“This website achieved a ${score}/100 Rankly evaluation across the measured SEO, AEO and GEO signals included in this audit — above the 95-point Rankly Certified threshold.”`;
   return (
     `<div class="page-break-before cert-section">` +
     `<div class="cert-kicker">Rankly Website Intelligence Report</div>` +
-    `<div class="center">${renderCertificationSeal(132)}</div>` +
+    `<div class="center">${renderCertificationSeal(132, score)}</div>` +
     `<h2 class="cert-title">RANKLY CERTIFIED</h2>` +
     `<div class="cert-sub">Certified for Exceptional Web Visibility</div>` +
-    `<div class="cert-score">100 <span class="cert-den">/ 100</span></div>` +
+    `<div class="cert-score">${num(score)} <span class="cert-den">/ 100</span></div>` +
     `<div class="cert-score-label">Rankly Score</div>` +
     `<table class="kv-table cert-meta"><tbody>` +
     kvRow("Website", text(report.domain)) +
     kvRow("Audit ID", text(report.id)) +
+    kvRow("SEO / AEO / GEO", `${num(report.pillars?.seo?.score)} / ${num(report.pillars?.aeo?.score)} / ${num(report.pillars?.geo?.score)}`) +
     kvRow("Verified on", text(report.formattedDate)) +
     kvRow("Issued by", "Rankly by Nyxen") +
     `</tbody></table>` +
-    `<p class="cert-statement">“This website achieved a perfect 100/100 Rankly evaluation across the measured SEO, AEO and GEO signals included in this audit.”</p>` +
+    `<p class="cert-statement">${statement}</p>` +
     `<p class="muted small">Rankly certification reflects this audit's measured signals only. It does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.</p>` +
     `</div>`
   );
@@ -1133,7 +1136,7 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
       <div class="meta-box">
         <div>AUDIT ID: <strong>${escapeHtml(report.id)}</strong></div>
         <div>${escapeHtml(report.formattedDate)}</div>
-        ${certified ? `<div><span class="cert-mark">★ RANKLY CERTIFIED · 100/100</span></div>` : ""}
+        ${certified ? `<div><span class="cert-mark">★ RANKLY CERTIFIED · ${num(report.overallScore)}/100</span></div>` : ""}
       </div>
       <div class="spectral-accent-line" aria-hidden="true"></div>
     </div>

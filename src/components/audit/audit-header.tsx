@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ExternalLink, Download, Link2, Check, ArrowUpRight, AlertCircle, CheckCircle2 } from "lucide-react";
 import { SeoAuditReport } from "@/types/audit";
+import { isRanklyCertified } from "@/lib/certification/eligibility";
 import { useAuth } from "@/components/auth/auth-provider";
 
 interface AuditHeaderProps {
@@ -312,6 +313,29 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
             ))}
           </dl>
         </div>
+
+        {/* Certification badge — shown ONLY when the canonical rule
+            (overallScore > 95) holds. Links to public verification. */}
+        {isRanklyCertified(report) && (
+          <div className="border border-[#121214] bg-white px-5 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <span
+              className="inline-flex items-center gap-1.5 bg-[#121214] text-white font-mono text-[11px] font-semibold tracking-widest uppercase px-2.5 py-1"
+              aria-label={`Rankly Certified — score ${report.overallScore} out of 100`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Rankly Certified</span>
+            </span>
+            <span className="font-mono text-xs text-[#66666E]">
+              Certified for Exceptional Web Visibility · Rankly Score {report.overallScore}/100
+            </span>
+            <Link
+              href={`/certificate/${encodeURIComponent(report.id)}`}
+              className="font-mono text-xs text-[#121214] font-medium underline underline-offset-4 decoration-[#D4D4D0] hover:decoration-[#121214] transition-colors"
+            >
+              Verify certificate
+            </Link>
+          </div>
+        )}
 
         {/* Lower-level diagnostics stay BELOW the score — never a metadata wall
             before it on small screens. */}

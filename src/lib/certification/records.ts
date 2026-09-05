@@ -1,0 +1,445 @@
+import "server-only";
+
+import { getAdminDb } from "@/lib/firebase/admin";
+import { getAuditFromFirestore } from "@/lib/firebase/firestore-repo";
+import {
+  CERTIFICATION_VERIFICATION_VERSION,
+  isRanklyCertified,
+} from "@/lib/certification/eligibility";
+import { extractCanonicalHostname } from "@/lib/url";
+
+/* ====================================================================
+ * Rankly certification + leaderboard persistence (server-only).
+ *
+ * Collections:
+ *   certifications/{auditId}  — one document per QUALIFYING audit.
+ *                               Deterministic ID ⇒ reprocessing the same
+ *                               audit is idempotent by construction.
+ *   leaderboard/{domain}      — ONE canonical entry per domain, pointing
+ *                               at that domain's latest qualifying audit.
+ *                               Deterministic ID ⇒ concurrent reconciles
+ *                               converge on the same document; no duplicates.
+ *
+ * SECURITY MODEL (mirrors the rest of the codebase):
+ *   - Only authoritative, completed, PUBLIC audits can create or hold
+ *     certification state. The server loads the stored audit itself and
+ *     computes eligibility — client-submitted scores are never trusted
+ *     (no endpoint accepts a score for certification purposes).
+ *   - Private-visibility audits never create, modify, or invalidate
+ *     certification/leaderboard state.
+ *   - Expired or deleted audits can never be presented as certified:
+ *     every display path revalidates against the authoritative audit
+ *     (read-time expiry is authoritative, as everywhere else).
+ *   - Firestore rules deny ALL client access to both collections; every
+ *     read/write here uses the Admin SDK.
+ *   - Certification writes are fail-open with loud logging: they must
+ *     never break or delay audit completion.
+ * ==================================================================== */
+
+export type CertificationStatus = "certified" | "superseded";
+
+/** Minimum public metadata stored per qualifying audit. No PII, no tokens. */
+export interface CertificationRecord {
+  domain: string;
+  auditId: string;
+  overallScore: number;
+  seoScore: number;
+  aeoScore: number;
+  geoScore: number;
+  confidencePercent: number | null;
+  certifiedAt: Date;
+  auditCreatedAt: Date;
+  updatedAt: Date;
+  status: CertificationStatus;
+  verificationVersion: string;
+}
+
+/** Canonical per-domain leaderboard row. Safe public fields only. */
+export interface LeaderboardEntry {
+  domain: string;
+  auditId: string;
+  overallScore: number;
+  seoScore: number;
+  aeoScore: number;
+  geoScore: number;
+  confidencePercent: number | null;
+  certifiedAt: Date;
+  /** Authoritative creation time of the referenced audit — recency signal. */
+  auditCreatedAt: Date;
+  updatedAt: Date;
+  status: "certified";
+  verificationVersion: string;
+}
+
+/** Public certificate view — the ONLY shape ever exposed to clients. */
+export interface PublicCertificateView {
+  domain: string;
+  auditId: string;
+  overallScore: number;
+  seoScore: number;
+  aeoScore: number;
+  geoScore: number;
+  confidencePercent: number | null;
+  certifiedAt: string;
+  status: "certified";
+  verificationVersion: string;
+}
+
+export type ReconcileAction =
+  | "certified"
+  | "left-unchanged"
+  | "invalidated"
+  | "skipped-private"
+  | "skipped-missing"
+  | "skipped-no-db";
+
+function toMs(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (v instanceof Date) return v.getTime();
+  const ms = (v as { toMillis?: () => number } | null | undefined)?.toMillis?.();
+  return typeof ms === "number" ? ms : null;
+}
+
+/** Deterministic leaderboard document ID for a domain (debuggable, stable). */
+export function leaderboardDocIdForDomain(canonicalDomain: string): string | null {
+  const d = (canonicalDomain || "").trim().toLowerCase();
+  if (!d || d.length > 253 || d.includes("/") || d.includes("..")) return null;
+  return d;
+}
+
+interface StoredAuditBits {
+  domain: string;
+  overallScore: number;
+  seoScore: number;
+  aeoScore: number;
+  geoScore: number;
+  confidencePercent: number | null;
+  createdAtMs: number;
+}
+
+/**
+ * Reconcile certification + leaderboard state for one COMPLETED audit.
+ * Reads the authoritative stored audit — never caller-supplied scores.
+ *
+ * Policy (documented, deterministic):
+ *   - public + qualifies  → upsert certifications/{auditId} (status
+ *     certified) and point leaderboard/{domain} at it when it is the
+ *     newest qualifying audit; older replaced entries are superseded.
+ *   - public + fails      → if it is at least as new as the current entry,
+ *     delete the leaderboard row and supersede its certification.
+ *   - private             → no touch at all (never create, never invalidate).
+ *   - missing/expired     → clean up any rows still pointing at it.
+ */
+export async function reconcileCertificationForAudit(
+  auditId: string
+): Promise<{ action: ReconcileAction; domain?: string }> {
+  const db = getAdminDb();
+  if (!db) return { action: "skipped-no-db" };
+  if (typeof auditId !== "string" || !auditId) return { action: "skipped-missing" };
+
+  const record = await getAuditFromFirestore(auditId).catch(() => null);
+  if (!record) {
+    await cleanupDanglingReferences(auditId).catch((err) =>
+      console.error(`[certification] dangling cleanup failed for ${auditId}:`, err)
+    );
+    return { action: "skipped-missing" };
+  }
+
+  const domain = extractCanonicalHostname(record.report?.domain || "");
+  const docId = leaderboardDocIdForDomain(domain);
+  if (!docId) return { action: "skipped-missing", domain };
+
+  // Private audits never participate — neither creation nor invalidation —
+  // so leaderboard state can never leak private-report existence or timing.
+  if (record.visibility !== "public") {
+    return { action: "skipped-private", domain };
+  }
+
+  const r = record.report;
+  const bits: StoredAuditBits = {
+    domain,
+    overallScore: r.overallScore,
+    seoScore: r.pillars?.seo?.score ?? 0,
+    aeoScore: r.pillars?.aeo?.score ?? 0,
+    geoScore: r.pillars?.geo?.score ?? 0,
+    confidencePercent:
+      typeof r.auditConfidence?.percent === "number" ? r.auditConfidence.percent : null,
+    createdAtMs: record.createdAtMs,
+  };
+
+  if (!isRanklyCertified(r)) {
+    const invalidated = await invalidateIfCurrent(docId, bits.createdAtMs);
+    return { action: invalidated ? "invalidated" : "left-unchanged", domain };
+  }
+
+  const now = new Date();
+  const result = await db.runTransaction(async (tx) => {
+    const lbRef = db.collection("leaderboard").doc(docId);
+    const lbSnap = await tx.get(lbRef);
+    const lb = (lbSnap.exists ? lbSnap.data() : null) as Partial<LeaderboardEntry> | null;
+    const lbAuditCreatedAtMs = toMs(lb?.auditCreatedAt) ?? 0;
+
+    const isSameAudit = lb?.auditId === auditId;
+    // Newest qualifying audit wins (>= keeps same-audit reprocessing
+    // converging; cooldown claims serialize same-domain audits so exact-ms
+    // ties across different audits are last-writer-wins by design).
+    const isNewest = bits.createdAtMs >= lbAuditCreatedAtMs;
+
+    if (lbSnap.exists && !isSameAudit && !isNewest) {
+      return "left-unchanged" as const; // older audit — never clobber current
+    }
+
+    // Ensure this audit's certification document (idempotent: deterministic
+    // ID; preserve the original certifiedAt across reprocessing).
+    const certRef = db.collection("certifications").doc(auditId);
+    const certSnap = await tx.get(certRef);
+    const prevCert = (certSnap.exists ? certSnap.data() : null) as Partial<CertificationRecord> | null;
+
+    // Fully converged reprocessing: same audit, same values → zero writes.
+    // Repeats are then value-identical, not just document-identical.
+    const converged =
+      isSameAudit &&
+      lb?.status === "certified" &&
+      lb?.verificationVersion === CERTIFICATION_VERIFICATION_VERSION &&
+      Number(lb?.overallScore) === bits.overallScore &&
+      Number(lb?.seoScore) === bits.seoScore &&
+      Number(lb?.aeoScore) === bits.aeoScore &&
+      Number(lb?.geoScore) === bits.geoScore &&
+      (lb?.confidencePercent ?? null) === bits.confidencePercent &&
+      prevCert?.status === "certified" &&
+      prevCert?.verificationVersion === CERTIFICATION_VERIFICATION_VERSION &&
+      Number(prevCert?.overallScore) === bits.overallScore;
+    if (converged) return "certified" as const;
+
+    const prevCertifiedMs = toMs(prevCert?.certifiedAt);
+    tx.set(
+      certRef,
+      {
+        domain: bits.domain,
+        auditId,
+        overallScore: bits.overallScore,
+        seoScore: bits.seoScore,
+        aeoScore: bits.aeoScore,
+        geoScore: bits.geoScore,
+        confidencePercent: bits.confidencePercent,
+        certifiedAt: prevCertifiedMs !== null ? new Date(prevCertifiedMs) : now,
+        auditCreatedAt: new Date(bits.createdAtMs),
+        updatedAt: now,
+        status: "certified",
+        verificationVersion: CERTIFICATION_VERIFICATION_VERSION,
+      },
+      { merge: true }
+    );
+
+    // Supersede the replaced audit's certification, if any.
+    if (lb?.auditId && lb.auditId !== auditId) {
+      const oldRef = db.collection("certifications").doc(lb.auditId);
+      const oldSnap = await tx.get(oldRef);
+      if (oldSnap.exists) {
+        tx.set(oldRef, { status: "superseded", updatedAt: now }, { merge: true });
+      }
+    }
+
+    // Point the canonical domain row at this audit (preserve certifiedAt on
+    // same-audit reprocessing so repeats are value-identical).
+    const prevLbCertifiedMs = toMs(lb?.certifiedAt);
+    tx.set(
+      lbRef,
+      {
+        domain: bits.domain,
+        auditId,
+        overallScore: bits.overallScore,
+        seoScore: bits.seoScore,
+        aeoScore: bits.aeoScore,
+        geoScore: bits.geoScore,
+        confidencePercent: bits.confidencePercent,
+        certifiedAt: isSameAudit && prevLbCertifiedMs !== null ? new Date(prevLbCertifiedMs) : now,
+        auditCreatedAt: new Date(bits.createdAtMs),
+        updatedAt: now,
+        status: "certified",
+        verificationVersion: CERTIFICATION_VERIFICATION_VERSION,
+      },
+      { merge: true }
+    );
+    return "certified" as const;
+  });
+
+  return { action: result, domain };
+}
+
+/** Remove a leaderboard row (and supersede its cert) when a newer public audit fails. */
+async function invalidateIfCurrent(domainDocId: string, auditCreatedAtMs: number): Promise<boolean> {
+  const db = getAdminDb();
+  if (!db) return false;
+  return db.runTransaction(async (tx) => {
+    const lbRef = db.collection("leaderboard").doc(domainDocId);
+    const lbSnap = await tx.get(lbRef);
+    if (!lbSnap.exists) return false;
+    const lb = lbSnap.data() as Partial<LeaderboardEntry>;
+    if (!lb?.auditId) {
+      tx.delete(lbRef);
+      return true;
+    }
+    const lbAuditCreatedAtMs = toMs(lb.auditCreatedAt) ?? 0;
+    // Only the newest audit may invalidate: an older failing re-audit must
+    // never clobber a newer certification.
+    if (auditCreatedAtMs < lbAuditCreatedAtMs) return false;
+    tx.delete(lbRef);
+    const oldRef = db.collection("certifications").doc(lb.auditId);
+    const oldSnap = await tx.get(oldRef);
+    if (oldSnap.exists) {
+      tx.set(oldRef, { status: "superseded", updatedAt: new Date() }, { merge: true });
+    }
+    return true;
+  });
+}
+
+/** Best-effort removal of rows still pointing at a deleted/expired audit. */
+async function cleanupDanglingReferences(auditId: string): Promise<void> {
+  const db = getAdminDb();
+  if (!db) return;
+  const snap = await db.collection("leaderboard").where("auditId", "==", auditId).limit(5).get();
+  if (snap.empty) return;
+  const batch = db.batch();
+  snap.forEach((d) => batch.delete(d.ref));
+  const certRef = db.collection("certifications").doc(auditId);
+  const certSnap = await certRef.get();
+  if (certSnap.exists) batch.update(certRef, { status: "superseded", updatedAt: new Date() });
+  await batch.commit();
+}
+
+function toPublicView(
+  stored: Partial<CertificationRecord> & { auditId: string; domain: string }
+): PublicCertificateView {
+  const certifiedMs = toMs(stored.certifiedAt) ?? Date.now();
+  return {
+    domain: stored.domain,
+    auditId: stored.auditId,
+    overallScore: Number(stored.overallScore),
+    seoScore: Number(stored.seoScore),
+    aeoScore: Number(stored.aeoScore),
+    geoScore: Number(stored.geoScore),
+    confidencePercent:
+      typeof stored.confidencePercent === "number" ? stored.confidencePercent : null,
+    certifiedAt: new Date(certifiedMs).toISOString(),
+    status: "certified",
+    verificationVersion: CERTIFICATION_VERIFICATION_VERSION,
+  };
+}
+
+/**
+ * Resolve an audit ID (RKL-…) or a domain to a VERIFIED public certificate.
+ * Every display revalidates against the authoritative stored audit:
+ *   - certification record exists with status "certified" + current version
+ *   - underlying audit still exists and is unexpired (read-time expiry)
+ *   - audit is public (private reports are never presentable)
+ *   - stored scores still match the authoritative audit exactly
+ *   - authoritative score still satisfies the canonical rule
+ * Anything else → null (rendered as "not certified", never an error leak).
+ */
+export async function getVerifiedCertification(
+  idOrDomain: string
+): Promise<PublicCertificateView | null> {
+  const db = getAdminDb();
+  if (!db || typeof idOrDomain !== "string" || !idOrDomain.trim()) return null;
+  const clean = idOrDomain.trim();
+
+  try {
+    let auditId: string | null = null;
+    let stored: Partial<CertificationRecord> | null = null;
+    if (/^rkl-[0-9a-f]{12}$/i.test(clean)) {
+      auditId = clean.toUpperCase();
+      const snap = await db.collection("certifications").doc(auditId).get();
+      if (!snap.exists) return null;
+      stored = snap.data() as Partial<CertificationRecord>;
+      if (stored?.status !== "certified") return null;
+      if (stored.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) return null;
+    } else {
+      const domain = extractCanonicalHostname(clean);
+      const docId = leaderboardDocIdForDomain(domain);
+      if (!docId || !domain.includes(".")) return null;
+      const lbSnap = await db.collection("leaderboard").doc(docId).get();
+      if (!lbSnap.exists) return null;
+      const lb = lbSnap.data() as Partial<LeaderboardEntry>;
+      if (lb?.status !== "certified" || !lb?.auditId) return null;
+      if (lb.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) return null;
+      auditId = lb.auditId;
+      const certSnap = await db.collection("certifications").doc(auditId).get();
+      if (!certSnap.exists) return null;
+      stored = certSnap.data() as Partial<CertificationRecord>;
+      if (stored?.status !== "certified") return null;
+      if (stored.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) return null;
+    }
+
+    // Authoritative revalidation — the stored audit is the source of truth.
+    const record = await getAuditFromFirestore(auditId).catch(() => null);
+    if (!record || record.visibility !== "public") return null;
+    const r = record.report;
+    if (!r || !isRanklyCertified(r)) return null;
+
+    if (!stored) return null;
+    const match =
+      Number(stored.overallScore) === r.overallScore &&
+      Number(stored.seoScore) === (r.pillars?.seo?.score ?? 0) &&
+      Number(stored.aeoScore) === (r.pillars?.aeo?.score ?? 0) &&
+      Number(stored.geoScore) === (r.pillars?.geo?.score ?? 0) &&
+      (stored.confidencePercent ?? null) ===
+        (typeof r.auditConfidence?.percent === "number" ? r.auditConfidence.percent : null) &&
+      extractCanonicalHostname(r.domain || "") === stored.domain;
+    if (!match) return null;
+
+    return toPublicView({ ...stored, auditId, domain: stored.domain as string });
+  } catch (err) {
+    console.error("[certification] verification failed:", err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+/**
+ * Public leaderboard: currently-certified entries only, deterministically
+ * ordered (overall DESC, seo DESC, aeo DESC, geo DESC, certifiedAt ASC).
+ * Each candidate is revalidated (expired/deleted/mismatched rows are
+ * dropped and best-effort cleaned); only safe public fields are returned —
+ * never UIDs, emails, findings, or report contents.
+ */
+export async function listLeaderboard(limit = 50): Promise<PublicCertificateView[]> {
+  const db = getAdminDb();
+  if (!db) return [];
+  const n = Math.max(1, Math.min(50, Math.floor(limit) || 50));
+  try {
+    const snap = await db.collection("leaderboard").orderBy("overallScore", "desc").limit(n).get();
+    const out: PublicCertificateView[] = [];
+    const staleRefs: Array<{ delete: () => Promise<unknown> }> = [];
+    for (const d of snap.docs) {
+      const lb = d.data() as Partial<LeaderboardEntry>;
+      if (!lb?.auditId || lb.status !== "certified") {
+        staleRefs.push(d.ref);
+        continue;
+      }
+      const view = await getVerifiedCertification(lb.auditId).catch(() => null);
+      if (view) out.push(view);
+      else staleRefs.push(d.ref);
+    }
+    // Best-effort hygiene: drop rows that no longer verify. Never fails the list.
+    for (const ref of staleRefs) {
+      try {
+        await ref.delete();
+      } catch (err) {
+        console.error("[certification] stale leaderboard cleanup failed:", err instanceof Error ? err.message : err);
+      }
+    }
+    out.sort(
+      (a, b) =>
+        b.overallScore - a.overallScore ||
+        b.seoScore - a.seoScore ||
+        b.aeoScore - a.aeoScore ||
+        b.geoScore - a.geoScore ||
+        (Date.parse(a.certifiedAt) || 0) - (Date.parse(b.certifiedAt) || 0) ||
+        (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0)
+    );
+    return out;
+  } catch (err) {
+    console.error("[certification] leaderboard list failed:", err instanceof Error ? err.message : err);
+    throw err;
+  }
+}

@@ -61,6 +61,27 @@ export function makeFakeFirestore() {
         if (!store.has(key)) store.set(key, { exists: false });
         return docRef(key);
       },
+      orderBy: (field: string, dir: "asc" | "desc" = "asc") => ({
+        limit: (n: number) => ({
+          get: async () => {
+            const docs = [...store.entries()]
+              .filter(([k, v]) => k.startsWith(`${name}/`) && v.exists)
+              .map(([k, v]) => ({ id: k, data: () => v.data, ref: docRef(k) }));
+            const key = (d: { data: () => Record<string, unknown> | undefined }) => {
+              const v = d.data()?.[field] as { toMillis?: () => number } | number | undefined;
+              if (typeof v === "number") return v;
+              const ms = v?.toMillis?.();
+              return typeof ms === "number" ? ms : 0;
+            };
+            docs.sort((a, b) => (dir === "desc" ? key(b) - key(a) : key(a) - key(b)));
+            return {
+              empty: false,
+              docs: docs.slice(0, n),
+              forEach: (cb: (d: (typeof docs)[number]) => void) => docs.slice(0, n).forEach(cb),
+            };
+          },
+        }),
+      }),
       where: (field: string, op?: string, value?: unknown) => {
         const matches = (v: DocRec): boolean => {
           const actual = (v.data as Record<string, unknown>)?.[field];
