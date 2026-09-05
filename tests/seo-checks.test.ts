@@ -170,7 +170,7 @@ describe("Strict SEO, AEO & GEO Scoring Engine", () => {
       "Product / SaaS"
     );
     const { scoreVersion, milestones } = calculateIntelligenceScores(checks, doc, "Product / SaaS");
-    expect(scoreVersion).toBe("2");
+    expect(scoreVersion).toBe("3");
     expect(milestones.map((m) => m.threshold)).toEqual([90, 95, 98, 100]);
   });
 });

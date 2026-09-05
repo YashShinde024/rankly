@@ -33,7 +33,7 @@ function seedQualifyingAudit(id: string, domain: string): void {
     domain,
     url: `https://${domain}/`,
     overallScore: 100,
-    scoreVersion: "2",
+    scoreVersion: "3",
     scoreCeilings: [],
     auditConfidence: { percent: 100, htmlFetched: true, robotsChecked: true, sitemapChecked: true, structuredDataParsed: true, notes: [] },
     checks: CLEAN_CHECKS,

@@ -1,0 +1,248 @@
+"use client";
+
+import React, { useState } from "react";
+import { Check, Copy, Download, ExternalLink, ShieldCheck } from "lucide-react";
+import type { PublicCertificateView } from "@/lib/certification/records";
+
+interface BadgeEmbedSectionProps {
+  certificate: PublicCertificateView;
+  siteUrl?: string;
+}
+
+type Variant = "compact" | "standard" | "detailed";
+
+const VARIANTS: { id: Variant; label: string; desc: string; width: number; height: number }[] = [
+  {
+    id: "standard",
+    label: "Standard",
+    desc: "Recommended for website footers, hero sections, and about pages.",
+    width: 280,
+    height: 92,
+  },
+  {
+    id: "compact",
+    label: "Compact",
+    desc: "Optimized for minimal footers, sidebars, and sub-navigation bars.",
+    width: 170,
+    height: 44,
+  },
+  {
+    id: "detailed",
+    label: "Detailed",
+    desc: "Shows full SEO, AEO, and GEO pillar scores for landing pages.",
+    width: 320,
+    height: 150,
+  },
+];
+
+export function BadgeEmbedSection({
+  certificate,
+  siteUrl = "https://rankly.nyxen.in",
+}: BadgeEmbedSectionProps) {
+  const [selectedVariant, setSelectedVariant] = useState<Variant>("standard");
+  const [copiedHtml, setCopiedHtml] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
+  const activeMeta = VARIANTS.find((v) => v.id === selectedVariant) || VARIANTS[0];
+
+  const badgeUrl = `${siteUrl}/api/badge/${certificate.certificateId}.svg?variant=${selectedVariant}`;
+  const verifyUrl = `${siteUrl}/certificate/${certificate.certificateId}`;
+
+  const embedSnippet = `<a href="${verifyUrl}" target="_blank" rel="noopener noreferrer" aria-label="Rankly Certified">\n  <img src="${badgeUrl}" alt="Rankly Certified — Exceptional Web Visibility" width="${activeMeta.width}" height="${activeMeta.height}" />\n</a>`;
+
+  const copyToClipboard = async (text: string, isHtml: boolean) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (isHtml) {
+        setCopiedHtml(true);
+        setTimeout(() => setCopiedHtml(false), 2000);
+      } else {
+        setCopiedUrl(true);
+        setTimeout(() => setCopiedUrl(false), 2000);
+      }
+    } catch {
+      // ignore clipboard error
+    }
+  };
+
+  const handleDownloadSvg = async () => {
+    try {
+      const res = await fetch(badgeUrl);
+      const svgText = await res.text();
+      const blob = new Blob([svgText], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `rankly-certified-${certificate.domain}-${selectedVariant}.svg`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      window.open(badgeUrl, "_blank");
+    }
+  };
+
+  return (
+    <section
+      id="badge"
+      aria-label="Display your Rankly certification"
+      className="mt-12 border border-[#EFEFEA] bg-white p-6 sm:p-8 text-left space-y-6"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#EFEFEA] pb-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-emerald-600" />
+            <h2 className="text-sm sm:text-base font-semibold text-[#121214]">
+              Display Your Rankly Certification
+            </h2>
+          </div>
+          <p className="mt-1 text-xs text-[#66666E]">
+            Live, server-verified badge for your website. Clicking the badge opens this official credential.
+          </p>
+        </div>
+        <span className="font-mono text-[11px] text-[#8C8C94] self-start sm:self-auto">
+          Badge v1 · Verified Live
+        </span>
+      </div>
+
+      {/* Variant Selector */}
+      <div>
+        <label className="block text-xs font-mono uppercase tracking-wider text-[#8C8C94] mb-2.5">
+          Select Badge Variant
+        </label>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {VARIANTS.map((v) => {
+            const isSelected = selectedVariant === v.id;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => setSelectedVariant(v.id)}
+                className={`p-3 text-left border transition-all cursor-pointer ${
+                  isSelected
+                    ? "border-[#121214] bg-[#FBFBFA] shadow-xs"
+                    : "border-[#EFEFEA] bg-white hover:border-[#D4D4D0]"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#121214]">{v.label}</span>
+                  <span className="font-mono text-[10px] text-[#8C8C94]">
+                    {v.width}×{v.height}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-[#66666E] leading-snug">{v.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Live Badge Preview Area */}
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-xs font-mono uppercase tracking-wider text-[#8C8C94]">
+            Live Preview
+          </span>
+          <a
+            href={badgeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[11px] font-mono text-[#66666E] hover:text-[#121214]"
+          >
+            <span>Open raw SVG</span>
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+        <div className="p-8 border border-dashed border-[#D4D4D0] bg-[#FBFBFA] flex items-center justify-center min-h-[160px] overflow-x-auto">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={badgeUrl}
+            alt={`Rankly Certified — ${certificate.domain}`}
+            width={activeMeta.width}
+            height={activeMeta.height}
+            className="select-none shadow-xs max-w-full h-auto"
+          />
+        </div>
+      </div>
+
+      {/* Embed Code Snippet */}
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <label
+            htmlFor="badge-embed-code"
+            className="text-xs font-mono uppercase tracking-wider text-[#8C8C94]"
+          >
+            Embed HTML Snippet
+          </label>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => copyToClipboard(badgeUrl, false)}
+              className="inline-flex items-center gap-1 text-xs font-mono text-[#66666E] hover:text-[#121214] px-2 py-1 border border-[#EFEFEA] bg-white transition-colors cursor-pointer"
+            >
+              {copiedUrl ? (
+                <>
+                  <Check className="h-3 w-3 text-emerald-600" />
+                  <span>URL Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" />
+                  <span>Copy Image URL</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadSvg}
+              className="inline-flex items-center gap-1 text-xs font-mono text-[#66666E] hover:text-[#121214] px-2 py-1 border border-[#EFEFEA] bg-white transition-colors cursor-pointer"
+            >
+              <Download className="h-3 w-3" />
+              <span>Download SVG</span>
+            </button>
+          </div>
+        </div>
+        <div className="relative">
+          <textarea
+            id="badge-embed-code"
+            readOnly
+            rows={4}
+            value={embedSnippet}
+            className="w-full p-3 font-mono text-xs bg-[#121214] text-[#EFEFEA] border border-[#121214] selection:bg-purple-500 selection:text-white resize-none focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => copyToClipboard(embedSnippet, true)}
+            className="absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-[#121214] font-mono text-xs font-medium hover:bg-[#FBFBFA] transition-colors cursor-pointer shadow-xs"
+          >
+            {copiedHtml ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Copied!</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copy HTML</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Trust & Authority Notice */}
+      <div className="border-t border-[#EFEFEA] pt-4 text-[11px] text-[#8C8C94] space-y-1">
+        <p>
+          <strong className="text-[#66666E]">Authoritative Verification:</strong> Certification is
+          verified live on every badge request directly by Rankly servers. Customer markup cannot alter
+          scores, domain, or certification status.
+        </p>
+        <p>
+          If the underlying audit expires, is superseded by a newer failing audit, or becomes non-qualifying,
+          the embedded badge automatically renders an uncertified state within the standard cache window.
+        </p>
+      </div>
+    </section>
+  );
+}

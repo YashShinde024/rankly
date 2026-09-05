@@ -188,10 +188,12 @@ Certified reports show a **RANKLY CERTIFIED** badge in the report header (linkin
 
 Rankly issues a real certificate document, not just a badge:
 
-- **Verification page** (`/certificate/[audit-id-or-domain]`) — explains whether the certificate is currently valid and shows authoritative score data, certificate number, issuance date, and versions.
+- **Verification page** (`/certificate/[audit-id-or-domain]`) — explains whether the certificate is currently valid and shows authoritative score data, certificate number, issuance date, versions, and embed code generator.
+- **Embedded Badge** (`/api/badge/[id].svg`) — live, server-generated SVG badge for certified websites (Compact, Standard, Detailed variants). Embeddable via clean HTML `<a href="..."><img src="..." /></a>` without client JavaScript.
 - **Certificate document** (`/certificate/[id]/print`) — the official "Certificate of Exceptional Web Visibility": framed, seal-stamped, A4/letter print-friendly, with certificate ID, audit ID, issue/verification dates, issuer signature area, and the disclaimer that Rankly certifies audit performance only.
 - **Certificate IDs** are stable `RKL-CERT-XXXXXXXX` numbers, deterministically derived per audit, stored in Firestore, and immutable after issuance.
 - **API**: `GET /api/certificates/[id]` returns safe public fields (certificateId, scores, status, versions) or an indistinguishable 404.
+- **Badge Endpoint**: `GET /api/badge/[id].svg` (or `/api/badge/[id]`) returns a live, server-rendered SVG with bounded cache headers (`max-age=3600, s-maxage=3600, stale-while-revalidate=86400` when valid; `max-age=300` when invalid). Cryptographically backed by HMAC-SHA256 signature (`badgeVersion: "1"`).
 
 Certification state is persisted server-side (`certifications/{auditId}`, one canonical `leaderboard/{domain}` row per domain) from the authoritative stored audit only — clients can never submit a score. Every display revalidates: the audit must still exist, be unexpired and public, match stored scores, and still satisfy every gate. A newer public audit that no longer qualifies **supersedes** the old certificate and removes its leaderboard row; superseded records remain internally auditable but stop verifying. Browse current holders at `/leaderboard` (safe summary fields only — private reports never appear).
 

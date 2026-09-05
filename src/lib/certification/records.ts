@@ -363,8 +363,15 @@ function toPublicView(
   };
 }
 
+export type CertificationVerificationState =
+  | { status: "valid"; view: PublicCertificateView }
+  | { status: "expired" }
+  | { status: "superseded" }
+  | { status: "unavailable" };
+
 /**
- * Resolve an audit ID (RKL-…) or a domain to a VERIFIED public certificate.
+ * Resolve an audit ID (RKL-…), certificate ID (RKL-CERT-…), or domain to a
+ * VERIFIED public certificate.
  * Every display revalidates against the authoritative stored audit:
  *   - certification record exists with status "certified" + current version
  *   - underlying audit still exists and is unexpired (read-time expiry)
@@ -376,44 +383,93 @@ function toPublicView(
 export async function getVerifiedCertification(
   idOrDomain: string
 ): Promise<PublicCertificateView | null> {
+  const result = await resolveCertificationState(idOrDomain);
+  return result.status === "valid" ? result.view : null;
+}
+
+/**
+ * Authoritatively resolve certification state for badge rendering and verification.
+ * Returns the exact lifecycle status without leaking private details.
+ */
+export async function resolveCertificationState(
+  idOrDomain: string
+): Promise<CertificationVerificationState> {
   const db = getAdminDb();
-  if (!db || typeof idOrDomain !== "string" || !idOrDomain.trim()) return null;
+  if (!db || typeof idOrDomain !== "string" || !idOrDomain.trim()) {
+    return { status: "unavailable" };
+  }
   const clean = idOrDomain.trim();
 
   try {
     let auditId: string | null = null;
     let stored: Partial<CertificationRecord> | null = null;
-    if (/^rkl-[0-9a-f]{12}$/i.test(clean)) {
+
+    if (/^rkl-cert-[0-9a-f]{8}$/i.test(clean)) {
+      const certId = clean.toUpperCase();
+      const snap = await db
+        .collection("certifications")
+        .where("certificateId", "==", certId)
+        .limit(1)
+        .get();
+      if (snap.empty) return { status: "unavailable" };
+      const doc = snap.docs[0];
+      stored = doc.data() as Partial<CertificationRecord>;
+      auditId = doc.id;
+    } else if (/^rkl-[0-9a-f]{12}$/i.test(clean)) {
       auditId = clean.toUpperCase();
       const snap = await db.collection("certifications").doc(auditId).get();
-      if (!snap.exists) return null;
+      if (!snap.exists) return { status: "unavailable" };
       stored = snap.data() as Partial<CertificationRecord>;
-      if (stored?.status !== "certified") return null;
-      if (stored.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) return null;
     } else {
       const domain = extractCanonicalHostname(clean);
       const docId = leaderboardDocIdForDomain(domain);
-      if (!docId || !domain.includes(".")) return null;
+      if (!docId || !domain.includes(".")) return { status: "unavailable" };
       const lbSnap = await db.collection("leaderboard").doc(docId).get();
-      if (!lbSnap.exists) return null;
+      if (!lbSnap.exists) return { status: "unavailable" };
       const lb = lbSnap.data() as Partial<LeaderboardEntry>;
-      if (lb?.status !== "certified" || !lb?.auditId) return null;
-      if (lb.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) return null;
+      if (lb?.status !== "certified" || !lb?.auditId) return { status: "unavailable" };
+      if (lb.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) {
+        return { status: "unavailable" };
+      }
       auditId = lb.auditId;
       const certSnap = await db.collection("certifications").doc(auditId).get();
-      if (!certSnap.exists) return null;
+      if (!certSnap.exists) return { status: "unavailable" };
       stored = certSnap.data() as Partial<CertificationRecord>;
-      if (stored?.status !== "certified") return null;
-      if (stored.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) return null;
+    }
+
+    if (!stored || !auditId) return { status: "unavailable" };
+    if (stored.status === "superseded") return { status: "superseded" };
+    if (stored.status !== "certified") return { status: "unavailable" };
+    if (stored.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) {
+      return { status: "unavailable" };
     }
 
     // Authoritative revalidation — the stored audit is the source of truth.
-    const record = await getAuditFromFirestore(auditId).catch(() => null);
-    if (!record || record.visibility !== "public") return null;
-    const r = record.report;
-    if (!r || !isRanklyCertified(r)) return null;
+    const auditSnap = await db.collection("audits").doc(auditId).get();
+    if (!auditSnap.exists) return { status: "unavailable" };
+    const auditDoc = (auditSnap.data?.() || {}) as Record<string, unknown>;
+    if (auditDoc.visibility === "private") return { status: "unavailable" };
 
-    if (!stored) return null;
+    const getMs = (v: unknown): number | null => {
+      if (v instanceof Date) return v.getTime();
+      const ms = (v as { toMillis?: () => number } | null | undefined)?.toMillis?.();
+      return typeof ms === "number" ? ms : null;
+    };
+    const expiresMs = getMs(auditDoc.expiresAt);
+    if (expiresMs !== null && expiresMs <= Date.now()) {
+      return { status: "expired" };
+    }
+
+    const record = await getAuditFromFirestore(auditId).catch(() => null);
+    if (!record || record.visibility !== "public") {
+      return { status: "unavailable" };
+    }
+
+    const r = record.report;
+    if (!r || !isRanklyCertified(r)) {
+      return { status: "unavailable" };
+    }
+
     const match =
       Number(stored.overallScore) === r.overallScore &&
       Number(stored.seoScore) === (r.pillars?.seo?.score ?? 0) &&
@@ -422,12 +478,15 @@ export async function getVerifiedCertification(
       (stored.confidencePercent ?? null) ===
         (typeof r.auditConfidence?.percent === "number" ? r.auditConfidence.percent : null) &&
       extractCanonicalHostname(r.domain || "") === stored.domain;
-    if (!match) return null;
+    if (!match) return { status: "unavailable" };
 
-    return toPublicView({ ...stored, auditId, domain: stored.domain as string });
+    return {
+      status: "valid",
+      view: toPublicView({ ...stored, auditId, domain: stored.domain as string }),
+    };
   } catch (err) {
     console.error("[certification] verification failed:", err instanceof Error ? err.message : err);
-    return null;
+    return { status: "unavailable" };
   }
 }
 

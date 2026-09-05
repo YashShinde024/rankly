@@ -352,6 +352,8 @@ export interface AeoAnswerMetrics {
   faqSchemaPresent: boolean;
   /** Visible FAQ content WITHOUT matching FAQ schema — consistency issue. */
   visibleFaqWithoutSchema: boolean | null;
+  /** Specific question headings identified as lacking direct self-contained answers. */
+  uncoveredQuestions?: string[];
 }
 
 /**
@@ -578,6 +580,8 @@ export interface ParsedSeoDoc {
   visibleFaqOnly: boolean;
   /** Number of question headings immediately followed by an answer-like paragraph. */
   answerBlocksCount: number;
+  /** Specific question headings identified as lacking direct self-contained answers. */
+  uncoveredQuestions: string[];
   hasAuthor: boolean;
   /** Organization / WebSite entity schemas explicitly present. */
   hasOrganizationSchema: boolean;

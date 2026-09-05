@@ -90,11 +90,11 @@ vi.mock("@/lib/seo/intelligence", () => ({
 
 const ENGINE_OVERALL = 98;
 vi.mock("@/lib/seo/scorer", () => ({
-  SCORE_VERSION: "2",
+  SCORE_VERSION: "3",
   calculateIntelligenceScores: vi.fn(() => ({
     overallScore: ENGINE_OVERALL,
-    scoreInterpretation: "Excellent",
-    scoreVersion: "2",
+    scoreInterpretation: "Exceptional — elite tier",
+    scoreVersion: "3",
     scoreDeductions: [],
     scoreBreakdown: {},
     executiveSummary: { headline: "h", subheadline: "s", keyIssues: [] },
@@ -220,8 +220,8 @@ describe("POST /api/audit — certification creation path", () => {
       auditId: data.auditId,
       overallScore: ENGINE_OVERALL, // engine's 98 — NOT the client's 100
       status: "certified",
-      scoreVersion: "2",
-      verificationVersion: "2",
+      scoreVersion: "3",
+      verificationVersion: "3",
     });
     expect((cert.data as Record<string, unknown>).certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
     const lb = fakeDb._store.get("leaderboard/example.com")!;
@@ -234,7 +234,7 @@ describe("POST /api/audit — certification creation path", () => {
     vi.mocked(calculateIntelligenceScores).mockReturnValueOnce({
       overallScore: 90,
       scoreInterpretation: "Good",
-      scoreVersion: "2",
+      scoreVersion: "3",
       scoreDeductions: [],
       scoreBreakdown: {},
       executiveSummary: { headline: "h", subheadline: "s", keyIssues: [] },

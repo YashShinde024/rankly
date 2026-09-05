@@ -84,11 +84,11 @@ vi.mock("@/lib/seo/intelligence", () => ({
 }));
 
 vi.mock("@/lib/seo/scorer", () => ({
-  SCORE_VERSION: "2",
+  SCORE_VERSION: "3",
   calculateIntelligenceScores: vi.fn(() => ({
     overallScore: 98,
-    scoreInterpretation: "Excellent",
-    scoreVersion: "2",
+    scoreInterpretation: "Exceptional — elite tier",
+    scoreVersion: "3",
     scoreDeductions: [],
     scoreBreakdown: {},
     executiveSummary: { headline: "h", subheadline: "s", keyIssues: [] },

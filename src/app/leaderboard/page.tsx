@@ -48,9 +48,9 @@ export default async function LeaderboardPage() {
               One current entry per certified domain, ranked by deterministic Rankly
               score. Certification requires every quality gate to pass — an overall
               score of at least 98, every pillar (SEO, AEO, GEO) at 97 or above, complete
-              audit evidence, and zero critical or high-severity findings under Rankly&apos;s
-              measured visibility rubric v2. It guarantees no rankings, citations,
-              traffic, or external-platform outcomes.
+              audit evidence, zero active score ceilings, and zero critical or high-severity findings
+              under Rankly&apos;s measured visibility rubric v3. It guarantees no rankings,
+              citations, traffic, or external-platform outcomes.
             </p>
           </div>
 
@@ -66,7 +66,7 @@ export default async function LeaderboardPage() {
               <p className="text-sm font-medium text-[#121214]">No certified websites yet.</p>
               <p className="text-sm text-[#66666E] max-w-md mx-auto">
                 Certification is deliberately difficult: overall ≥ 98 with every pillar ≥ 97
-                under rubric v2. Run an audit to see how close your website gets.
+                under rubric v3. Run an audit to see how close your website gets.
               </p>
               <Link
                 href="/"
@@ -79,11 +79,32 @@ export default async function LeaderboardPage() {
             <ol className="divide-y divide-[#EFEFEA] border border-[#EFEFEA] bg-white">
               {entries.map((e, i) => (
                 <li key={e.auditId} className="flex items-center gap-4 px-5 py-4">
-                  <span className="font-mono text-xs text-[#8C8C94] w-8 shrink-0 tabular-nums">
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
+                  <div className="w-8 shrink-0 flex items-center justify-center">
+                    {i === 0 ? (
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#FEF3C7] text-[#92400E] font-mono text-xs font-bold ring-1 ring-[#F59E0B]/30" title="Rank 1">
+                        1
+                      </span>
+                    ) : i === 1 ? (
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F3F4F6] text-[#374151] font-mono text-xs font-bold ring-1 ring-[#9CA3AF]/30" title="Rank 2">
+                        2
+                      </span>
+                    ) : i === 2 ? (
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#FFEDD5] text-[#9A3412] font-mono text-xs font-bold ring-1 ring-[#F97316]/30" title="Rank 3">
+                        3
+                      </span>
+                    ) : (
+                      <span className="font-mono text-xs text-[#8C8C94] tabular-nums">
+                        {String(i + 1).padStart(2, "0")}
+                      </span>
+                    )}
+                  </div>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{e.domain}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-sm font-medium">{e.domain}</p>
+                      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+                        Certified
+                      </span>
+                    </div>
                     <p className="mt-0.5 font-mono text-[11px] text-[#8C8C94] tabular-nums">
                       SEO {e.seoScore} · AEO {e.aeoScore} · GEO {e.geoScore} · Confidence{" "}
                       {e.confidencePercent ?? "—"}%
@@ -93,12 +114,20 @@ export default async function LeaderboardPage() {
                     </p>
                   </div>
                   <span className="font-mono text-xl tabular-nums shrink-0">{e.overallScore}</span>
-                  <Link
-                    href={`/certificate/${encodeURIComponent(e.auditId)}`}
-                    className="shrink-0 font-mono text-[11px] uppercase tracking-wider border border-[#EFEFEA] px-2.5 py-1.5 text-[#66666E] hover:text-[#121214] hover:border-[#121214] transition-colors"
-                  >
-                    Verify
-                  </Link>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Link
+                      href={`/certificate/${encodeURIComponent(e.auditId)}`}
+                      className="font-mono text-[11px] uppercase tracking-wider border border-[#EFEFEA] px-2.5 py-1.5 text-[#66666E] hover:text-[#121214] hover:border-[#121214] transition-colors"
+                    >
+                      Verify
+                    </Link>
+                    <Link
+                      href={`/certificate/${encodeURIComponent(e.auditId)}#badge`}
+                      className="hidden sm:inline-flex font-mono text-[11px] uppercase tracking-wider bg-[#121214] text-white px-2.5 py-1.5 hover:bg-black transition-colors"
+                    >
+                      Get Badge
+                    </Link>
+                  </div>
                 </li>
               ))}
             </ol>

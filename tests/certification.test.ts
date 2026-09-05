@@ -52,7 +52,7 @@ function storedReport(overrides: Partial<SeoAuditReport> = {}): SeoAuditReport {
     domain: DOMAIN,
     url: `https://${DOMAIN}/`,
     overallScore: 99,
-    scoreVersion: "2",
+    scoreVersion: "3",
     scoreCeilings: [],
     auditConfidence: { percent: 100, htmlFetched: true, robotsChecked: true, sitemapChecked: true, structuredDataParsed: true, notes: [] },
     checks: CLEAN_CHECKS,
@@ -131,11 +131,11 @@ describe("certification eligibility (rubric v2 multi-gate)", () => {
     expect(isRanklyCertified(report)).toBe(expected);
   });
 
-  it("constants are the documented v2 values", () => {
+  it("constants are the documented v3 values", () => {
     expect(CERTIFICATION_MIN_OVERALL).toBe(98);
     expect(CERTIFICATION_MIN_PILLAR).toBe(97);
     expect(CERTIFICATION_MIN_CONFIDENCE).toBe(95);
-    expect(CERTIFICATION_VERIFICATION_VERSION).toBe("2");
+    expect(CERTIFICATION_VERIFICATION_VERSION).toBe("3");
   });
 
   it("no rounding exploits: 97.99 fails, 98 exactly passes", () => {
@@ -277,7 +277,7 @@ describe("certification persistence integrity", () => {
     expect(cert).toMatchObject({
       domain: DOMAIN, auditId: ID1, overallScore: 99,
       seoScore: 99, aeoScore: 99, geoScore: 99, confidencePercent: 100,
-      status: "certified", scoreVersion: "2", verificationVersion: "2",
+      status: "certified", scoreVersion: "3", verificationVersion: "3",
     });
     expect(cert.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
     // No PII, tokens, findings, or report contents in the public record.
@@ -432,7 +432,7 @@ describe("certificate verification integrity", () => {
     await reconcileCertificationForAudit(ID1);
     const byId = await getVerifiedCertification(ID1);
     const byDomain = await getVerifiedCertification(DOMAIN);
-    expect(byId).toMatchObject({ auditId: ID1, domain: DOMAIN, overallScore: 99, status: "certified", scoreVersion: "2", verificationVersion: "2" });
+    expect(byId).toMatchObject({ auditId: ID1, domain: DOMAIN, overallScore: 99, status: "certified", scoreVersion: "3", verificationVersion: "3" });
     expect(byId!.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
     expect(byDomain).toMatchObject({ auditId: ID1, certificateId: byId!.certificateId });
     expect(byId).not.toHaveProperty("reportData");
@@ -466,7 +466,7 @@ describe("certificate verification integrity", () => {
     // Stale verification version.
     cert.data!.verificationVersion = "1";
     expect(await getVerifiedCertification(ID1)).toBeNull();
-    cert.data!.verificationVersion = "2";
+    cert.data!.verificationVersion = "3";
 
     // Tampered stored scores no longer match the authoritative audit.
     cert.data!.overallScore = 97;

@@ -66,7 +66,7 @@ export function makeFakeFirestore() {
           get: async () => {
             const docs = [...store.entries()]
               .filter(([k, v]) => k.startsWith(`${name}/`) && v.exists)
-              .map(([k, v]) => ({ id: k, data: () => v.data, ref: docRef(k) }));
+              .map(([k, v]) => ({ id: k.slice(name.length + 1), data: () => v.data, ref: docRef(k) }));
             const key = (d: { data: () => Record<string, unknown> | undefined }) => {
               const v = d.data()?.[field] as { toMillis?: () => number } | number | undefined;
               if (typeof v === "number") return v;
@@ -89,9 +89,10 @@ export function makeFakeFirestore() {
           throw new Error(`unsupported query operator: ${op}`);
         };
         const runQuery = async (max?: number) => {
-          const docs = [...store.entries()]            .filter(([k, v]) => k.startsWith(`${name}/`) && v.exists && matches(v))
+          const docs = [...store.entries()]
+            .filter(([k, v]) => k.startsWith(`${name}/`) && v.exists && matches(v))
             .slice(0, max ?? Number.POSITIVE_INFINITY)
-            .map(([k, v]) => ({ id: k, data: () => v.data, ref: docRef(k) }));
+            .map(([k, v]) => ({ id: k.slice(name.length + 1), data: () => v.data, ref: docRef(k) }));
           return {
             empty: docs.length === 0,
             docs,

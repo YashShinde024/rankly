@@ -42,7 +42,7 @@ const CLEAN_CHECKS = (DEMO_AUDIT.checks ?? []).map((c) => ({
 
 const FULL_REPORT: SeoAuditReport = {
   ...DEMO_AUDIT,
-  scoreVersion: "2",
+  scoreVersion: "3",
   scoreCeilings: [],
   checks: [...CLEAN_CHECKS, NOT_VERIFIED_CHECK],
   summary: { ...DEMO_AUDIT.summary, passedCount: 19, totalChecks: 23, criticalCount: 0, warningCount: 0 },

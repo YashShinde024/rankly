@@ -50,8 +50,8 @@ const ENTRY: PublicCertificateView = {
   confidencePercent: 100,
   certifiedAt: "2026-09-01T00:00:00.000Z",
   status: "certified",
-  scoreVersion: "2",
-  verificationVersion: "2",
+  scoreVersion: "3",
+  verificationVersion: "3",
 };
 
 describe("leaderboard navigation access", () => {
