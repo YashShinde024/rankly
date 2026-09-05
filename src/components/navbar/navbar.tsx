@@ -12,6 +12,7 @@ import { PrivateAvatar } from "@/components/auth/private-avatar";
 import { getDisplayPhotoUrl } from "@/lib/photo/display-photo";
 
 const NAV_LINKS = [
+  { href: "/leaderboard", label: "Leaderboard", match: (p: string) => p === "/leaderboard" },
   { href: "/how-it-works", label: "How it works", match: (p: string) => p === "/how-it-works" },
   { href: "/resources", label: "Resources", match: (p: string) => p.startsWith("/resources") },
   { href: "/about", label: "About", match: (p: string) => p === "/about" },

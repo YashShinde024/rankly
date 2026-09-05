@@ -136,12 +136,41 @@ describe("Strict SEO, AEO & GEO Scoring Engine", () => {
     expect(pillars.geo.score).toBeGreaterThan(70);
   });
 
-  it("uses the new strict score interpretation bands", () => {
-    expect(getScoreInterpretation(95)).toBe("Exceptional foundation");
+  it("uses the v2 strict score interpretation bands", () => {
+    expect(getScoreInterpretation(100)).toBe("Flawless — top of the elite tier");
+    expect(getScoreInterpretation(99)).toBe("Exceptional — elite tier");
+    expect(getScoreInterpretation(96)).toBe("Excellent, but short of certification");
+    expect(getScoreInterpretation(92)).toBe("Exceptional foundation");
     expect(getScoreInterpretation(85)).toBe("Strong, with room to refine");
     expect(getScoreInterpretation(75)).toBe("Good, but important gaps remain");
-    expect(getScoreInterpretation(65)).toBe("Needs focused improvement");
-    expect(getScoreInterpretation(45)).toBe("Several important issues need attention");
-    expect(getScoreInterpretation(25)).toBe("Major improvements recommended");
+    expect(getScoreInterpretation(60)).toBe("Needs focused improvement");
+    expect(getScoreInterpretation(35)).toBe("Several important issues need attention");
+    expect(getScoreInterpretation(10)).toBe("Major improvements recommended");
+  });
+
+  it("reports the current scoring rubric version", () => {
+    const doc = parseHtml(goodHtml, "https://rankly.app");
+    const checks = analyzeSeo(
+      {
+        url: "https://rankly.app",
+        finalUrl: "https://rankly.app",
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        html: goodHtml,
+        responseTimeMs: 95,
+        redirectCount: 0,
+        isHttps: true,
+        contentType: "text/html",
+        contentLength: goodHtml.length,
+      },
+      doc,
+      { url: "https://rankly.app/robots.txt", status: 200, content: "User-agent: *", exists: true },
+      { url: "https://rankly.app/sitemap.xml", status: 200, content: "<xml></xml>", exists: true },
+      "Product / SaaS"
+    );
+    const { scoreVersion, milestones } = calculateIntelligenceScores(checks, doc, "Product / SaaS");
+    expect(scoreVersion).toBe("2");
+    expect(milestones.map((m) => m.threshold)).toEqual([90, 95, 98, 100]);
   });
 });

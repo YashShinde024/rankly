@@ -97,7 +97,7 @@ describe("SEO: image dimensions + anchor quality pass states", () => {
     `<!DOCTYPE html><html lang="en"><head><title>A Perfectly Fine Page Title Here Yes</title>` +
     `<meta name="description" content="A description comfortably inside the ideal window for search snippets, long enough to pass validation checks." />` +
     `<link rel="canonical" href="${BASE}/" /><meta name="viewport" content="width=device-width, initial-scale=1" />` +
-    `<meta property="og:title" content="T" /><meta property="og:description" content="D" />` +
+    `<meta property="og:title" content="Perfectly descriptive social title" /><meta property="og:description" content="Descriptive social preview text long enough for quality checks." />` +
     `<meta property="og:image" content="${BASE}/og.png" /><meta property="og:url" content="${BASE}/" />` +
     `<meta name="twitter:card" content="summary_large_image" /></head><body>${body}</body></html>`;
 
@@ -166,10 +166,10 @@ describe("AEO: FAQ schema consistency verification", () => {
     ["How does scoring work?", "Scoring applies fixed TypeScript rules to measured signals without any machine learning inference."],
   ];
 
-  it("visible FAQ + faithfully matching schema earns pass (10/10)", () => {
+  it("visible FAQ + faithfully matching schema earns pass (9/9)", () => {
     const { checks, result } = runFull(shell(faqSchema(QA), faqSection(QA)));
     expect(checks.find((c) => c.id === "aeo-faq-schema-consistency")?.status).toBe("pass");
-    expect(result.pillarBreakdown.aeo.rows.find((r) => r.key === "faq-consistency")?.earned).toBe(10);
+    expect(result.pillarBreakdown.aeo.rows.find((r) => r.key === "faq-consistency")?.earned).toBe(9);
   });
 
   it("mismatched answers do NOT pass — they warn", () => {
@@ -248,9 +248,10 @@ describe("full pipeline: production-equivalent perfect page scores 100/100/100/1
     `<meta name="description" content="Acme audits website visibility across traditional search engines, answer engines, and generative AI models with fixes." />` +
     `<link rel="canonical" href="${BASE}/" />` +
     `<meta name="viewport" content="width=device-width, initial-scale=1" />` +
-    `<meta property="og:title" content="Acme" /><meta property="og:description" content="Audit visibility." />` +
+    `<meta property="og:title" content="Acme Website Audit — SEO, AEO and GEO Visibility" /><meta property="og:description" content="Acme audits website visibility across search engines, answer engines, and generative AI models." />` +
     `<meta property="og:image" content="${BASE}/og.png" /><meta property="og:url" content="${BASE}/" />` +
     `<meta property="og:site_name" content="Acme" /><meta name="twitter:card" content="summary_large_image" />` +
+    `<meta name="twitter:title" content="Acme Website Audit" />` +
     `<script type="application/ld+json">${JSON.stringify({
       "@context": "https://schema.org",
       "@graph": [
@@ -287,6 +288,7 @@ describe("full pipeline: production-equivalent perfect page scores 100/100/100/1
     `<h2>Platform overview section</h2><p>${filler}</p>` +
     `<h2>Methodology section</h2><p>${filler}</p>` +
     `<a href="/features">Features overview</a><a href="/pricing">Pricing plans</a><a href="/docs">Documentation index</a>` +
+    `<a href="/methodology">Methodology explained</a><a href="/changelog">Product changelog</a>` +
     `<a href="https://partner.example">Partner organization website</a>` +
     `<img src="/a.png" alt="Dashboard illustration" width="800" height="500" />` +
     `<img src="/b.png" alt="Report illustration" width="800" height="500" />` +

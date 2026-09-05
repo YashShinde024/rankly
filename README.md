@@ -171,11 +171,33 @@ Authorization mirrors report viewing exactly: public reports export per visibili
 
 ### Rankly Certified
 
-A report is certified **only when `overallScore > 95`** — strict numeric comparison on the final deterministic score, no rounding: 96–100 qualify (including 95.1 and 99.9); 95 and below do not. AI recommendations cannot influence eligibility. The single canonical rule lives in `src/lib/certification/eligibility.ts` and is shared by the web badge, the PDF, persistence, and leaderboard eligibility.
+Certification eligibility is a **multi-gate canonical policy** — not a bare score threshold. A report is certified **only when ALL gates pass**, evaluated by the single helper in `src/lib/certification/eligibility.ts` and shared by the web badge, the PDF, persistence, the leaderboard, and certificate verification:
 
-Certified reports show a **RANKLY CERTIFIED** badge in the report header (linking to public verification) and carry a seal mark plus a dedicated certification section in the PDF: “Certified for Exceptional Web Visibility”, the report's own Rankly Score, website, audit ID, pillar scores, verification date, and “Issued by Rankly by Nyxen”. Certification means the website achieved a Rankly score above 95 under the measured deterministic rubric — it does not guarantee rankings, citations, traffic, or external-platform outcomes.
+- overall score **≥ 98** (exact comparison, no rounding)
+- every pillar — **SEO, AEO, and GEO — ≥ 97**
+- audit confidence (evidence coverage) **≥ 95%**
+- **zero critical findings** and **zero high-severity findings**
+- **no active score ceiling**
+- scored with the current rubric version (`scoreVersion: "2"`)
 
-Certification state is persisted server-side (`certifications/{auditId}`, one canonical `leaderboard/{domain}` row per domain) from the authoritative stored audit only — clients can never submit a score. Every display revalidates: the audit must still exist, be unexpired and public, match stored scores, and still satisfy the rule. Verify any certificate at `/certificate/[audit-id-or-domain]`; browse current holders at `/leaderboard` (safe summary fields only — private reports never appear).
+Scores of 95–97 are "excellent but not certified"; only 98+ can certify, and even then only when every gate holds. AI recommendations cannot influence eligibility. Missing/unknown gate inputs fail closed — legacy reports can never certify.
+
+Certified reports show a **RANKLY CERTIFIED** badge in the report header (linking to public verification) and carry a seal mark plus a dedicated certification section in the PDF listing every gate. Certification means the website met every gate under the measured deterministic rubric — it does not guarantee rankings, citations, traffic, or external-platform outcomes.
+
+### Certificate document
+
+Rankly issues a real certificate document, not just a badge:
+
+- **Verification page** (`/certificate/[audit-id-or-domain]`) — explains whether the certificate is currently valid and shows authoritative score data, certificate number, issuance date, and versions.
+- **Certificate document** (`/certificate/[id]/print`) — the official "Certificate of Exceptional Web Visibility": framed, seal-stamped, A4/letter print-friendly, with certificate ID, audit ID, issue/verification dates, issuer signature area, and the disclaimer that Rankly certifies audit performance only.
+- **Certificate IDs** are stable `RKL-CERT-XXXXXXXX` numbers, deterministically derived per audit, stored in Firestore, and immutable after issuance.
+- **API**: `GET /api/certificates/[id]` returns safe public fields (certificateId, scores, status, versions) or an indistinguishable 404.
+
+Certification state is persisted server-side (`certifications/{auditId}`, one canonical `leaderboard/{domain}` row per domain) from the authoritative stored audit only — clients can never submit a score. Every display revalidates: the audit must still exist, be unexpired and public, match stored scores, and still satisfy every gate. A newer public audit that no longer qualifies **supersedes** the old certificate and removes its leaderboard row; superseded records remain internally auditable but stop verifying. Browse current holders at `/leaderboard` (safe summary fields only — private reports never appear).
+
+### Scoring rubric v2 (`scoreVersion: "2"`)
+
+The rubric is materially stricter than v1. Key changes: quality-tiered title/description/heading/anchor/image checks (length bands alone no longer pass), content depth requires 300+ words with paragraph structure, internal links require 5+ for full credit, entity corroboration requires 2+ `sameAs` references, identity must actually be declared (no free points for silence), answer-coverage completeness is scored, and entity-graph depth is scored. High-severity findings cap the overall score at 82, critical findings at 72, and foundational failures (noindex, server errors, broken canonicals, insecure transport) retain their strict pillar ceilings. Every pillar still sums to exactly 100 raw points and the overall score remains the transparent weighted formula `round(SEO×0.5 + AEO×0.25 + GEO×0.25)`.
 
 ## Persistence model
 

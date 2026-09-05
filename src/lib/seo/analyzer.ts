@@ -55,6 +55,11 @@ export function analyzeSeo(
   /* ------------------------------------------------------------------ */
   const aeoChecks: AuditCheck[] = [];
 
+  // Page-type awareness: a product or portfolio page legitimately carries no
+  // Q&A structure, so a missing question structure softens from ERROR to
+  // WARNING there. Homepage / blog / docs / SaaS pages genuinely need it.
+  const softensMissingQa = pageType === "Portfolio" || pageType === "E-commerce";
+
   const qCount = doc.questionHeadingsCount;
   aeoChecks.push({
     id: "aeo-qa-structure",
@@ -62,8 +67,8 @@ export function analyzeSeo(
     area: "AEO",
     title: "Question-Oriented Heading Structure",
     description: "Evaluates whether headings ask direct user questions that answer engines map to response blocks.",
-    status: qCount >= 2 ? "pass" : qCount === 1 ? "warning" : "error",
-    severity: qCount >= 2 ? "info" : qCount === 1 ? "medium" : "high",
+    status: qCount >= 2 ? "pass" : qCount === 1 ? "warning" : softensMissingQa ? "warning" : "error",
+    severity: qCount >= 2 ? "info" : qCount === 1 ? "medium" : softensMissingQa ? "medium" : "high",
     value: `${qCount} question-formatted heading(s)`,
     expected: ">= 2 question-oriented headings (e.g. 'How does X work?')",
     actual: `${qCount} heading(s) phrased as a question`,
@@ -72,6 +77,8 @@ export function analyzeSeo(
         ? "Interrogative headings let answer engines pair user query intent directly to page sections."
         : qCount === 1
         ? "Only one question-formatted heading was detected. Answer engines struggle to extract multiple standalone answers."
+        : softensMissingQa
+        ? "No question-formatted headings. For this page type Q&A structure is optional, but adding a short FAQ improves answer-engine eligibility."
         : "No question-formatted headings were detected. The page lacks direct query-to-answer signposts.",
     recommendation: "Structure key subheadings as explicit questions searchers type into search & answer engines.",
     impact: "high",
@@ -87,8 +94,8 @@ export function analyzeSeo(
     area: "AEO",
     title: "Question-to-Answer Structure",
     description: "Verifies that question headings are followed by substantive, self-contained answers.",
-    status: ab >= 2 ? "pass" : ab === 1 ? "warning" : "error",
-    severity: ab >= 2 ? "info" : ab === 1 ? "high" : "high",
+    status: ab >= 2 ? "pass" : ab === 1 ? "warning" : softensMissingQa ? "warning" : "error",
+    severity: ab >= 2 ? "info" : ab === 1 ? "high" : softensMissingQa ? "medium" : "high",
     value: `${ab} complete Q&A block(s)`,
     expected: ">= 2 question headings each followed by a direct ≥80-character answer",
     actual: `${ab} question heading(s) paired with an immediate substantive paragraph`,
@@ -97,6 +104,8 @@ export function analyzeSeo(
         ? "Questions resolve into concise standalone paragraphs — exactly the unit shape answer engines quote."
         : ab === 1
         ? "Only one question resolves into a direct answer. Other question headings leave their answers buried or missing."
+        : softensMissingQa
+        ? "No extractable direct answers detected. For this page type that is not fatal, but concise answers below key questions improve AI readability."
         : "No question heading on this page is followed by an extractable direct answer. FAQ markup without adjacent answer text cannot be quoted.",
     recommendation: "Place a direct 40–60 word answer immediately beneath every question heading.",
     impact: "high",
@@ -206,6 +215,41 @@ export function analyzeSeo(
     }
   }
 
+  // Answer coverage: what fraction of question headings actually resolve into
+  // extractable answers? Partial coverage now warns — every question without
+  // an adjacent answer is a missed extraction unit.
+  if (qCount > 0 && ab < qCount) {
+    aeoChecks.push({
+      id: "aeo-answer-coverage",
+      category: "aeo",
+      area: "AEO",
+      title: "Answer Coverage Completeness",
+      description: "Measures the fraction of question headings followed by extractable answers.",
+      status: "warning",
+      severity: "medium",
+      value: `${ab}/${qCount} question(s) answered`,
+      expected: "Every question heading resolves into an extractable direct answer",
+      actual: `${qCount - ab} question heading(s) left without an adjacent answer`,
+      details: "Not every question heading on the page resolves into a direct answer. Answer engines index the extractable pairs they find; uncovered questions waste their query-mapping potential.",
+      recommendation: "Add a direct 40–60 word answer paragraph beneath every remaining question heading.",
+      impact: "medium",
+      effort: "low",
+    });
+  } else if (qCount > 0 && ab >= qCount) {
+    aeoChecks.push({
+      id: "aeo-answer-coverage",
+      category: "aeo",
+      area: "AEO",
+      title: "Answer Coverage Completeness",
+      description: "Measures the fraction of question headings followed by extractable answers.",
+      status: "pass",
+      severity: "info",
+      value: `${ab}/${qCount} question(s) answered`,
+      details: "Every question heading resolves into an extractable direct answer.",
+      impact: "medium",
+    });
+  }
+
   const hasSufficientDepth = doc.wordCount >= 300;
   const isTooThinForAnswers = doc.wordCount < 150;
   aeoChecks.push({
@@ -261,7 +305,9 @@ export function analyzeSeo(
   });
 
   // GEO-2: Entity corroboration — Organization/WebSite schema + sameAs.
-  const corroborated = (doc.hasOrganizationSchema || doc.hasWebSiteSchema) && doc.sameAsCount > 0;
+  // A SINGLE sameAs reference is a start, not corroboration: cross-hosted
+  // profiles (2+) give generative systems verifiable identity evidence.
+  const corroborated = (doc.hasOrganizationSchema || doc.hasWebSiteSchema) && doc.sameAsCount >= 2;
   const entityDeclared = doc.hasOrganizationSchema || doc.hasWebSiteSchema;
   geoChecks.push({
     id: "geo-entity-corroboration",
@@ -269,21 +315,25 @@ export function analyzeSeo(
     area: "GEO",
     title: "Entity Corroboration (sameAs)",
     description: "Checks whether the site's Organization/WebSite schema corroborates its identity via sameAs references.",
-    status: corroborated ? "pass" : entityDeclared ? "warning" : "error",
-    severity: corroborated ? "info" : entityDeclared ? "medium" : "high",
+    status: corroborated ? "pass" : (entityDeclared || doc.sameAsCount >= 1) ? "warning" : "error",
+    severity: corroborated ? "info" : (entityDeclared || doc.sameAsCount >= 1) ? "medium" : "high",
     value: entityDeclared
       ? `${doc.hasOrganizationSchema ? "Organization" : "WebSite"} schema · ${doc.sameAsCount} sameAs reference(s)`
+      : doc.sameAsCount >= 1
+      ? `${doc.sameAsCount} sameAs reference(s) · no Organization/WebSite schema`
       : "No Organization/WebSite schema",
-    expected: "Organization/WebSite schema with sameAs links to official profiles",
-    actual: entityDeclared
+    expected: "Organization/WebSite schema with 2+ sameAs links to official profiles",
+    actual: entityDeclared || doc.sameAsCount >= 1
       ? `sameAs references found: ${doc.sameAsCount}`
       : "Neither an Organization nor a WebSite entity is declared in structured data",
     details: corroborated
       ? "Cross-referenced official profiles give generative systems verifiable evidence tying the site to its brand identity."
-      : entityDeclared
-      ? "An entity schema exists but carries no sameAs references, leaving the brand's external footprint unverifiable."
+      : entityDeclared || doc.sameAsCount >= 1
+      ? doc.sameAsCount < 2
+        ? "Identity signals exist but are weak: fewer than two sameAs references cannot corroborate the brand against third-party profiles."
+        : "An entity schema exists but carries no sameAs references, leaving the brand's external footprint unverifiable."
       : "Without a declared entity and sameAs references, generative engines have no corroborated identity to attach citations to.",
-    recommendation: 'Add sameAs properties (official social profiles, GitHub organization, verified directories) inside your Organization JSON-LD.',
+    recommendation: 'Add at least two sameAs properties (official social profiles, GitHub organization, verified directories) inside your Organization JSON-LD.',
     impact: "high",
     effort: corroborated ? undefined : "low",
   });
@@ -291,7 +341,8 @@ export function analyzeSeo(
   // GEO-3: Semantic Topical Hierarchy
   const hasValidH1 = doc.h1s.length === 1;
   const hasH2Hierarchy = doc.h2s.length >= 2;
-  const isHierarchyStrong = hasValidH1 && hasH2Hierarchy && doc.headingTree.length >= 3;
+  const hasH3Depth = doc.h3s.length >= 2;
+  const isHierarchyStrong = hasValidH1 && hasH2Hierarchy && doc.headingTree.length >= 4 && hasH3Depth;
   geoChecks.push({
     id: "geo-semantic-structure",
     category: "geo",
@@ -301,12 +352,14 @@ export function analyzeSeo(
     status: isHierarchyStrong ? "pass" : hasValidH1 ? "warning" : "error",
     severity: isHierarchyStrong ? "info" : hasValidH1 ? "medium" : "high",
     value: `${doc.h1s.length} H1, ${doc.h2s.length} H2s, ${doc.h3s.length} H3s`,
-    expected: "1 descriptive H1 and 2+ ordered H2 subsections",
+    expected: "1 descriptive H1, 2+ ordered H2 subsections, and 2+ H3 sub-points",
     actual: `${doc.h1s.length} H1 · ${doc.h2s.length} H2 · ${doc.h3s.length} H3`,
     details: isHierarchyStrong
-      ? "Clean semantic hierarchy enables generative models to build accurate conceptual summaries."
+      ? "Clean semantic hierarchy with genuine sub-point depth enables generative models to build accurate conceptual summaries."
+      : hasValidH1
+      ? "Heading order is valid but the conceptual tree is shallow — without H3-level sub-points the hierarchy is too flat for detailed knowledge extraction."
       : "Weak or non-standard heading structure creates ambiguities when AI summarizers parse page hierarchy.",
-    recommendation: "Structure page topics with a single descriptive H1 and at least 2 distinct H2 sub-topics.",
+    recommendation: "Structure page topics with a single descriptive H1, at least 2 H2 sub-topics, and H3 sub-points beneath major sections.",
     impact: "high",
     effort: isHierarchyStrong ? undefined : "medium",
   });
@@ -354,7 +407,59 @@ export function analyzeSeo(
     });
   }
 
+  // GEO-4b: Entity graph depth — a bare stub ({"@type":"Organization","name":"X"})
+  // gives generative systems almost nothing to anchor. Depth is measured by
+  // the number of DISTINCT descriptive properties the structured data exposes.
+  const DESCRIPTIVE_KEYS = new Set([
+    "name", "alternatename", "description", "url", "logo", "image", "sameas",
+    "founder", "parentorganization", "address", "telephone", "email",
+    "datepublished", "datemodified", "author", "publisher", "identifier",
+    "knowsabout", "areaserved", "mainentity", "breadcrumb", "offer",
+    "aggregate Rating", "aggregaterating", "applicationcategory", "operatingsystem",
+  ]);
+  const distinctProperties = (() => {
+    const found = new Set<string>();
+    const visit = (node: unknown): void => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) {
+        for (const entry of node) visit(entry);
+        return;
+      }
+      for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+        const k = key.toLowerCase();
+        if (k === "@context" || k === "@type") continue;
+        if (DESCRIPTIVE_KEYS.has(k) && value !== null && value !== undefined) found.add(k);
+        if (k === "@graph" || k === "mainentity") visit(value);
+      }
+    };
+    for (const block of doc.jsonLdBlocks) visit(block);
+    return found.size;
+  })();
+  geoChecks.push({
+    id: "geo-entity-depth",
+    category: "geo",
+    area: "GEO",
+    title: "Entity Graph Depth",
+    description: "Measures how many descriptive properties the structured-data entity graph exposes for model grounding.",
+    status: distinctProperties >= 6 ? "pass" : distinctProperties >= 3 ? "warning" : distinctProperties >= 1 ? "warning" : "error",
+    severity: distinctProperties >= 6 ? "info" : distinctProperties >= 1 ? "medium" : "high",
+    value: `${distinctProperties} descriptive propert${distinctProperties === 1 ? "y" : "ies"} in JSON-LD`,
+    expected: "6+ distinct descriptive properties (name, description, url, logo, sameAs, founder, publisher, …)",
+    actual: `Distinct properties found: ${distinctProperties}`,
+    details:
+      distinctProperties >= 6
+        ? "The entity graph exposes rich descriptive context — name, identity references, and descriptive attributes — giving generative models solid grounding."
+        : distinctProperties >= 1
+        ? "The entity graph is a thin stub: it names the entity but exposes too few descriptive properties for reliable model grounding."
+        : "No descriptive structured-data properties were found, so generative systems have nothing to anchor the page's entities to.",
+    recommendation: "Enrich your Organization/Product JSON-LD with description, url, logo, founder, and sameAs properties.",
+    impact: "high",
+    effort: distinctProperties >= 1 ? "low" : "medium",
+  });
+
   // GEO-5: Identity consistency — declared site name vs schema vs hostname.
+  // Passes ONLY when an identity is actually declared and consistent; a page
+  // with no declared identity anywhere no longer earns free points.
   const hostLabel = (() => {
     try {
       return new URL(fetchResult.finalUrl).hostname.replace(/^www\./, "").split(".")[0];
@@ -415,7 +520,7 @@ export function analyzeSeo(
       impact: "medium",
       effort: "low",
     });
-  } else {
+  } else if (identitySources.length > 0 && identitiesAgree) {
     geoChecks.push({
       id: "geo-identity-consistency",
       category: "geo",
@@ -424,9 +529,29 @@ export function analyzeSeo(
       description: "Compares declared site names across metadata and structured data.",
       status: "pass",
       severity: "info",
-      value: identitySources[0] ?? hostLabel,
-      details: "Declared identity signals are consistent across available sources.",
+      value: identitySources[0],
+      details: "An explicit identity is declared and consistent across available sources.",
       impact: "medium",
+    });
+  } else {
+    // No identity declared anywhere — previously an automatic pass; now a
+    // documented gap: the page declares no og:site_name and no schema entity
+    // name, so engines must guess who owns the page.
+    geoChecks.push({
+      id: "geo-identity-consistency",
+      category: "geo",
+      area: "GEO",
+      title: "Identity Consistency",
+      description: "Compares declared site names across metadata and structured data.",
+      status: "warning",
+      severity: "medium",
+      value: hostLabel || "No declared identity",
+      expected: "og:site_name and/or a named Organization/WebSite schema entity",
+      actual: "Neither og:site_name nor a schema entity name is declared",
+      details: "The page declares no identity in metadata or structured data. Generative systems must infer the brand from URL structure alone, which weakens entity resolution.",
+      recommendation: 'Add <meta property="og:site_name"> and a named Organization/WebSite JSON-LD block.',
+      impact: "medium",
+      effort: "low",
     });
   }
 

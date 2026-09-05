@@ -23,13 +23,15 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 /**
- * Public certificate verification page (`/certificate/[id]`).
+ * Public certificate VERIFICATION page (`/certificate/[id]`).
  *
- * Accepts an audit ID (RKL-…) or a bare domain. Rendered server-side from
- * Firestore and revalidated against the authoritative stored audit on every
- * load — it shows safe summary fields only, never report contents, and an
- * indistinguishable "not certified" state for missing, private, expired,
- * superseded, or score-mismatched records.
+ * Distinct from the certificate DOCUMENT: this page explains whether the
+ * certificate is currently valid and shows the authoritative score data +
+ * issuance information, with CTAs to open the printable certificate document.
+ * Rendered server-side from Firestore and revalidated against the
+ * authoritative stored audit on every load — safe summary fields only, never
+ * report contents, and an indistinguishable "not certified" state for
+ * missing, private, expired, superseded, or score-mismatched records.
  */
 export default async function CertificatePage({ params }: PageProps) {
   const { id } = await params;
@@ -45,16 +47,19 @@ export default async function CertificatePage({ params }: PageProps) {
         <main className="mx-auto max-w-2xl px-6 py-16">
           {certificate ? (
             <section
-              aria-label="Rankly certificate"
+              aria-label="Rankly certificate verification"
               className="border-2 border-[#121214] bg-white p-8 sm:p-10 text-center space-y-4"
             >
               <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#66666E]">
-                Rankly Website Intelligence Report
+                Rankly Certificate Verification
               </p>
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[0.15em]">
-                RANKLY CERTIFIED
+                CURRENTLY CERTIFIED
               </h1>
-              <p className="text-sm text-[#66666E]">Certified for Exceptional Web Visibility</p>
+              <p className="text-sm text-[#66666E]">Certificate of Exceptional Web Visibility</p>
+              <p className="font-mono text-xs text-[#8C8C94]">
+                Certificate No. {certificate.certificateId}
+              </p>
               <p className="font-mono text-5xl font-light tabular-nums">
                 {certificate.overallScore}
                 <span className="text-lg text-[#8C8C94]"> / 100</span>
@@ -82,6 +87,14 @@ export default async function CertificatePage({ params }: PageProps) {
                   <dd className="text-[#121214] font-medium break-all">{certificate.domain}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
+                  <dt>Certificate No.</dt>
+                  <dd className="text-[#121214] font-medium">{certificate.certificateId}</dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt>Audit ID</dt>
+                  <dd className="text-[#121214] font-medium">{certificate.auditId}</dd>
+                </div>
+                <div className="flex justify-between gap-4">
                   <dt>Rankly Score</dt>
                   <dd className="text-[#121214] font-medium tabular-nums">
                     {certificate.overallScore}/100
@@ -94,13 +107,32 @@ export default async function CertificatePage({ params }: PageProps) {
                   </dd>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <dt>Certified on</dt>
+                  <dt>Issued on</dt>
                   <dd className="text-[#121214] font-medium">{certificate.certifiedAt.slice(0, 10)}</dd>
                 </div>
+                <div className="flex justify-between gap-4">
+                  <dt>Rubric / Verification</dt>
+                  <dd className="text-[#121214] font-medium">
+                    v{certificate.scoreVersion} / v{certificate.verificationVersion}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt>Status</dt>
+                  <dd className="text-[#121214] font-medium uppercase">Valid · Current</dd>
+                </div>
               </dl>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-2">
+                <Link
+                  href={`/certificate/${encodeURIComponent(certificate.auditId)}/print`}
+                  className="inline-flex items-center justify-center min-h-[44px] bg-[#121214] text-white px-6 py-3 text-xs font-medium hover:bg-black transition-colors"
+                >
+                  View / Print Certificate Document
+                </Link>
+              </div>
               <p className="text-xs italic text-[#66666E]">
-                “This website achieved a Rankly score above 95 under Rankly&apos;s measured
-                visibility rubric.”
+                “This website met every Rankly certification quality gate — overall ≥ 98, every pillar
+                ≥ 97, complete evidence, no critical or high-severity findings, and no score ceiling —
+                under Rankly&apos;s measured visibility rubric v{certificate.scoreVersion}.”
               </p>
               <p className="font-mono text-[10px] text-[#8C8C94]">
                 Verified by Rankly · Rankly by Nyxen
@@ -116,7 +148,8 @@ export default async function CertificatePage({ params }: PageProps) {
               <h1 className="text-xl sm:text-2xl font-light tracking-tight">Not currently certified.</h1>
               <p className="text-sm text-[#66666E] leading-relaxed max-w-md mx-auto">
                 Rankly has no current certification for this identifier. Certificates are
-                issued only to public audits scoring above 95, and lapse when the
+                issued only to public audits meeting every certification gate — overall ≥ 98,
+                all pillars ≥ 97, and complete, clean evidence under rubric v2 — and lapse when the
                 underlying audit expires, is removed, or no longer qualifies.
               </p>
               <Link

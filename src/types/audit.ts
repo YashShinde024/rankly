@@ -105,6 +105,21 @@ export interface ScoreImpactFactor {
   reason: string;
 }
 
+/**
+ * One "what prevented N" milestone band (90 / 95 / 98 / 100), derived from
+ * deterministic scoring math — never guessed.
+ */
+export interface ScoreMilestone {
+  threshold: number;
+  label: string;
+  /** Missing points between the current score and this milestone. */
+  gap: number;
+  /** Highest-impact factors blocking this milestone (deterministic order). */
+  blockers: Array<{ checkId: string; title: string; lost: number; reason: string }>;
+  /** Short statement of what the milestone would require. */
+  summary: string;
+}
+
 /** Effort/impact-tagged remediation split into QUICK WINS and DEEP FIXES. */
 export interface RemediationItem {
   id: string;
@@ -384,6 +399,13 @@ export interface SeoAuditReport {
   timestamp: string;
   formattedDate: string;
   overallScore: number;
+  /**
+   * Deterministic scoring-rubric version that produced this report's scores.
+   * Bumped ONLY when the rubric changes in a way that makes old scores
+   * incomparable. Certification requires the current supported version;
+   * older reports keep rendering but can never certify.
+   */
+  scoreVersion?: string;
   scoreInterpretation: string;
   scoreDeductions?: ScoreDeduction[];
   scoreBreakdown?: ScoreBreakdown;
@@ -466,6 +488,11 @@ export interface SeoAuditReport {
    * AI never writes any of these values.
    */
   pageIntelligence?: PageIntelligence;
+  /**
+   * Deterministic milestone bands (what prevented 90/95/98/100), derived
+   * from scoring math. Optional so legacy saved reports keep rendering.
+   */
+  milestones?: ScoreMilestone[];
 }
 
 

@@ -478,24 +478,62 @@ Document properties:
 
 ## 14. Rankly Certification
 
-A report is certified **only when `overallScore > 95`** — strict numeric comparison on the final deterministic score, with no rounding:
+Certification eligibility is a **multi-gate canonical policy** (rubric v2) — never a bare score threshold. A report is certified **only when ALL gates pass**, evaluated exclusively by `src/lib/certification/eligibility.ts` (`isRanklyCertified` / `evaluateCertificationEligibility`) and shared verbatim by the web report badge, the PDF seal/section, Firestore persistence, leaderboard eligibility, certificate verification, and the certificate document. It is never restated or duplicated:
 
-| Score | Certified |
+| Gate | Requirement |
 | :--- | :--- |
-| 100 | Yes |
-| 99 / 99.9 | Yes |
-| 96 / 95.1 | Yes |
-| 95 / 94.9 / 90 | No |
+| Overall score | ≥ 98 (exact comparison — 97.9 and 95 never qualify) |
+| Pillars | SEO, AEO, and GEO each ≥ 97 |
+| Audit confidence | ≥ 95% evidence coverage |
+| Critical findings | Zero (no check with status `error`) |
+| High-severity findings | Zero (no critical/high finding non-pass) |
+| Score ceilings | None active (`scoreCeilings` empty) |
+| Rubric version | `scoreVersion: "2"` |
 
-AI recommendations cannot influence eligibility. The single canonical rule lives in `src/lib/certification/eligibility.ts` and is shared verbatim by the web report badge, the PDF seal/section, Firestore persistence, and leaderboard eligibility — it is never restated or duplicated.
+Scores of 95–97 are "excellent but not certified". Missing/unknown gate inputs fail **closed** — legacy reports can never certify. AI recommendations cannot influence eligibility.
 
-Certified web reports show a **RANKLY CERTIFIED** badge in the report header linking to `/certificate/[id]`. Certified PDFs carry a seal mark on the cover plus a dedicated certification section (“Certified for Exceptional Web Visibility”, the report's own score, pillar scores, website, audit ID, verification date, “Issued by Rankly by Nyxen”).
+Certified web reports show a **RANKLY CERTIFIED** badge in the report header linking to `/certificate/[id]`. Certified PDFs carry a seal mark plus a dedicated certification section listing every gate.
 
-### 14.1 Persistence, leaderboard & verification
+### 14.1 Scoring rubric v2 (`scoreVersion: "2"`)
 
-- `certifications/{auditId}` — one record per qualifying audit (deterministic ID ⇒ idempotent), holding only public summary metadata (domain, scores, confidence, timestamps, `status`, `verificationVersion: "1"`). No PII, tokens, findings, or report contents.
+The v2 rubric is materially stricter than v1. Every pillar still sums to exactly 100 raw points and the overall score remains the transparent weighted formula `round(SEO×0.5 + AEO×0.25 + GEO×0.25)`. Key tightening (all deterministic, evidence-based):
+
+- **Title** — full pass only in the 40–60 character band with descriptive specificity (multi-word, not a generic placeholder, not keyword-stuffed).
+- **Meta description** — full pass requires a complete sentence (punctuation) inside 80–165 characters that does not merely duplicate the title.
+- **Heading hierarchy** — full pass requires real section structure (≥ 2 H2 sections), not just "no skipped levels".
+- **Image alt** — distinguishes meaningful alt text (≥ 4 chars, ≥ 75% coverage) from empty/decorative alt.
+- **Internal links** — full pass requires ≥ 5 internal links (3–4 warn); anchors must be descriptive (≥ 4 chars, no generic phrases).
+- **Content depth** — full pass requires ≥ 300 words AND paragraph structure; structured data must declare a named entity type.
+- **Canonical** — full pass requires a self-referencing canonical on the fetched page.
+- **Response time** — full pass requires < 600 ms TTFB (tiered partial credit up to 1200 ms).
+- **Social** — og:image must be an absolute URL; og:title/og:description must be meaningful; twitter:title/twitter:image (explicit card content) is scored; og:url consistency is always evaluated.
+- **AEO** — answer-coverage completeness is scored (every question heading must resolve into an extractable answer); answer depth requires ≥ 300 words; Portfolio/E-commerce page types soften missing Q&A structure from error to warning (page-type awareness).
+- **GEO** — corroboration requires ≥ 2 `sameAs` references; identity consistency only passes when an identity is actually declared; entity-graph depth (distinct descriptive properties) is scored; semantic hierarchy requires H3-level sub-points.
+
+### 14.2 High-score gates (ceilings)
+
+Foundational failures cap pillars exactly as before (noindex → SEO ≤ 40, server error → SEO ≤ 45, cross-host canonical → SEO ≤ 55, insecure transport → SEO ≤ 60, no answer structure → AEO ≤ 50/65, unresolved identity → GEO ≤ 55/60). Rubric v2 adds:
+
+- `gate-critical-findings` — any unresolved critical finding caps the overall score at 72.
+- `gate-high-severity-findings` — any unresolved high-severity finding caps the overall score at 82.
+- `geo-broken-structured-data` — invalid JSON-LD caps GEO at 60.
+- `overall-foundational-failure` — critically broken title/H1/indexing/status caps overall at 48 (unchanged).
+
+A score of 100 therefore means: every scored signal passed, every applicable quality gate cleared, no ceiling applied, and complete evidence. Milestone bands ("what prevented 90/95/98/100") are derived deterministically (`milestones`) and rendered in the web report and PDF.
+
+### 14.3 Persistence, leaderboard & verification
+
+- `certifications/{auditId}` — one record per qualifying audit (deterministic ID ⇒ idempotent), holding only public summary metadata: `certificateId` (`RKL-CERT-XXXXXXXX`, deterministic per audit, immutable after issuance), domain, scores, confidence, timestamps, `status` (`certified` | `superseded`), `scoreVersion`, `verificationVersion: "2"`. No PII, tokens, findings, or report contents.
 - `leaderboard/{domain}` — one canonical row per certified domain, ranked overall DESC with deterministic tie-breaks (seo, aeo, geo DESC, certifiedAt ASC). A newer qualifying audit updates the row and supersedes the old record; a newer failing public audit removes the row and supersedes the record; private audits never touch certification state.
 - Creation happens server-side in the audit-completion path from the authoritative stored audit (fail-open: it can never break an audit). No endpoint accepts a client-submitted score.
-- Every display (`/certificate/[id]`, `/api/certificates/[id]`, `/api/leaderboard`, `/leaderboard`) revalidates: the audit must still exist, be unexpired and public, match stored scores, satisfy the rule, and carry the current verification version. Firestore rules deny all client access to both collections; all reads/writes use the Admin SDK.
+- Every display (`/certificate/[id]`, `/certificate/[id]/print`, `/api/certificates/[id]`, `/api/leaderboard`, `/leaderboard`) revalidates: the audit must still exist, be unexpired and public, match stored scores, satisfy every gate, and carry the current verification version. Firestore rules deny all client access to both collections; all reads/writes use the Admin SDK.
+- `/leaderboard` is publicly reachable (navbar, footer, sitemap, canonical metadata) and requires no authentication.
 
-Certification means the website achieved a Rankly score above 95 under the measured deterministic rubric. It does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.
+Certification means the website met every gate under the measured deterministic rubric. It does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.
+
+### 14.4 Certificate document
+
+The certificate is a real issued document, distinct from the verification page:
+
+- **Verification page** (`/certificate/[id]`) — whether the certificate is currently valid, authoritative scores, certificate number, issuance date, rubric/verification versions, and a CTA to the document.
+- **Certificate document** (`/certificate/[id]/print`) — "Certificate of Exceptional Web Visibility": framed, seal-stamped, print-friendly A4/letter layout with certificate ID, audit ID, issue/verification dates, issuer area ("Rankly by Nyxen"), verification statement, and the no-guarantees disclaimer. Rendered from the same verified record; any non-current state is an indistinguishable not-found.

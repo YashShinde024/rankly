@@ -90,20 +90,22 @@ vi.mock("@/lib/seo/intelligence", () => ({
 
 const ENGINE_OVERALL = 98;
 vi.mock("@/lib/seo/scorer", () => ({
+  SCORE_VERSION: "2",
   calculateIntelligenceScores: vi.fn(() => ({
     overallScore: ENGINE_OVERALL,
     scoreInterpretation: "Excellent",
+    scoreVersion: "2",
     scoreDeductions: [],
     scoreBreakdown: {},
     executiveSummary: { headline: "h", subheadline: "s", keyIssues: [] },
-    pillars: { seo: { score: 99 }, aeo: { score: 97 }, geo: { score: 98 } },
+    pillars: { seo: { score: 99 }, aeo: { score: 99 }, geo: { score: 99 } },
     categories: {},
     aeoSignals: {},
     geoSignals: {},
     visibilityRadar: {},
     summary: { criticalCount: 0, warningCount: 0, passedCount: 1, totalChecks: 1 },
     nextSteps: [],
-    rawPillarScores: { seo: 99, aeo: 97, geo: 98 },
+    rawPillarScores: { seo: 99, aeo: 99, geo: 99 },
     scoreCeilings: [],
     pillarBreakdown: {},
     auditConfidence: {
@@ -115,6 +117,7 @@ vi.mock("@/lib/seo/scorer", () => ({
     couldntVerify: [],
     quickWins: [],
     deepFixes: [],
+    milestones: [],
   })),
 }));
 
@@ -217,8 +220,10 @@ describe("POST /api/audit — certification creation path", () => {
       auditId: data.auditId,
       overallScore: ENGINE_OVERALL, // engine's 98 — NOT the client's 100
       status: "certified",
-      verificationVersion: "1",
+      scoreVersion: "2",
+      verificationVersion: "2",
     });
+    expect((cert.data as Record<string, unknown>).certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
     const lb = fakeDb._store.get("leaderboard/example.com")!;
     expect(lb.exists).toBe(true);
     expect(lb.data!).toMatchObject({ auditId: data.auditId, overallScore: ENGINE_OVERALL });
@@ -229,6 +234,7 @@ describe("POST /api/audit — certification creation path", () => {
     vi.mocked(calculateIntelligenceScores).mockReturnValueOnce({
       overallScore: 90,
       scoreInterpretation: "Good",
+      scoreVersion: "2",
       scoreDeductions: [],
       scoreBreakdown: {},
       executiveSummary: { headline: "h", subheadline: "s", keyIssues: [] },
@@ -251,6 +257,7 @@ describe("POST /api/audit — certification creation path", () => {
       couldntVerify: [],
       quickWins: [],
       deepFixes: [],
+      milestones: [],
     } as never);
     const res = await POST(auditReq({ url: "https://example.com" }));
     expect(res.status).toBe(200);

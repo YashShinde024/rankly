@@ -134,18 +134,52 @@ export function runTechnicalChecks(
         effort: "low",
       });
     } else {
-      checks.push({
-        id: "tech-canonical",
-        category: "technical",
-        title: "Canonical Link Tag",
-        description: "Verifies the canonical URL to prevent duplicate content indexing penalties.",
-        status: "pass",
-        severity: "info",
-        value: parsedDoc.canonicalUrl,
-        codeSnippet: `<link rel="canonical" href="${parsedDoc.canonicalUrl}" />`,
-        details: "A valid canonical link tag is present and resolves to the analyzed host.",
-        impact: "high",
-      });
+      // CANONICAL QUALITY: a valid-host canonical is only a full pass when it
+      // self-references (same URL as the fetched page). A canonical pointing
+      // to a different path on the same host declares this page a duplicate —
+      // legitimate for pagination/params, but a genuine dedup signal that
+      // must not earn full canonical credit on its own page.
+      let selfReferencing = false;
+      try {
+        const finalNorm = new URL(fetchResult.finalUrl);
+        const canonNorm = new URL(parsedDoc.canonicalUrl);
+        selfReferencing =
+          canonNorm.hostname.replace(/^www\./, "") === finalNorm.hostname.replace(/^www\./, "") &&
+          canonNorm.pathname.replace(/\/$/, "") === finalNorm.pathname.replace(/\/$/, "");
+      } catch {
+        selfReferencing = false;
+      }
+      if (selfReferencing) {
+        checks.push({
+          id: "tech-canonical",
+          category: "technical",
+          title: "Canonical Link Tag",
+          description: "Verifies the canonical URL to prevent duplicate content indexing penalties.",
+          status: "pass",
+          severity: "info",
+          value: parsedDoc.canonicalUrl,
+          codeSnippet: `<link rel="canonical" href="${parsedDoc.canonicalUrl}" />`,
+          details: "A valid self-referencing canonical link tag points at this exact page.",
+          impact: "high",
+        });
+      } else {
+        checks.push({
+          id: "tech-canonical",
+          category: "technical",
+          title: "Canonical Link Tag",
+          description: "Evaluates canonical self-reference for the analyzed page.",
+          status: "warning",
+          severity: "medium",
+          value: parsedDoc.canonicalUrl,
+          expected: `Canonical resolving to this page (${fetchResult.finalUrl})`,
+          actual: `Canonical points to a different page on the same host: ${parsedDoc.canonicalUrl}`,
+          codeSnippet: `<link rel="canonical" href="${parsedDoc.canonicalUrl}" />`,
+          details: "The canonical tag resolves to the analyzed host but points at a DIFFERENT page. Search engines will treat this page as a duplicate and consolidate signals to the canonical target — this page itself may never rank.",
+          recommendation: `If this page should rank on its own, update the canonical to self-reference ${fetchResult.finalUrl}. Keep the cross-page canonical only for intentional deduplication (parameters, pagination).`,
+          impact: "high",
+          effort: "low",
+        });
+      }
     }
   } else {
     checks.push({
@@ -314,7 +348,8 @@ export function runTechnicalChecks(
     });
   }
 
-  // 8. Response Time Performance
+  // 8. Response Time Performance — tiered: the pass band is strict, but a
+  // good-but-not-great TTFB still earns partial credit rather than parity.
   const rt = fetchResult.responseTimeMs;
   if (rt > 2500) {
     checks.push({
@@ -348,6 +383,22 @@ export function runTechnicalChecks(
       impact: "medium",
       effort: "medium",
     });
+  } else if (rt > 600) {
+    checks.push({
+      id: "tech-response-time",
+      category: "technical",
+      title: "Server Response Time",
+      description: "Measures time-to-first-byte latency of the analyzed page.",
+      status: "warning",
+      severity: "low",
+      value: `${rt}ms`,
+      expected: "< 600ms for top-tier response",
+      actual: `${rt}ms`,
+      details: `First response took ${rt}ms — acceptable, but slower than the <600ms band that top-performing pages achieve with edge caching.`,
+      recommendation: "Add edge caching or a CDN to bring first response under 600ms.",
+      impact: "low",
+      effort: "medium",
+    });
   } else {
     checks.push({
       id: "tech-response-time",
@@ -357,7 +408,7 @@ export function runTechnicalChecks(
       status: "pass",
       severity: "info",
       value: `${rt}ms`,
-      details: `Healthy first response in ${rt}ms.`,
+      details: `Excellent first response in ${rt}ms — within the top performance band.`,
       impact: "medium",
     });
   }

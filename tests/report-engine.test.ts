@@ -105,11 +105,27 @@ describe("score ceilings (foundational failures)", () => {
     expect(result.pillars.aeo.score).toBeLessThanOrEqual(aeoCeiling!.ceiling);
   });
 
-  it("a strong page has NO ceilings applied", () => {
+  it("a strong page has NO pillar-specific ceilings applied", () => {
     const { result } = run(SOLID_HTML);
     // The solid fixture declares no Organization/sameAs entity → GEO may be
-    // ceiling-capped, but SEO and AEO must be untouched.
-    expect(result.scoreCeilings.filter((c) => c.pillar !== "GEO")).toHaveLength(0);
+    // ceiling-capped, but SEO and AEO must be untouched by pillar ceilings.
+    // Overall severity gates (gate-*) may still apply for unresolved
+    // high-severity findings (this fixture's content is too thin) — those are
+    // global, not pillar-specific.
+    expect(
+      result.scoreCeilings.filter(
+        (c) => c.pillar !== "GEO" && !c.code.startsWith("gate-")
+      )
+    ).toHaveLength(0);
+  });
+
+  it("unresolved high-severity findings cap the overall score at 82", () => {
+    // The solid fixture's content is far below 150 words → the AEO answer
+    // depth check errors (high severity) → the overall gate applies.
+    const { result } = run(SOLID_HTML);
+    const gate = result.scoreCeilings.find((c) => c.code === "gate-high-severity-findings");
+    expect(gate).toBeDefined();
+    expect(result.overallScore).toBeLessThanOrEqual(82);
   });
 });
 
@@ -131,14 +147,48 @@ describe("derived deductions & why-not-higher", () => {
   });
 
   it("missing meta description appears as a scored loss", () => {
-    // Strip BOTH the description and its og:description fallback so the
-    // page genuinely has no description signal.
-    const html = SOLID_HTML.replace(/<meta name="description"[^>]*\/>\s*/, "").replace(
-      /<meta property="og:description"[^>]*\/>\s*/,
-      ""
-    );
-    const { result } = run(html);
+    // A page that is strong everywhere EXCEPT the missing description: the
+    // meta-description loss must surface in the deterministic factor list.
+    const strongMissingDesc = `<!DOCTYPE html><html lang="en"><head>` +
+      `<title>Example — Strong Page Missing Only Its Description</title>` +
+      `<link rel="canonical" href="https://example.com/" />` +
+      `<meta name="viewport" content="width=device-width, initial-scale=1.0" />` +
+      `<meta property="og:title" content="Example strong page title here" />` +
+      `<meta property="og:description" content="A social description long enough to be meaningful for sharing previews." />` +
+      `<meta property="og:image" content="https://example.com/og.png" />` +
+      `<meta property="og:url" content="https://example.com/" />` +
+      `<meta name="twitter:card" content="summary_large_image" />` +
+      `<meta name="twitter:title" content="Example strong page title here" />` +
+      `<script type="application/ld+json">${JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        name: "Example",
+        url: "https://example.com",
+        logo: "https://example.com/logo.png",
+        description: "Example organization used for deterministic scoring tests.",
+        founder: { "@type": "Person", name: "Jane Doe" },
+        sameAs: ["https://x.com/example", "https://github.com/example"],
+      })}</script></head><body>` +
+      `<h1>Strong page</h1>` +
+      `<h2>What is deterministic scoring?</h2><p>Deterministic scoring applies fixed TypeScript rules to measured signals without any machine learning, and this paragraph exceeds eighty characters.</p>` +
+      `<h2>How does the engine stay auditable?</h2><p>Every deduction references a real check with deterministic evidence, so the score is fully explainable and testable end to end.</p>` +
+      `<h2>Depth section</h2><p>${"Additional depth sentence for content. ".repeat(50)}</p>` +
+      `<h3>Sub-point one</h3><p>More supporting depth.</p>` +
+      `<h3>Sub-point two</h3><p>Even more supporting depth.</p>` +
+      `<a href="/a">First internal link</a><a href="/b">Second internal link</a><a href="/c">Third internal link</a><a href="/d">Fourth internal link</a><a href="/e">Fifth internal link</a>` +
+      `<section id="faq"><h2>Frequently asked questions.</h2></section>` +
+      `</body></html>`;
+    const doc = parseHtml(strongMissingDesc, "https://example.com/");
+    const checks = analyzeSeo(fetchResult(), doc, ROBOTS_OK, SITEMAP_MISSING);
+    const result = calculateIntelligenceScores(checks, doc, "Homepage", {
+      htmlFetched: true,
+      robotsVerified: true,
+      sitemapVerified: true,
+    });
     expect(result.whyNotHigher.some((f) => f.checkId === "onpage-meta-desc")).toBe(true);
+    // No <meta name="description"> exists; the parser falls back to the short
+    // og:description (72 chars < 80) → warning tier loses exactly (5 − 2) = 3.
+    expect(result.whyNotHigher.find((f) => f.checkId === "onpage-meta-desc")?.pointsLost).toBe(3);
   });
 });
 

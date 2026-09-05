@@ -73,8 +73,10 @@ function getRanklyLogoBase64(): string {
 /*  CERTIFICATION                                                      */
 /*                                                                     */
 /*  Eligibility is the single canonical rule in                        */
-/*  @/lib/certification/eligibility (`overallScore > 95`, strict, no   */
-/*  rounding). Re-exported here so existing import sites keep working. */
+/*  @/lib/certification/eligibility (rubric v2 gates: overall ≥ 98,    */
+/*  every pillar ≥ 97, confidence ≥ 95%, no critical/high findings,    */
+/*  no active ceiling, current rubric version). Re-exported here so    */
+/*  existing import sites keep working.                                */
 /* ------------------------------------------------------------------ */
 
 export { isRanklyCertified };
@@ -269,6 +271,36 @@ function buildWhyNotHigher(report: SeoAuditReport): string {
       `<td class="mono">${text(f.pillar)}</td><td class="mono">${text(f.category)}</td>` +
       `<td class="mono neg">−${num(f.pointsLost)}</td><td class="mono">${text(f.severity)}</td><td>${text(f.reason)}</td></tr>`).join("") +
     `</tbody></table></div>`
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Section 03b — Milestones                                           */
+/* ------------------------------------------------------------------ */
+
+function buildMilestones(report: SeoAuditReport): string {
+  const ms = report.milestones ?? [];
+  const remaining = ms.filter((m) => m.gap > 0);
+  if (remaining.length === 0) return "";
+  return (
+    `<div class="page-break-before">` +
+    sectionBanner("03b", "Milestones — What Stands Between You And The Next Band", "Deterministic bands derived from the scoring math — never a prediction.") +
+    remaining
+      .map(
+        (m) =>
+          `<div class="milestone-box"><div><strong>${text(m.label)}</strong> — ${m.gap} point${m.gap === 1 ? "" : "s"} away</div>` +
+          `<div class="muted">${text(m.summary)}</div>` +
+          (m.blockers.length > 0
+            ? `<ul class="bullets">` +
+              m.blockers
+                .map((b) => `<li><strong>${text(b.title)}</strong>${b.lost > 0 ? ` (−${num(b.lost)} pts)` : ""} — ${text(b.reason)}</li>`)
+                .join("") +
+              `</ul>`
+            : "") +
+          `</div>`
+      )
+      .join("") +
+    `</div>`
   );
 }
 
@@ -805,7 +837,7 @@ function buildTechnicalDetails(report: SeoAuditReport): string {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Certification section (overallScore > 95 ONLY — canonical rule)    */
+/*  Certification section (ALL v2 eligibility gates — canonical rule)  */
 /* ------------------------------------------------------------------ */
 
 function buildCertification(report: SeoAuditReport): string {
@@ -814,7 +846,7 @@ function buildCertification(report: SeoAuditReport): string {
   const statement =
     score === 100
       ? "“This website achieved a perfect 100/100 Rankly evaluation across the measured SEO, AEO and GEO signals included in this audit.”"
-      : `“This website achieved a ${score}/100 Rankly evaluation across the measured SEO, AEO and GEO signals included in this audit — above the 95-point Rankly Certified threshold.”`;
+      : `“This website achieved a ${score}/100 Rankly evaluation across the measured SEO, AEO and GEO signals included in this audit, meeting every Rankly certification quality gate.”`;
   return (
     `<div class="page-break-before cert-section">` +
     `<div class="cert-kicker">Rankly Website Intelligence Report</div>` +
@@ -827,11 +859,13 @@ function buildCertification(report: SeoAuditReport): string {
     kvRow("Website", text(report.domain)) +
     kvRow("Audit ID", text(report.id)) +
     kvRow("SEO / AEO / GEO", `${num(report.pillars?.seo?.score)} / ${num(report.pillars?.aeo?.score)} / ${num(report.pillars?.geo?.score)}`) +
+    kvRow("Rubric version", `v${text(report.scoreVersion ?? "2")}`) +
     kvRow("Verified on", text(report.formattedDate)) +
     kvRow("Issued by", "Rankly by Nyxen") +
     `</tbody></table>` +
     `<p class="cert-statement">${statement}</p>` +
-    `<p class="muted small">Rankly certification reflects this audit's measured signals only. It does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.</p>` +
+    `<p class="muted small">Certification gates (rubric v${text(report.scoreVersion ?? "2")}): overall ≥ 98 · every pillar ≥ 97 · audit confidence ≥ 95% · zero critical findings · zero high-severity findings · no active score ceiling. ` +
+    `Rankly certification reflects this audit's measured signals only. It does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.</p>` +
     `</div>`
   );
 }
@@ -1103,6 +1137,9 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
     /* ─── Next steps ─── */
     .step-box { border: 1px solid #E4E4E0; background: #FCFCFA; padding: 7px 11px; margin-bottom: 6px; font-size: 8.5pt; page-break-inside: avoid; }
 
+    /* ─── Milestones ─── */
+    .milestone-box { border: 1px solid #E4E4E0; border-left: 3px solid #121214; background: #FCFCFA; padding: 7px 11px; margin-bottom: 6px; font-size: 8.5pt; page-break-inside: avoid; }
+
     /* ─── Certification ─── */
     .cert-section { border: 2px solid #121214; padding: 26px 24px; text-align: center; margin: 10px 0 18px 0; page-break-inside: avoid; }
     .cert-kicker { font-family: monospace, monospace; font-size: 7.5pt; letter-spacing: 2px; text-transform: uppercase; color: #66666E; }
@@ -1149,6 +1186,7 @@ export function generateAuditPdfHtml(report: SeoAuditReport): string {
     ${buildExecutiveSummary(report)}
     ${buildScoreOverview(report)}
     ${buildWhyNotHigher(report)}
+    ${buildMilestones(report)}
     ${buildVisualDiagnostics(report)}
     ${buildPillarBreakdown(report)}
     ${buildAeoGeo(report)}

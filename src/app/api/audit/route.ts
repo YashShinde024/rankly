@@ -725,6 +725,8 @@ export async function POST(req: NextRequest) {
       couldntVerify,
       quickWins,
       deepFixes,
+      scoreVersion,
+      milestones,
     } = calculateIntelligenceScores(
       checks,
       parsedDoc,
@@ -816,6 +818,7 @@ export async function POST(req: NextRequest) {
       formattedDate,
       overallScore,
       scoreInterpretation,
+      scoreVersion,
       scoreDeductions,
       scoreBreakdown,
       executiveSummary,
@@ -883,6 +886,7 @@ export async function POST(req: NextRequest) {
       quickWins,
       deepFixes,
       pageIntelligence,
+      milestones,
     };
 
     // 14. Persist to durable storage & record 7-day cooldown.

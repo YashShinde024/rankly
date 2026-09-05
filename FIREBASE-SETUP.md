@@ -97,6 +97,8 @@ Google sign-in and email verification links only work on authorized domains.
 | `domains/{hostname}` | 7-day canonical-domain cooldown source of truth (`latestAuditId`, `lastAuditAt`, `nextAllowedAt`) | Admin SDK only |
 | `guests/{guestId}`   | Guest free-analysis consumption flag (signed httpOnly cookie identity; legacy backstop — UI now requires auth before analysis) | Admin SDK only |
 | `cleanupQueue/{uid:type}` | Recoverable cleanup tasks (e.g. orphaned profile-photo blobs after account deletion). Server-internal; reconciled by retry/operator. Never exposed to clients | Admin SDK only |
+| `certifications/{auditId}` | Certification record per qualifying public audit: `certificateId` (`RKL-CERT-XXXXXXXX`, deterministic per audit, immutable), domain, overall/SEO/AEO/GEO scores, `confidencePercent`, `certifiedAt`, `auditCreatedAt`, `updatedAt`, `status` (`certified`/`superseded`), `scoreVersion`, `verificationVersion`. No PII, tokens, findings, or report contents | Admin SDK only |
+| `leaderboard/{domain}` | One canonical row per certified domain pointing at the newest qualifying audit; safe public fields only. A newer failing public audit removes the row and supersedes the certification; private audits never touch it | Admin SDK only |
 
 Document ID for audits is the public report code (`RKL-XXXXXX`), so report URLs are stable:
 `/audit/RKL-A1B2C3`.

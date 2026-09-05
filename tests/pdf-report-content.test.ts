@@ -34,19 +34,24 @@ const NOT_VERIFIED_CHECK: AuditCheck = {
 };
 
 /** DEMO_AUDIT enriched with every optional (v2) report-intelligence field. */
+const CLEAN_CHECKS = (DEMO_AUDIT.checks ?? []).map((c) => ({
+  ...c,
+  status: "pass" as const,
+  severity: "info" as const,
+}));
+
 const FULL_REPORT: SeoAuditReport = {
   ...DEMO_AUDIT,
-  checks: [...DEMO_AUDIT.checks, NOT_VERIFIED_CHECK],
-  summary: { ...DEMO_AUDIT.summary, passedCount: 19, totalChecks: 23 },
+  scoreVersion: "2",
+  scoreCeilings: [],
+  checks: [...CLEAN_CHECKS, NOT_VERIFIED_CHECK],
+  summary: { ...DEMO_AUDIT.summary, passedCount: 19, totalChecks: 23, criticalCount: 0, warningCount: 0 },
+  pillars: {
+    seo: { ...DEMO_AUDIT.pillars.seo, score: 99 },
+    aeo: { ...DEMO_AUDIT.pillars.aeo, score: 99 },
+    geo: { ...DEMO_AUDIT.pillars.geo, score: 99 },
+  },
   rawPillarScores: { seo: 84, aeo: 72, geo: 80 },
-  scoreCeilings: [
-    {
-      pillar: "GEO",
-      ceiling: 80,
-      reason: "No Organization entity corroboration limits generative confidence.",
-      code: "geo-entity-unverified",
-    },
-  ],
   pillarBreakdown: {
     seo: {
       rows: [
@@ -68,7 +73,7 @@ const FULL_REPORT: SeoAuditReport = {
     },
   },
   auditConfidence: {
-    percent: 92,
+    percent: 95,
     htmlFetched: true,
     robotsChecked: true,
     sitemapChecked: true,
@@ -254,18 +259,19 @@ describe("full detailed PDF export", () => {
     expect(html).toContain("10 headings analyzed");
   });
 
-  it("includes score ceilings, deductions, breakdown math, confidence, and why-not-higher", () => {
+  it("includes deductions, breakdown math, confidence, why-not-higher, and milestones", () => {
     const html = generateAuditPdfHtml(FULL_REPORT);
-    expect(html).toContain("Score ceilings applied");
-    expect(html).toContain("geo-entity-unverified");
+    // No ceilings on the gate-passing fixture — the "none applied" note shows.
+    expect(html).toContain("No score ceilings applied");
     expect(html).toContain("Score deductions applied");
     expect(html).toContain(esc("Meta description length suboptimal (only 34 chars)"));
     expect(html).toContain("How the SEO foundation score was earned");
     expect(html).toContain("Audit confidence");
-    expect(html).toContain("92%");
+    expect(html).toContain("95%");
     expect(html).toContain(esc("Sitemap check fell back to the standard location."));
     expect(html).toContain("Crawlability");
-    expect(html).toContain("−8");
+    // Milestones section renders when points remain to the next band.
+    expect(html).toContain("Milestones");
   });
 
   it("includes AI recommendations with full detail when Gemini content is available", () => {
@@ -341,33 +347,44 @@ describe("Rankly certification eligibility", () => {
     expect(html).toContain("Rankly Certification");
   });
 
-  it("certifies a report scoring 96", () => {
-    const report = { ...FULL_REPORT, overallScore: 96 };
-    expect(isRanklyCertified(report)).toBe(true);
-    const html = generateAuditPdfHtml(report);
-    expect(html).toContain("RANKLY CERTIFIED");
-    expect(html).toContain("96/100");
-    expect(html).not.toContain("perfect 100/100");
-  });
-
-  it("certifies a report scoring 99", () => {
+  it("certifies a report scoring 99 when all v2 gates pass", () => {
     const report = { ...FULL_REPORT, overallScore: 99 };
     expect(isRanklyCertified(report)).toBe(true);
     const html = generateAuditPdfHtml(report);
     expect(html).toContain("RANKLY CERTIFIED");
     expect(html).toContain("99/100");
+    // 98-99 must NOT be called perfect.
+    expect(html).not.toContain("perfect 100/100");
   });
 
-  it("certifies a report scoring 99.9 (strict comparison, no rounding involved)", () => {
+  it("certifies a report scoring 99.9 when all v2 gates pass (no rounding)", () => {
     const report = { ...FULL_REPORT, overallScore: 99.9 };
     expect(isRanklyCertified(report)).toBe(true);
     expect(generateAuditPdfHtml(report)).toContain("RANKLY CERTIFIED");
   });
 
-  it("certifies a report scoring 95.1", () => {
-    const report = { ...FULL_REPORT, overallScore: 95.1 };
-    expect(isRanklyCertified(report)).toBe(true);
-    expect(generateAuditPdfHtml(report)).toContain("RANKLY CERTIFIED");
+  it("does NOT certify a report scoring 95.1 or 97.9 — below the 98 gate", () => {
+    expect(isRanklyCertified({ ...FULL_REPORT, overallScore: 95.1 })).toBe(false);
+    expect(isRanklyCertified({ ...FULL_REPORT, overallScore: 97.9 })).toBe(false);
+  });
+
+  it("does NOT certify when a high-severity finding is unresolved", () => {
+    const report: SeoAuditReport = {
+      ...FULL_REPORT,
+      overallScore: 100,
+      checks: [
+        ...CLEAN_CHECKS,
+        { id: "x", category: "onpage", title: "Severe warning", description: "", status: "warning", severity: "high", impact: "high" },
+      ],
+    };
+    expect(isRanklyCertified(report)).toBe(false);
+    expect(generateAuditPdfHtml(report)).not.toContain("RANKLY CERTIFIED");
+  });
+
+  it("does NOT certify legacy reports missing the v2 fields (fail closed)", () => {
+    const legacy = { ...FULL_REPORT, overallScore: 100 } as Record<string, unknown>;
+    delete legacy.scoreVersion;
+    expect(isRanklyCertified(legacy as unknown as SeoAuditReport)).toBe(false);
   });
 
   it("does NOT certify a report scoring exactly 95", () => {

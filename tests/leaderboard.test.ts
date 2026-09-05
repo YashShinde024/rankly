@@ -22,6 +22,8 @@ const NOW = Date.now();
 let seq = 0;
 const nextId = () => `RKL-${(++seq).toString(16).padStart(12, "0").toUpperCase()}`;
 
+const CLEAN_CHECKS = (DEMO_AUDIT.checks ?? []).map((c) => ({ ...c, status: "pass" as const, severity: "info" as const }));
+
 function seedAudit(
   id: string,
   domain: string,
@@ -34,12 +36,15 @@ function seedAudit(
     domain,
     url: `https://${domain}/`,
     overallScore: score,
+    scoreVersion: "2",
+    scoreCeilings: [],
+    auditConfidence: { percent: 100, htmlFetched: true, robotsChecked: true, sitemapChecked: true, structuredDataParsed: true, notes: [] },
+    checks: CLEAN_CHECKS,
     pillars: {
       seo: { ...DEMO_AUDIT.pillars.seo, score: Math.min(100, score + 1) },
       aeo: { ...DEMO_AUDIT.pillars.aeo, score: Math.max(0, score - 1) },
       geo: { ...DEMO_AUDIT.pillars.geo, score },
     },
-    auditConfidence: { percent: 100, htmlFetched: true, robotsChecked: true, sitemapChecked: true, structuredDataParsed: true, notes: [] },
   } as SeoAuditReport;
   const doc: Record<string, unknown> = {
     auditId: id,
@@ -63,7 +68,7 @@ beforeEach(() => {
 
 describe("leaderboard listing", () => {
   it("ranks by overall DESC with deterministic tie-breaks (seo, aeo, geo DESC, certifiedAt ASC)", async () => {
-    // B(99) > A(98,seo99) > C(98,seo98): tie on 98 broken by seoScore.
+    // B(99) > A(98,seo99) > C(98,seo97): tie on 98 broken by seoScore.
     const idB = seedAudit(nextId(), "b.test", 99, { createdAtMs: NOW + 3000 });
     const idA = seedAudit(nextId(), "a.test", 98, { createdAtMs: NOW + 2000 });
     const idC = seedAudit(nextId(), "c.test", 98, { createdAtMs: NOW + 1000 });
@@ -82,19 +87,29 @@ describe("leaderboard listing", () => {
     void idB;
   });
 
-  it("exposes only safe public fields", async () => {
-    const id = seedAudit(nextId(), "safe.test", 97);
+  it("exposes only safe public fields including certificateId", async () => {
+    const id = seedAudit(nextId(), "safe.test", 99);
     await reconcileCertificationForAudit(id);
     const entries = await listLeaderboard(50);
     expect(entries).toHaveLength(1);
     const keys = Object.keys(entries[0]).sort();
     expect(keys).toEqual(
-      ["aeoScore", "auditId", "certifiedAt", "confidencePercent", "domain", "geoScore", "overallScore", "seoScore", "status", "verificationVersion"].sort()
+      ["aeoScore", "auditId", "certificateId", "certifiedAt", "confidencePercent", "domain", "geoScore", "overallScore", "seoScore", "scoreVersion", "status", "verificationVersion"].sort()
     );
+    expect(entries[0].certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+  });
+
+  it("a 98-score audit qualifies but a 97-score audit does not", async () => {
+    const ok = seedAudit(nextId(), "qualifies.test", 98, { createdAtMs: NOW });
+    const low = seedAudit(nextId(), "below.test", 97, { createdAtMs: NOW + 1000 });
+    await reconcileCertificationForAudit(ok);
+    await reconcileCertificationForAudit(low);
+    const entries = await listLeaderboard(50);
+    expect(entries.map((e) => e.domain)).toEqual(["qualifies.test"]);
   });
 
   it("excludes expired, private, and failing entries", async () => {
-    const ok = seedAudit(nextId(), "ok.test", 97, { createdAtMs: NOW });
+    const ok = seedAudit(nextId(), "ok.test", 99, { createdAtMs: NOW });
     const expired = seedAudit(nextId(), "expired.test", 99, { createdAtMs: NOW - 1000, expiresAtMs: NOW - 500 });
     void expired;
     const priv = seedAudit(nextId(), "priv.test", 99, { createdAtMs: NOW - 2000, visibility: "private" });
@@ -110,7 +125,7 @@ describe("leaderboard listing", () => {
   });
 
   it("drops rows whose audits vanished and never fails the list", async () => {
-    const id = seedAudit(nextId(), "gone.test", 97);
+    const id = seedAudit(nextId(), "gone.test", 99);
     await reconcileCertificationForAudit(id);
     db._store.delete(`audits/${id}`);
     const entries = await listLeaderboard(50);
@@ -128,24 +143,26 @@ describe("leaderboard listing", () => {
 describe("public APIs", () => {
   it("GET /api/leaderboard returns ordered safe entries", async () => {
     const { GET } = await import("../src/app/api/leaderboard/route");
-    const id = seedAudit(nextId(), "api.test", 96);
+    const id = seedAudit(nextId(), "api.test", 98);
     await reconcileCertificationForAudit(id);
     const res = await GET();
     expect(res.status).toBe(200);
     const body = (await res.json()) as { entries: Array<Record<string, unknown>> };
     expect(body.entries).toHaveLength(1);
-    expect(body.entries[0]).toMatchObject({ domain: "api.test", overallScore: 96 });
+    expect(body.entries[0]).toMatchObject({ domain: "api.test", overallScore: 98 });
     expect(Object.keys(body.entries[0])).not.toContain("userId");
   });
 
   it("GET /api/certificates/[id] verifies by audit ID and by domain", async () => {
     const { GET } = await import("../src/app/api/certificates/[id]/route");
-    const id = seedAudit(nextId(), "certapi.test", 98);
+    const id = seedAudit(nextId(), "certapi.test", 99);
     await reconcileCertificationForAudit(id);
 
     const byId = await GET({} as never, { params: Promise.resolve({ id }) });
     expect(byId.status).toBe(200);
-    expect(((await byId.json()) as { certificate: { overallScore: number } }).certificate.overallScore).toBe(98);
+    const body = (await byId.json()) as { certificate: { overallScore: number; certificateId: string } };
+    expect(body.certificate.overallScore).toBe(99);
+    expect(body.certificate.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
 
     const byDomain = await GET({} as never, { params: Promise.resolve({ id: "certapi.test" }) });
     expect(byDomain.status).toBe(200);
@@ -167,11 +184,11 @@ describe("public APIs", () => {
     // present cert doc for a private audit must not verify.
     db._store.set(`certifications/${priv}`, {
       exists: true,
-      data: { domain: "hidden.test", auditId: priv, overallScore: 99, status: "certified", verificationVersion: "1" },
+      data: { domain: "hidden.test", auditId: priv, overallScore: 99, status: "certified", verificationVersion: "2", scoreVersion: "2" },
     });
     expect((await GET({} as never, { params: Promise.resolve({ id: priv }) })).status).toBe(404);
 
-    const old = seedAudit(nextId(), "swap.test", 96, { createdAtMs: NOW });
+    const old = seedAudit(nextId(), "swap.test", 98, { createdAtMs: NOW });
     await reconcileCertificationForAudit(old);
     const fresh = seedAudit(nextId(), "swap.test", 99, { createdAtMs: NOW + 1000 });
     await reconcileCertificationForAudit(fresh);
