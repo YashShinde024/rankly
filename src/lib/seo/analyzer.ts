@@ -140,6 +140,70 @@ export function analyzeSeo(
       impact: "medium",
       effort: "low",
     });
+  } else if (doc.faqSchemaDetected && (doc.visibleFaqEntries ?? []).length > 0) {
+    // FAQ schema IS declared AND visible FAQ pairs exist — award the
+    // documented pass points ONLY when every declared Question/Answer
+    // faithfully mirrors visible content. Schema with no visible
+    // counterpart stays absent (never rewarded, never passed).
+    const schemaEntries = doc.faqSchemaEntries ?? [];
+    const visibleEntries = doc.visibleFaqEntries ?? [];
+    const normFaqText = (s: string): string =>
+      s.toLowerCase().replace(/\s+/g, " ").replace(/^["'“”‘’\s]+|["'“”‘’\s?.!…]+$/g, "").trim();
+    let faithful = schemaEntries.length > 0 && schemaEntries.length === visibleEntries.length;
+    if (faithful) {
+      const remaining = visibleEntries.map((e) => ({
+        q: normFaqText(e.question),
+        a: normFaqText(e.answer),
+      }));
+      for (const s of schemaEntries) {
+        const sq = normFaqText(s.question);
+        const sa = normFaqText(s.answer);
+        const idx = remaining.findIndex((v) => v.q.length > 0 && v.q === sq && v.a.length > 0 && v.a === sa);
+        if (idx === -1 || !sq || !sa) {
+          faithful = false;
+          break;
+        }
+        remaining.splice(idx, 1);
+      }
+    }
+    if (faithful) {
+      aeoChecks.push({
+        id: "aeo-faq-schema-consistency",
+        category: "aeo",
+        area: "AEO",
+        title: "FAQ Schema Consistency",
+        description: "Verifies declared FAQPage/QAPage structured data mirrors the visible FAQ content.",
+        status: "pass",
+        severity: "info",
+        value: `${schemaEntries.length}/${schemaEntries.length} FAQ entries mirror visible content`,
+        expected: "FAQPage (or QAPage) JSON-LD mirroring the visible questions and answers",
+        actual: "Every declared Question/Answer pair matches a visible FAQ question and answer",
+        details: "Declared FAQ structured data faithfully mirrors the visible FAQ content, so answer engines can quote it as a verified FAQ unit.",
+        impact: "medium",
+      });
+    } else {
+      aeoChecks.push({
+        id: "aeo-faq-schema-consistency",
+        category: "aeo",
+        area: "AEO",
+        title: "FAQ Schema Consistency",
+        description: "Detects FAQPage/QAPage structured data that does not match the visible FAQ content.",
+        status: "warning",
+        severity: "medium",
+        value: "FAQ schema does not mirror visible content",
+        expected: "FAQPage (or QAPage) JSON-LD mirroring the visible questions and answers",
+        actual:
+          schemaEntries.length === 0
+            ? "FAQ schema declared but no extractable Question/Answer entries found"
+            : visibleEntries.length === 0
+            ? "FAQ schema declared but no visible FAQ questions with answers detected"
+            : "Declared Question/Answer entries differ from the visible FAQ text",
+        details: "The page declares FAQ structured data, but the declared entries do not faithfully correspond to visible questions and answers. Mismatched or bot-only schema cannot be quoted reliably.",
+        recommendation: "Align every FAQPage Question/Answer entry exactly with the visible FAQ text — no invented, hidden, or stale entries.",
+        impact: "medium",
+        effort: "low",
+      });
+    }
   }
 
   const hasSufficientDepth = doc.wordCount >= 300;
@@ -299,19 +363,34 @@ export function analyzeSeo(
     }
   })();
   const schemaOrgName = (() => {
-    for (const block of doc.jsonLdBlocks) {
-      const type = String((block as Record<string, unknown>)["@type"] ?? "").toLowerCase();
-      const name = (block as Record<string, unknown>).name;
+    const visit = (node: unknown): string | null => {
+      if (!node || typeof node !== "object") return null;
+      // Top-level JSON-LD arrays are valid structured data — walk each member.
+      if (Array.isArray(node)) {
+        for (const entry of node) {
+          const found = visit(entry);
+          if (found) return found;
+        }
+        return null;
+      }
+      const rec = node as Record<string, unknown>;
+      const type = String(rec["@type"] ?? "").toLowerCase();
+      const name = rec.name;
       if (/organization|corporation|localbusiness|website/.test(type) && typeof name === "string" && name.trim()) {
         return name.trim();
       }
-      const graph = (block as Record<string, unknown>)["@graph"];
+      const graph = rec["@graph"];
       if (Array.isArray(graph)) {
         for (const g of graph as Record<string, unknown>[]) {
           const gt = String(g?.["@type"] ?? "").toLowerCase();
           if (/organization|website/.test(gt) && typeof g?.name === "string") return (g.name as string).trim();
         }
       }
+      return null;
+    };
+    for (const block of doc.jsonLdBlocks) {
+      const found = visit(block);
+      if (found) return found;
     }
     return null;
   })();

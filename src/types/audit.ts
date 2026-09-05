@@ -12,6 +12,12 @@ export interface HeadingItem {
   level: number;
 }
 
+/** One question/answer pair — from FAQ JSON-LD or from visible FAQ markup. */
+export interface FaqQaEntry {
+  question: string;
+  answer: string;
+}
+
 export interface AuditCheck {
   id: string;
   category: AuditCategory;
@@ -527,6 +533,18 @@ export interface ParsedSeoDoc {
   /** FAQPage / QAPage schema detected in JSON-LD. */
   faqSchemaDetected: boolean;
   /**
+   * Question/answer pairs declared in FAQPage/QAPage JSON-LD (all blocks,
+   * including @graph members and top-level arrays). Used ONLY to verify
+   * that structured FAQ data faithfully mirrors visible FAQ content —
+   * never to invent findings.
+   */
+  faqSchemaEntries: FaqQaEntry[];
+  /**
+   * Question/answer pairs extracted from visible FAQ markup (FAQ sections
+   * and details/summary accordions). Paired with `faqSchemaEntries` for
+   * the FAQ schema-consistency check.
+   */
+  visibleFaqEntries: FaqQaEntry[];  /**
    * Visible FAQ/Q&A content detected WITHOUT matching FAQ schema — the
    * "schema exists ≠ answerable" distinction required for rigorous AEO.
    */
