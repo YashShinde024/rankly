@@ -10,7 +10,7 @@ import { SCORE_VERSION } from "@/lib/seo/scorer";
  * else.
  *
  * Rule (rubric v3): a report is certified ONLY when ALL gates pass:
- *   A) overallScore  >= CERTIFICATION_MIN_OVERALL  (98)
+ *   A) overallScore  >= CERTIFICATION_MIN_OVERALL  (97)
  *   B) every pillar  >= CERTIFICATION_MIN_PILLAR   (97)  — SEO, AEO, GEO
  *   C) audit confidence >= CERTIFICATION_MIN_CONFIDENCE (95)
  *   D) zero critical findings          (no check with status "error")
@@ -27,7 +27,7 @@ import { SCORE_VERSION } from "@/lib/seo/scorer";
  *   facets (e.g. "Error · high severity"), never collapse them.
  *
  * All comparisons are exact — no rounding is applied before any gate:
- *   98 qualifies (when gates pass) · 97.9 does not · 95 does not.
+ *   97 qualifies (when gates pass) · 96.9 does not · 95 does not.
  *
  * Eligibility reads ONLY the authoritative persisted report. AI
  * recommendations can never influence it. Missing/unknown gate inputs fail
@@ -35,7 +35,7 @@ import { SCORE_VERSION } from "@/lib/seo/scorer";
  * ==================================================================== */
 
 /** Minimum authoritative overall score (exact, no rounding). */
-export const CERTIFICATION_MIN_OVERALL = 98;
+export const CERTIFICATION_MIN_OVERALL = 97;
 
 /** Minimum score in EVERY pillar (SEO, AEO, GEO) — exact, no rounding. */
 export const CERTIFICATION_MIN_PILLAR = 97;

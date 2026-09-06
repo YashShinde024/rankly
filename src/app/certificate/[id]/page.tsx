@@ -141,7 +141,7 @@ export default async function CertificatePage({ params }: PageProps) {
                 The certificate is the official credential · the badge below is the website trust mark.
               </p>
               <p className="text-xs italic text-[#66666E]">
-                “This website met every Rankly certification quality gate — overall ≥ 98, every pillar
+                “This website met every Rankly certification quality gate — overall ≥ 97, every pillar
                 ≥ 97, complete evidence, no critical or high-severity findings, and no score ceiling —
                 under Rankly&apos;s measured visibility rubric v{certificate.scoreVersion}.”
               </p>
@@ -161,8 +161,8 @@ export default async function CertificatePage({ params }: PageProps) {
               <h1 className="text-xl sm:text-2xl font-light tracking-tight">Not currently certified.</h1>
               <p className="text-sm text-[#66666E] leading-relaxed max-w-md mx-auto">
                 Rankly has no current certification for this identifier. Certificates are
-                issued only to public audits meeting every certification gate — overall ≥ 98,
-                all pillars ≥ 97, and complete, clean evidence                 under rubric v3 — and lapse when the
+                issued only to public audits meeting every certification gate — overall ≥ 97,
+                all pillars ≥ 97, and complete, clean evidence under rubric v3 — and lapse when the
                 underlying audit expires, is removed, or no longer qualifies.
               </p>
               <Link

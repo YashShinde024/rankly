@@ -901,7 +901,7 @@ function buildCertification(report: SeoAuditReport): string {
     kvRow("Issued by", "Rankly by Nyxen") +
     `</tbody></table>` +
     `<p class="cert-statement">${statement}</p>` +
-    `<p class="muted small">Certification gates (rubric ${rubricLabel(report.scoreVersion)}): overall ≥ 98 · every pillar ≥ 97 · audit confidence ≥ 95% · zero critical findings · zero high-severity findings · no active score ceiling. ` +
+    `<p class="muted small">Certification gates (rubric ${rubricLabel(report.scoreVersion)}): overall ≥ 97 · every pillar ≥ 97 · audit confidence ≥ 95% · zero critical findings · zero high-severity findings · no active score ceiling. ` +
     `Rankly certification reflects this audit's measured signals only. It does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.</p>` +
     `</div>`
   );
