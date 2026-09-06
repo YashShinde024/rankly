@@ -81,7 +81,7 @@ function getRanklyLogoBase64(): string {
 /*  CERTIFICATION                                                      */
 /*                                                                     */
 /*  Eligibility is the single canonical rule in                        */
-/*  @/lib/certification/eligibility (rubric v3 gates: overall ≥ 98,    */
+/*  @/lib/certification/eligibility (rubric v3 gates: overall ≥ 97,    */
 /*  every pillar ≥ 97, confidence ≥ 95%, no critical/high findings,    */
 /*  no active ceiling, current rubric version). Re-exported here so    */
 /*  existing import sites keep working.                                */

@@ -62,7 +62,7 @@ function seedAudit(
     checks: CLEAN_CHECKS,
     pillars: {
       seo: { ...DEMO_AUDIT.pillars.seo, score: Math.min(100, score + 1) },
-      aeo: { ...DEMO_AUDIT.pillars.aeo, score: Math.max(0, score - 1) },
+      aeo: { ...DEMO_AUDIT.pillars.aeo, score: score >= 97 ? score : Math.max(0, score - 1) },
       geo: { ...DEMO_AUDIT.pillars.geo, score },
     },
   } as SeoAuditReport;
@@ -119,9 +119,9 @@ describe("verified-sites listing", () => {
     expect(entries[0].certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
   });
 
-  it("a 98-score audit qualifies but a 97-score audit does not", async () => {
-    const ok = seedAudit(nextId(), "qualifies.test", 98, { createdAtMs: NOW });
-    const low = seedAudit(nextId(), "below.test", 97, { createdAtMs: NOW + 1000 });
+  it("a 97-score audit qualifies but a 96-score audit does not", async () => {
+    const ok = seedAudit(nextId(), "qualifies.test", 97, { createdAtMs: NOW });
+    const low = seedAudit(nextId(), "below.test", 96, { createdAtMs: NOW + 1000 });
     await reconcileCertificationForAudit(ok);
     await reconcileCertificationForAudit(low);
     const entries = await listVerifiedSites(50);

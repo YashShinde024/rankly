@@ -500,7 +500,7 @@ Certification eligibility is a **multi-gate canonical policy** (rubric v3) — n
 
 | Gate | Requirement |
 | :--- | :--- |
-| Overall score | ≥ 98 (exact comparison — 97.9 and 95 never qualify) |
+| Overall score | ≥ 97 (exact comparison — 96.9 and 95 never qualify) |
 | Pillars | SEO, AEO, and GEO each ≥ 97 |
 | Audit confidence | ≥ 95% evidence coverage |
 | Critical findings | Zero (no check with status `error`) |
@@ -508,7 +508,7 @@ Certification eligibility is a **multi-gate canonical policy** (rubric v3) — n
 | Score ceilings | None active (`scoreCeilings` empty) |
 | Rubric version | `scoreVersion: "3"` (missing or stale versions fail closed) |
 
-Scores of 95–97 are "excellent but not certified". Missing/unknown gate inputs fail **closed** — legacy reports can never certify. AI recommendations cannot influence eligibility.
+Scores below 97 cannot certify. Missing/unknown gate inputs fail **closed** — legacy reports can never certify. AI recommendations cannot influence eligibility.
 
 Certified web reports show a **RANKLY CERTIFIED** badge in the report header linking to `/certificate/[id]`. Certified PDFs carry a seal mark plus a dedicated certification section listing every gate.
 
@@ -584,7 +584,7 @@ Website owners can embed a live, server-verified Rankly certification badge on t
    - `standard`: (280×92px) Primary recommended badge: Rankly mark, certified domain, score, verification statement.
    - `detailed`: (320×150px) Full pillar breakdown: Overall, SEO, AEO, GEO scores with certificate number.
 3. **Live State Resolution**:
-   - `valid`: Website meets all certification gates (`overall ≥ 98`, pillars `≥ 97`, confidence `≥ 95%`, zero critical/high errors, unexpired, public).
+   - `valid`: Website meets all certification gates (`overall ≥ 97`, pillars `≥ 97`, confidence `≥ 95%`, zero critical/high errors, unexpired, public).
    - `expired`: Underlying audit has passed its TTL. Displays neutral "CERTIFICATION EXPIRED".
    - `superseded`: Newer public audit superseded certification. Displays neutral "CERTIFICATION NO LONGER VALID".
    - `unavailable`: Private, missing, or non-qualifying. Displays neutral "CERTIFICATION UNAVAILABLE" with no error leaks.

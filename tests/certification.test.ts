@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
  * firestore-repo.test.ts).
  *
  * Canonical policy under test (rubric v3): ALL gates must pass —
- * overall >= 98, every pillar >= 97, confidence >= 95, zero critical
+ * overall >= 97, every pillar >= 97, confidence >= 95, zero critical
  * findings, zero high-severity findings, no active ceiling, and the
  * current scoreVersion. Exact comparisons; no rounding.
  */
