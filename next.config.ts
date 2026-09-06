@@ -21,6 +21,9 @@ const nextConfig: NextConfig = {
       // Legacy/direct legal URLs — keep them alive.
       { source: "/privacy", destination: "/legal?tab=privacy", permanent: true },
       { source: "/terms", destination: "/legal?tab=terms", permanent: true },
+      // The ranking product was replaced by the neutral Verified Sites
+      // directory — never leave a dead navigation path or break bookmarks.
+      { source: "/leaderboard", destination: "/verified", permanent: true },
     ];
   },
   async headers() {

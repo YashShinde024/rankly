@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useRef } from "react";
-import { motion, useScroll, useReducedMotion } from "framer-motion";
+import React, { useEffect, useRef, useState } from "react";
 import { AuthReportPreview } from "@/components/auth/auth-report-preview";
+import { usePrefersReducedMotion } from "@/components/ui/use-prefers-reduced-motion";
 
 const STEPS = [
   {
@@ -24,22 +24,49 @@ const STEPS = [
 
 /**
  * Scroll-driven product journey: the connector fills and each step activates
- * as the section progresses through the viewport. Static under reduced motion.
+ * as the section progresses through the viewport. Vanilla scroll listener +
+ * state (no animation library) — progress intentionally re-renders so step
+ * states stay in sync with scroll. Static under reduced motion.
  */
 export function HowItWorksSection() {
-  const reduce = useReducedMotion();
+  const reduce = usePrefersReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll({
-    target: ref,
-    offset: ["start 0.8", "end 0.55"],
-  });
-  const active = reduce ? STEPS.length : undefined; // reduced: all active, no scroll tracking
+  // 0..1 progress of the journey block through the viewport band.
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    if (reduce) return;
+    let raf = 0;
+    const update = () => {
+      const el = ref.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const vh = window.innerHeight || 1;
+      // Mirror of the previous scroll band: section start at 80% viewport
+      // height → section end at 55% viewport height maps to 0..1.
+      const start = vh * 0.8;
+      const end = vh * 0.55;
+      const total = el.offsetHeight + (start - end);
+      const traveled = start - rect.top;
+      setProgress(Math.min(1, Math.max(0, traveled / (total || 1))));
+    };
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(update);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    update();
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      cancelAnimationFrame(raf);
+    };
+  }, [reduce]);
 
   function stepState(i: number): "done" | "active" | "upcoming" {
-    if (active !== undefined) return "done";
     if (reduce) return "done";
-    // progress 0..1 across the section; each step owns a third
-    const p = scrollYProgress.get();
+    const p = progress;
     if (p > (i + 1) / STEPS.length) return "done";
     if (p > i / STEPS.length) return "active";
     return "upcoming";
@@ -64,7 +91,7 @@ export function HowItWorksSection() {
                 aria-hidden="true"
                 className="absolute left-[7px] top-2 bottom-8 w-px bg-[#E7E7E2] overflow-hidden"
               >
-                <JourneyProgress progress={scrollYProgress} reduce={!!reduce} />
+                <JourneyProgress progress={reduce ? 1 : progress} reduce={!!reduce} />
               </div>
 
               <ol className="space-y-10">
@@ -139,16 +166,16 @@ function JourneyProgress({
   progress,
   reduce,
 }: {
-  progress: ReturnType<typeof useScroll>["scrollYProgress"];
+  progress: number;
   reduce: boolean;
 }) {
   if (reduce) {
     return <div className="h-full w-full bg-[#B9B9B4]" />;
   }
   return (
-    <motion.div
+    <div
       className="h-full w-full spectrum-border origin-top"
-      style={{ scaleY: progress }}
+      style={{ transform: `scaleY(${progress})` }}
     />
   );
 }

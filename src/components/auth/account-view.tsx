@@ -27,7 +27,7 @@ import { PrivateAvatar } from "@/components/auth/private-avatar";
 import { ProfileLinksEditor } from "@/components/auth/profile-links-editor";
 import { MAX_PHOTO_BYTES } from "@/lib/photo/constants";
 import { photoErrorMessage } from "@/lib/photo/error-message";
-import { getDisplayPhotoUrl } from "@/lib/photo/display-photo";
+import { getDisplayPhotoUrl, initialsFor } from "@/lib/photo/display-photo";
 import {
   GitHubIcon,
   InstagramIcon,
@@ -397,6 +397,11 @@ export function AccountView() {
                   width={80}
                   height={80}
                   className="h-16 w-16 sm:h-20 sm:w-20 rounded-full object-cover border border-[#E7E7E2]"
+                  fallback={
+                    <span className="flex h-16 w-16 sm:h-20 sm:w-20 items-center justify-center rounded-full bg-[#121214] text-white text-xl font-mono font-semibold">
+                      {initialsFor(displayName, user.email)}
+                    </span>
+                  }
                 />
               ) : (
                 <span className="flex h-16 w-16 sm:h-20 sm:w-20 items-center justify-center rounded-full bg-[#121214] text-white text-xl font-mono font-semibold">

@@ -3,16 +3,15 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Menu, X, FileText, Settings, LogOut, ChevronDown } from "lucide-react";
 import { AiAccent } from "@/components/ui/ai-accent";
 import { RanklyLogo } from "@/components/ui/rankly-logo";
 import { useAuth } from "@/components/auth/auth-provider";
 import { PrivateAvatar } from "@/components/auth/private-avatar";
-import { getDisplayPhotoUrl } from "@/lib/photo/display-photo";
+import { getDisplayPhotoUrl, initialsFor } from "@/lib/photo/display-photo";
 
 const NAV_LINKS = [
-  { href: "/leaderboard", label: "Leaderboard", match: (p: string) => p === "/leaderboard" },
+  { href: "/verified", label: "Verified Sites", match: (p: string) => p === "/verified" },
   { href: "/how-it-works", label: "How it works", match: (p: string) => p === "/how-it-works" },
   { href: "/resources", label: "Resources", match: (p: string) => p.startsWith("/resources") },
   { href: "/about", label: "About", match: (p: string) => p === "/about" },
@@ -90,13 +89,7 @@ export function Navbar() {
     };
   }, [mobileOpen]);
 
-  const initials = (user?.displayName || user?.email || "?")
-    .trim()
-    .split(/\s+/)
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
+  const initials = initialsFor(user?.displayName, user?.email);
 
   /** Analyze CTA routing: guest ? login; incomplete onboarding ? wizard; else home hero. */
   function handleAnalyzeClick() {
@@ -197,7 +190,18 @@ export function Navbar() {
                   className="flex items-center gap-1.5 border border-[#EFEFEA] bg-white pl-1 pr-2 py-1 hover:border-[#D4D4D0] transition-colors cursor-pointer outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B5CF6]"
                 >
                   {displayPhotoUrl ? (
-                    <PrivateAvatar src={displayPhotoUrl} alt="" width={24} height={24} className="h-6 w-6 rounded-full object-cover" />
+                    <PrivateAvatar
+                      src={displayPhotoUrl}
+                      alt=""
+                      width={24}
+                      height={24}
+                      className="h-6 w-6 rounded-full object-cover"
+                      fallback={
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#121214] text-white text-[10px] font-mono font-semibold">
+                          {initials}
+                        </span>
+                      }
+                    />
                   ) : (
                     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#121214] text-white text-[10px] font-mono font-semibold">
                       {initials}
@@ -209,16 +213,11 @@ export function Navbar() {
                   />
                 </button>
 
-                <AnimatePresence>
-                  {menuOpen && (
-                    <motion.div
-                      role="menu"
-                      initial={{ opacity: 0, y: -6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      transition={{ duration: 0.16 }}
-                      className="absolute right-0 top-full mt-2 w-60 border border-[#EFEFEA] bg-white shadow-[0_12px_40px_-12px_rgba(18,18,20,0.15)] overflow-hidden z-50"
-                    >
+                {menuOpen && (
+                  <div
+                    role="menu"
+                    className="rkl-menu-pop absolute right-0 top-full mt-2 w-60 border border-[#EFEFEA] bg-white shadow-[0_12px_40px_-12px_rgba(18,18,20,0.15)] overflow-hidden z-50"
+                  >
                       <div className="px-4 py-3 border-b border-[#EFEFEA] min-w-0">
                         <span className="block text-xs font-medium text-[#121214] truncate">
                           {user.displayName || "Rankly user"}
@@ -252,9 +251,8 @@ export function Navbar() {
                           Sign out
                         </button>
                       </div>
-                    </motion.div>
+                    </div>
                   )}
-                </AnimatePresence>
               </div>
             </>
           ) : (
@@ -298,34 +296,42 @@ export function Navbar() {
         </div>
       </div>
 
-      {/* Mobile drawer */}
-      <AnimatePresence>
-        {mobileOpen && (
-          <motion.div
-            ref={drawerRef}
-            id="mobile-drawer"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.25, ease: [0.21, 0.47, 0.32, 0.98] }}
-            className="lg:hidden overflow-hidden border-b border-[#EFEFEA] bg-[#FBFBFA]"
+      {/* Mobile drawer — grid-rows expand/collapse (pure CSS, no JS animation
+          runtime). Children fade/slide with a tiny stagger via transition-delay. */}
+      <div
+        className={`lg:hidden grid transition-[grid-template-rows] duration-300 ease-out ${
+          mobileOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+        }`}
+      >
+        <div
+          ref={drawerRef}
+          id="mobile-drawer"
+          inert={!mobileOpen}
+          className={`overflow-hidden bg-[#FBFBFA] ${mobileOpen ? "border-b border-[#EFEFEA]" : ""}`}
+        >
+          <nav
+            className="flex flex-col px-5 sm:px-6 py-5 space-y-1 text-sm font-mono text-[#66666E]"
+            aria-label="Mobile"
           >
-            <motion.nav
-              initial="closed"
-              animate="open"
-              variants={{
-                open: { transition: { staggerChildren: 0.04, delayChildren: 0.06 } },
-              }}
-              className="flex flex-col px-5 sm:px-6 py-5 space-y-1 text-sm font-mono text-[#66666E]"
-              aria-label="Mobile"
-            >
-              {user && (
-                <motion.div
-                  variants={{ closed: { opacity: 0, x: -8 }, open: { opacity: 1, x: 0 } }}
-                  className="flex items-center gap-3 pb-3 mb-1 border-b border-[#EFEFEA]"
-                >
+            {user && (
+              <div
+                className={`flex items-center gap-3 pb-3 mb-1 border-b border-[#EFEFEA] transition-all duration-200 ${
+                  mobileOpen ? "opacity-100 translate-x-0" : "opacity-0 -translate-x-2"
+                }`}
+              >
                   {displayPhotoUrl ? (
-                    <PrivateAvatar src={displayPhotoUrl} alt="" width={34} height={34} className="h-[34px] w-[34px] rounded-full object-cover" />
+                    <PrivateAvatar
+                      src={displayPhotoUrl}
+                      alt=""
+                      width={34}
+                      height={34}
+                      className="h-[34px] w-[34px] rounded-full object-cover"
+                      fallback={
+                        <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[#121214] text-white text-xs font-mono font-semibold">
+                          {initials}
+                        </span>
+                      }
+                    />
                   ) : (
                     <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[#121214] text-white text-xs font-mono font-semibold">
                       {initials}
@@ -335,19 +341,19 @@ export function Navbar() {
                     <span className="block text-xs font-medium text-[#121214] truncate">
                       {user.displayName || "Rankly user"}
                     </span>
-                    <span className="block text-[11px] text-[#8C8C94] truncate">{user.email}</span>
+                  <span className="block text-[11px] text-[#8C8C94] truncate">{user.email}</span>
                   </span>
-                </motion.div>
+                </div>
               )}
 
               {[...NAV_LINKS, ...(user ? [{ href: "/my-reports", label: "My Reports", match: (p: string) => p.startsWith("/my-reports") }] : []), ...MOBILE_EXTRA_LINKS].map(
-                (link) => (
-                  <motion.div
+                (link, i) => (
+                  <div
                     key={link.href}
-                    variants={{
-                      closed: { opacity: 0, x: -8 },
-                      open: { opacity: 1, x: 0 },
-                    }}
+                    style={{ transitionDelay: mobileOpen ? `${60 + i * 30}ms` : "0ms" }}
+                    className={`transition-all duration-200 ${
+                      mobileOpen ? "opacity-100 translate-x-0" : "opacity-0 -translate-x-2"
+                    }`}
                   >
                     <Link
                       href={link.href}
@@ -358,12 +364,17 @@ export function Navbar() {
                     >
                       {link.label}
                     </Link>
-                  </motion.div>
+                  </div>
                 )
               )}
 
               {user && (
-                <motion.div variants={{ closed: { opacity: 0, x: -8 }, open: { opacity: 1, x: 0 } }}>
+                <div
+                  style={{ transitionDelay: mobileOpen ? "240ms" : "0ms" }}
+                  className={`transition-all duration-200 ${
+                    mobileOpen ? "opacity-100 translate-x-0" : "opacity-0 -translate-x-2"
+                  }`}
+                >
                   <Link
                     href="/account"
                     onClick={() => setMobileOpen(false)}
@@ -371,12 +382,14 @@ export function Navbar() {
                   >
                     Account
                   </Link>
-                </motion.div>
+                </div>
               )}
 
-              <motion.div
-                variants={{ closed: { opacity: 0 }, open: { opacity: 1 } }}
-                className="pt-4 mt-2 border-t border-[#EFEFEA] space-y-2.5"
+              <div
+                style={{ transitionDelay: mobileOpen ? "280ms" : "0ms" }}
+                className={`pt-4 mt-2 border-t border-[#EFEFEA] space-y-2.5 transition-opacity duration-200 ${
+                  mobileOpen ? "opacity-100" : "opacity-0"
+                }`}
               >
                 {user && (
                   <button
@@ -399,11 +412,10 @@ export function Navbar() {
                     </span>
                   </AiAccent>
                 </button>
-              </motion.div>
-            </motion.nav>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              </div>
+            </nav>
+          </div>
+        </div>
     </header>
   );
 }

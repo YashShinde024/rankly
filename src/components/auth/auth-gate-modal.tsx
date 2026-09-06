@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { X, Check } from "lucide-react";
@@ -41,23 +40,17 @@ export function AuthGateModal({ open, onClose, contextHostname }: AuthGateModalP
     }
   };
 
+  // Enter-only CSS animation (close is instant) — no animation runtime.
+  if (!open) return null;
   return (
-    <AnimatePresence>
-      {open && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#121214]/30 backdrop-blur-sm p-4 overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Create your Rankly account"
-          onClick={(e) => e.target === e.currentTarget && !googleLoading && onClose()}
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 16, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.98 }}
-            transition={{ duration: 0.25, ease: "easeOut" }}
-            className="relative w-full max-w-md bg-white border border-[#EFEFEA] shadow-[0_24px_64px_-16px_rgba(18,18,20,0.18)]"
-          >
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#121214]/30 backdrop-blur-sm p-4 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Create your Rankly account"
+      onClick={(e) => e.target === e.currentTarget && !googleLoading && onClose()}
+    >
+      <div className="rkl-modal-pop relative w-full max-w-md bg-white border border-[#EFEFEA] shadow-[0_24px_64px_-16px_rgba(18,18,20,0.18)]">
             <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-[2px] overflow-hidden">
               <div className="h-full w-full spectrum-line opacity-80" />
             </div>
@@ -140,10 +133,8 @@ export function AuthGateModal({ open, onClose, contextHostname }: AuthGateModalP
                 </Link>
               </p>
             </div>
-          </motion.div>
+          </div>
         </div>
-      )}
-    </AnimatePresence>
   );
 }
 

@@ -48,11 +48,13 @@ beforeEach(() => {
 });
 
 describe("profile photo source-of-truth", () => {
-  it("uses a provider photo only when first creating the profile", async () => {
+  it("never stores a provider photo — new profiles start with initials", async () => {
     await ensureUserProfile({ uid: "photo-new", displayName: null, email: null, photoURL: "https://google.test/a.png", provider: "google.com" });
     const d = fakeDb._store.get("users/photo-new")!.data!;
-    expect(d.photoURL).toBe("https://google.test/a.png");
-    expect(d.photoSource).toBe("provider");
+    expect(d.photoURL).toBeNull();
+    expect(d.photoSource ?? null).toBeNull();
+    const profile = await getUserProfileSubset("photo-new");
+    expect(profile).toMatchObject({ photoURL: null, photoSource: null });
   });
 
   it("never overwrites a Rankly-managed custom photo during a later auth sync", async () => {

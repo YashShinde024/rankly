@@ -537,19 +537,21 @@ export async function resolveCertificationState(
 }
 
 /**
- * Public leaderboard: currently-certified entries only, deterministically
- * ordered (overall DESC, seo DESC, aeo DESC, geo DESC, certifiedAt ASC).
+ * Verified Sites directory data: currently-valid certifications only.
  *
- * STALE-ROW STARVATION FIX: rows are revalidated (expired/deleted/mismatched
- * rows are dropped and best-effort cleaned), and revalidation happens BEFORE
- * the result is truncated. Candidates are fetched in deterministic score
+ * This is NOT a ranking — ordering is newest certification first with a
+ * deterministic domain tie-break, and no rank numbers are derived from it.
+ *
+ * STARVATION SAFETY: rows are revalidated (expired/deleted/mismatched rows
+ * are dropped and best-effort cleaned), and revalidation happens BEFORE the
+ * result is truncated. Candidates are fetched in deterministic certifiedAt
  * order page by page; invalid rows are discarded and fetching continues until
  * the requested number of VALID entries is collected or the collection is
- * exhausted — so any number of stale top-ranked rows can never hide a valid
- * lower-ranked row. Only safe public fields are returned — never UIDs,
- * emails, findings, or report contents.
+ * exhausted — so any number of stale rows can never hide a valid row below
+ * them. Only safe public fields are returned — never UIDs, emails, findings,
+ * or report contents.
  */
-export async function listLeaderboard(limit = 50): Promise<PublicCertificateView[]> {
+export async function listVerifiedSites(limit = 50): Promise<PublicCertificateView[]> {
   const db = getAdminDb();
   if (!db) return [];
   const n = Math.max(1, Math.min(50, Math.floor(limit) || 50));
@@ -563,7 +565,7 @@ export async function listLeaderboard(limit = 50): Promise<PublicCertificateView
     const seen = new Set<string>();
     let cursor: unknown = null;
     for (let page = 0; page < MAX_PAGES && out.length < n; page++) {
-      const ordered = db.collection("leaderboard").orderBy("overallScore", "desc");
+      const ordered = db.collection("leaderboard").orderBy("certifiedAt", "desc");
       // Cursor pagination keeps page N+1 disjoint from earlier pages on both
       // real Firestore (startAfter snapshot) and the unit-test double.
       const paged =
@@ -599,21 +601,19 @@ export async function listLeaderboard(limit = 50): Promise<PublicCertificateView
       try {
         await ref.delete();
       } catch (err) {
-        console.error("[certification] stale leaderboard cleanup failed:", err instanceof Error ? err.message : err);
+        console.error("[certification] stale verified-sites cleanup failed:", err instanceof Error ? err.message : err);
       }
     }
+    // Non-competitive deterministic order: newest certification first,
+    // domain ascending as the final tie-break.
     out.sort(
       (a, b) =>
-        b.overallScore - a.overallScore ||
-        b.seoScore - a.seoScore ||
-        b.aeoScore - a.aeoScore ||
-        b.geoScore - a.geoScore ||
-        (Date.parse(a.certifiedAt) || 0) - (Date.parse(b.certifiedAt) || 0) ||
+        (Date.parse(b.certifiedAt) || 0) - (Date.parse(a.certifiedAt) || 0) ||
         (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0)
     );
     return out.slice(0, n);
   } catch (err) {
-    console.error("[certification] leaderboard list failed:", err instanceof Error ? err.message : err);
+    console.error("[certification] verified-sites list failed:", err instanceof Error ? err.message : err);
     throw err;
   }
 }

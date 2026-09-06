@@ -11,7 +11,6 @@ import {
   X,
   Globe,
 } from "lucide-react";
-import { useReducedMotion, motion } from "framer-motion";
 
 export type AnalyzeStage =
   | "checking_reuse"
@@ -95,7 +94,6 @@ export function AnalyzeProgressModal({
   onRetry,
   onClose,
 }: AnalyzeProgressModalProps) {
-  const reduceMotion = useReducedMotion();
   const isScanning = activeStage !== null && activeStage !== "done" && !error && !reusedInfo && !cooldownInfo && !finalizeInfo;
   const displayDomain = reusedInfo?.domain || cooldownInfo?.domain || cleanDomainDisplay(url);
 
@@ -141,25 +139,17 @@ export function AnalyzeProgressModal({
       aria-describedby="analyze-modal-desc"
     >
       {/* Dimmed backdrop with subtle blur */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: reduceMotion ? 0 : 0.2 }}
+      <div
         onClick={() => {
           if (!isScanning && onClose) onClose();
         }}
-        className="fixed inset-0 bg-[#121214]/60 backdrop-blur-xs transition-opacity"
+        className="rkl-fade-in fixed inset-0 bg-[#121214]/60 backdrop-blur-xs transition-opacity"
         aria-hidden="true"
       />
 
       {/* Centered Modal Card */}
-      <motion.div
-        initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.96, y: reduceMotion ? 0 : 8 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: reduceMotion ? 1 : 0.96, y: reduceMotion ? 0 : 8 }}
-        transition={{ duration: reduceMotion ? 0 : 0.25, ease: "easeOut" }}
-        className="relative w-full max-w-[460px] bg-white border border-[#EFEFEA] shadow-2xl overflow-hidden my-auto"
+      <div
+        className="rkl-modal-pop relative w-full max-w-[460px] bg-white border border-[#EFEFEA] shadow-2xl overflow-hidden my-auto"
       >
         {/* Top 2px restrained spectral accent line (Blue -> Purple -> Pink) */}
         <div
@@ -450,7 +440,7 @@ export function AnalyzeProgressModal({
             </div>
           )}
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

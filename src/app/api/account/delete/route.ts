@@ -33,7 +33,7 @@ export const dynamic = "force-dynamic";
  * via POST /api/account/cancel-deletion restores full access. After the
  * deadline, POST /api/cron/account-cleanup (server-secret protected)
  * permanently deletes the photo blob, owned audits (+ their certification /
- * leaderboard rows), the Firebase Auth identity, and the profile document.
+ * directory rows), the Firebase Auth identity, and the profile document.
  *
  * IDEMPOTENCY: repeating the request returns the existing schedule instead
  * of extending or duplicating it.
