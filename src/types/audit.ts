@@ -48,10 +48,16 @@ export interface AuditCheck {
   notVerified?: boolean;
 }
 
-/** A foundational structural failure that caps a pillar score. */
+/**
+ * A foundational structural failure that caps a pillar score — or, with
+ * pillar "Overall", the weighted overall score itself. Overall-level gates
+ * (foundational failures, unresolved critical/high findings, non-passed
+ * checks) MUST use "Overall": recording an overall-derived cap value under a
+ * pillar name misattributes the math in every consumer.
+ */
 export interface ScoreCeiling {
-  pillar: PillarArea;
-  /** Applied ceiling (0–100). Final pillar score = min(raw, ceiling). */
+  pillar: PillarArea | "Overall";
+  /** Applied ceiling (0–100). Final score = min(pre-ceiling value, ceiling). */
   ceiling: number;
   /** Human-readable reason shown in the SCORE CEILING UI. */
   reason: string;
@@ -147,7 +153,6 @@ export interface CategoryScore {
   category: AuditCategory;
   name: string;
   score: number;
-  weight: number;
   passedCount: number;
   warningCount: number;
   errorCount: number;
@@ -256,21 +261,47 @@ export interface ScoreDeduction {
   reason: string;
 }
 
-export interface ScoreBreakdown {
-  technical: { earned: number; max: number };
-  onpage: { earned: number; max: number };
-  content: { earned: number; max: number };
-  social: { earned: number; max: number };
-  accessibility: { earned: number; max: number };
-  totalSeo: { earned: number; max: number };
-}
-
 /** One scored subcategory inside a pillar breakdown row. */
 export interface BreakdownRow {
   key: string;
   label: string;
   earned: number;
   max: number;
+}
+
+/**
+ * Canonical score accounting: every final number reconstructable from raw
+ * values, explicit unearned points, and ceiling/gate effects. A ceiling is
+ * NOT a deduction — deductions explain points missing from raw; ceilings and
+ * gates cap the score afterwards. Derived in exactly one place (the scoring
+ * engine); every consumer renders it verbatim.
+ */
+export interface PillarAccounting {
+  /** Earned rubric points before any ceiling. */
+  raw: number;
+  /** Rubric maximum (100 for every pillar). */
+  max: number;
+  /** Points left on the table inside raw (Σ max−earned, explained per check). */
+  unearnedTotal: number;
+  unearned: Array<{ checkId: string; title: string; lost: number }>;
+  /** Pillar-level ceilings only (overall gates live under overall.gates). */
+  ceilings: Array<{ code: string; ceiling: number; reason: string }>;
+  /** min(raw, ceilings…) — the canonical pillar final. */
+  final: number;
+}
+
+export interface ScoreAccounting {
+  seo: PillarAccounting;
+  aeo: PillarAccounting;
+  geo: PillarAccounting;
+  overall: {
+    /** round(SEO×0.5 + AEO×0.25 + GEO×0.25) from canonical pillar finals. */
+    weighted: number;
+    /** Overall-level gates only (never pillar ceilings). */
+    gates: Array<{ code: string; cap: number; reason: string }>;
+    /** min(weighted, gates…) — the canonical overall score. */
+    final: number;
+  };
 }
 
 /** Machine-readable per-pillar breakdown (comparison-ready). */
@@ -410,7 +441,6 @@ export interface SeoAuditReport {
   scoreVersion?: string;
   scoreInterpretation: string;
   scoreDeductions?: ScoreDeduction[];
-  scoreBreakdown?: ScoreBreakdown;
   executiveSummary: {
     headline: string;
     subheadline: string;
@@ -468,8 +498,13 @@ export interface SeoAuditReport {
 
   /** Raw pillar scores BEFORE foundational ceilings were applied. */
   rawPillarScores?: { seo: number; aeo: number; geo: number };
-  /** Foundational failures that capped one or more pillars. */
+  /** Foundational failures that capped one or more pillars (or overall). */
   scoreCeilings?: ScoreCeiling[];
+  /**
+   * Canonical score accounting (raw → unearned → ceilings/gates → final).
+   * Optional so legacy saved reports keep rendering unchanged.
+   */
+  scoreAccounting?: ScoreAccounting;
   /** Per-pillar subcategory breakdown (machine-readable, comparison-ready). */
   pillarBreakdown?: PillarScoreBreakdown;
   /** Evidence-collection completeness (NOT a quality score). */

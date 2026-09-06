@@ -7,7 +7,7 @@ interface ExecutiveSummarySectionProps {
 }
 
 export function ExecutiveSummarySection({ report }: ExecutiveSummarySectionProps) {
-  const { executiveSummary, pillars, summary, scoreBreakdown, scoreDeductions } = report;
+  const { executiveSummary, pillars, summary, scoreDeductions, scoreAccounting, pillarBreakdown } = report;
 
   return (
     <section id="executive-summary" className="border-b border-[#EFEFEA] pb-16 space-y-12">
@@ -145,8 +145,8 @@ export function ExecutiveSummarySection({ report }: ExecutiveSummarySectionProps
         </div>
       </div>
 
-      {/* 3. HOW THIS SCORE WAS EARNED (Auditable Mathematical Breakdown) */}
-      {scoreBreakdown && (
+      {/* 3. HOW THIS SCORE WAS EARNED (canonical engine accounting — no rescaling) */}
+      {pillarBreakdown && (
         <div className="border border-[#EFEFEA] bg-white p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-[#EFEFEA] pb-4">
             <div>
@@ -158,51 +158,75 @@ export function ExecutiveSummarySection({ report }: ExecutiveSummarySectionProps
               </h3>
             </div>
             <span className="font-mono text-xs text-[#66666E]">
-              Total SEO Foundation: <strong className="text-[#121214]">{scoreBreakdown.totalSeo.earned} / 100</strong>
+              Overall: <strong className="text-[#121214]">{report.overallScore} / 100</strong>
+              {scoreAccounting && (
+                <span className="text-[#8C8C94]">
+                  {" "}= round(SEO {scoreAccounting.seo.final}×50% + AEO {scoreAccounting.aeo.final}×25% + GEO{" "}
+                  {scoreAccounting.geo.final}×25%) = {scoreAccounting.overall.weighted}
+                  {scoreAccounting.overall.gates.length > 0 &&
+                    ` → gated to ${scoreAccounting.overall.final}`}
+                </span>
+              )}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 font-mono text-xs">
-            <div className="p-3 bg-[#FAFAFA] border border-[#EFEFEA] space-y-1">
-              <span className="text-[10px] uppercase text-[#66666E] block">Technical SEO</span>
-              <div className="text-base font-semibold text-[#121214]">
-                {scoreBreakdown.technical.earned} <span className="text-xs font-normal text-[#8C8C94]">/ {scoreBreakdown.technical.max}</span>
-              </div>
-              <span className="text-[10px] text-[#8C8C94]">Weight: 30%</span>
-            </div>
-
-            <div className="p-3 bg-[#FAFAFA] border border-[#EFEFEA] space-y-1">
-              <span className="text-[10px] uppercase text-[#66666E] block">On-page SEO</span>
-              <div className="text-base font-semibold text-[#121214]">
-                {scoreBreakdown.onpage.earned} <span className="text-xs font-normal text-[#8C8C94]">/ {scoreBreakdown.onpage.max}</span>
-              </div>
-              <span className="text-[10px] text-[#8C8C94]">Weight: 30%</span>
-            </div>
-
-            <div className="p-3 bg-[#FAFAFA] border border-[#EFEFEA] space-y-1">
-              <span className="text-[10px] uppercase text-[#66666E] block">Content Structure</span>
-              <div className="text-base font-semibold text-[#121214]">
-                {scoreBreakdown.content.earned} <span className="text-xs font-normal text-[#8C8C94]">/ {scoreBreakdown.content.max}</span>
-              </div>
-              <span className="text-[10px] text-[#8C8C94]">Weight: 20%</span>
-            </div>
-
-            <div className="p-3 bg-[#FAFAFA] border border-[#EFEFEA] space-y-1">
-              <span className="text-[10px] uppercase text-[#66666E] block">Metadata & Social</span>
-              <div className="text-base font-semibold text-[#121214]">
-                {scoreBreakdown.social.earned} <span className="text-xs font-normal text-[#8C8C94]">/ {scoreBreakdown.social.max}</span>
-              </div>
-              <span className="text-[10px] text-[#8C8C94]">Weight: 10%</span>
-            </div>
-
-            <div className="p-3 bg-[#FAFAFA] border border-[#EFEFEA] space-y-1 col-span-2 sm:col-span-1">
-              <span className="text-[10px] uppercase text-[#66666E] block">Accessibility</span>
-              <div className="text-base font-semibold text-[#121214]">
-                {scoreBreakdown.accessibility.earned} <span className="text-xs font-normal text-[#8C8C94]">/ {scoreBreakdown.accessibility.max}</span>
-              </div>
-              <span className="text-[10px] text-[#8C8C94]">Weight: 10%</span>
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono text-xs">
+            {(
+              [
+                { key: "seo", label: "Search (SEO)" },
+                { key: "aeo", label: "Answers (AEO)" },
+                { key: "geo", label: "Generative (GEO)" },
+              ] as const
+            ).map((p) => {
+              const rows = pillarBreakdown[p.key].rows;
+              const acct = scoreAccounting?.[p.key];
+              return (
+                <div key={p.key} className="p-4 bg-[#FAFAFA] border border-[#EFEFEA] space-y-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-[10px] uppercase text-[#66666E]">{p.label}</span>
+                    <span className="text-base font-semibold text-[#121214]">
+                      {pillarBreakdown[p.key].final}
+                      <span className="text-xs font-normal text-[#8C8C94]"> /100</span>
+                    </span>
+                  </div>
+                  <ul className="space-y-1 text-[11px] text-[#66666E]">
+                    {rows.map((r) => (
+                      <li key={r.key} className="flex items-baseline justify-between gap-2">
+                        <span className="truncate">{r.label}</span>
+                        <span className="shrink-0 text-[#121214]">
+                          {r.earned}/{r.max}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {acct && (
+                    <p className="pt-2 border-t border-[#EFEFEA] text-[10px] text-[#8C8C94] leading-relaxed">
+                      Raw {acct.raw} · unearned −{acct.unearnedTotal}
+                      {acct.ceilings.length > 0 ? (
+                        <>
+                          {" "}·{" "}
+                          {acct.ceilings
+                            .map((c) => `ceiling max ${c.ceiling} [${c.code}]`)
+                            .join("; ")}
+                        </>
+                      ) : (
+                        " · no ceilings"
+                      )}{" "}
+                      · final {acct.final}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
+          {scoreAccounting && scoreAccounting.overall.gates.length > 0 && (
+            <p className="font-mono text-[11px] text-amber-800 bg-amber-50 border border-amber-200 p-3 leading-relaxed">
+              Overall gates applied:{" "}
+              {scoreAccounting.overall.gates
+                .map((g) => `cap ${g.cap} [${g.code}] — ${g.reason}`)
+                .join(" ")}
+            </p>
+          )}
 
           {/* 4. REAL SCORE IMPACT & DEDUCTIONS */}
           {scoreDeductions && scoreDeductions.length > 0 && (

@@ -13,14 +13,7 @@ export const DEMO_AUDIT: SeoAuditReport = {
   overallScore: 78,
   scoreInterpretation: "Good, but important gaps remain",
   scoreVersion: "2",
-  scoreBreakdown: {
-    technical: { earned: 28, max: 30 },
-    onpage: { earned: 23, max: 30 },
-    content: { earned: 16, max: 20 },
-    social: { earned: 9, max: 10 },
-    accessibility: { earned: 6, max: 10 },
-    totalSeo: { earned: 82, max: 100 },
-  },
+  // scoreBreakdown removed with the legacy rescale model (see scorer).
   scoreDeductions: [
     { checkId: "onpage-meta-desc", category: "onpage", area: "SEO", impact: -8, reason: "Meta description length suboptimal (only 34 chars)" },
     { checkId: "onpage-images-alt", category: "onpage", area: "SEO", impact: -6, reason: "3 images missing descriptive alt attributes" },
@@ -66,7 +59,7 @@ export const DEMO_AUDIT: SeoAuditReport = {
       category: "technical",
       name: "Technical SEO",
       score: 92,
-      weight: 0.30,
+
       passedCount: 6,
       warningCount: 0,
       errorCount: 0,
@@ -76,7 +69,7 @@ export const DEMO_AUDIT: SeoAuditReport = {
       category: "onpage",
       name: "On-page SEO",
       score: 78,
-      weight: 0.30,
+
       passedCount: 5,
       warningCount: 2,
       errorCount: 0,
@@ -86,7 +79,7 @@ export const DEMO_AUDIT: SeoAuditReport = {
       category: "content",
       name: "Content Structure",
       score: 80,
-      weight: 0.20,
+
       passedCount: 4,
       warningCount: 1,
       errorCount: 0,
@@ -96,7 +89,7 @@ export const DEMO_AUDIT: SeoAuditReport = {
       category: "social",
       name: "Metadata & Social",
       score: 90,
-      weight: 0.10,
+
       passedCount: 3,
       warningCount: 0,
       errorCount: 0,
@@ -106,7 +99,7 @@ export const DEMO_AUDIT: SeoAuditReport = {
       category: "aeo",
       name: "Answer Engine Optimization",
       score: 72,
-      weight: 0.05,
+
       passedCount: 2,
       warningCount: 1,
       errorCount: 0,
@@ -116,7 +109,7 @@ export const DEMO_AUDIT: SeoAuditReport = {
       category: "geo",
       name: "Generative Engine Optimization",
       score: 80,
-      weight: 0.05,
+
       passedCount: 2,
       warningCount: 1,
       errorCount: 0,
@@ -581,14 +574,7 @@ export function generateAuditForUrl(inputUrl: string): SeoAuditReport {
       " IST",
     overallScore,
     scoreInterpretation: getScoreInterpretation(overallScore),
-    scoreBreakdown: {
-      technical: { earned: Math.round(seoScore * 0.30), max: 30 },
-      onpage: { earned: Math.round(seoScore * 0.30), max: 30 },
-      content: { earned: Math.round(seoScore * 0.20), max: 20 },
-      social: { earned: Math.round(seoScore * 0.10), max: 10 },
-      accessibility: { earned: Math.round(seoScore * 0.10), max: 10 },
-      totalSeo: { earned: seoScore, max: 100 },
-    },
+    // scoreBreakdown removed with the legacy rescale model (see scorer).
     pillars: {
       seo: { ...DEMO_AUDIT.pillars.seo, score: seoScore },
       aeo: { ...DEMO_AUDIT.pillars.aeo, score: aeoScore },

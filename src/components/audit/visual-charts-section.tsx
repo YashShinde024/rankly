@@ -150,7 +150,7 @@ export function VisualChartsSection({ report }: VisualChartsSectionProps) {
                 <span className="font-semibold text-[#121214]">{summary.warningCount}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-rose-700 font-medium">Critical Errors:</span>
+                <span className="text-rose-700 font-medium">Errors:</span>
                 <span className="font-semibold text-[#121214]">{summary.criticalCount}</span>
               </div>
             </div>

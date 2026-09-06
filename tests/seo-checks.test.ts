@@ -126,17 +126,19 @@ describe("Strict SEO, AEO & GEO Scoring Engine", () => {
       "Product / SaaS"
     );
 
-    const { overallScore, scoreBreakdown, pillars } = calculateIntelligenceScores(checks, doc, "Product / SaaS");
+    const { overallScore, pillarBreakdown, pillars } = calculateIntelligenceScores(checks, doc, "Product / SaaS");
     
     expect(overallScore).toBeGreaterThanOrEqual(70);
     expect(overallScore).toBeLessThanOrEqual(95); // High scores must be genuinely earned
-    expect(scoreBreakdown.technical.earned).toBeGreaterThan(20);
-    expect(scoreBreakdown.onpage.earned).toBeGreaterThan(20);
+    const technical = pillarBreakdown.seo.rows.find((r) => r.key === "technical")!;
+    const onpage = pillarBreakdown.seo.rows.find((r) => r.key === "onpage")!;
+    expect(technical.earned).toBeGreaterThan(15);
+    expect(onpage.earned).toBeGreaterThan(15);
     expect(pillars.aeo.score).toBeGreaterThan(65);
     expect(pillars.geo.score).toBeGreaterThan(70);
   });
 
-  it("uses the v2 strict score interpretation bands", () => {
+  it("uses the v3 strict score interpretation bands", () => {
     expect(getScoreInterpretation(100)).toBe("Flawless — top of the elite tier");
     expect(getScoreInterpretation(99)).toBe("Exceptional — elite tier");
     expect(getScoreInterpretation(96)).toBe("Excellent, but short of certification");

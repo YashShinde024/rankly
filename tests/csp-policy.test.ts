@@ -8,7 +8,6 @@ import {
   CSP_PATHNAME_HEADER,
   FIREBASE_AUTH_CONNECT_ORIGINS,
   FIREBASE_AUTH_FRAME_ORIGINS,
-  GOOGLE_IMAGE_ORIGINS,
 } from "../src/lib/csp/policy";
 
 const NONCE = "unit-test-nonce-abcdef123456==";
@@ -66,16 +65,19 @@ describe("buildContentSecurityPolicy", () => {
     expect(prod).toContain("style-src 'self' 'unsafe-inline'");
   });
 
-  it("uses a self-only default and explicitly lists the enabled Firebase/Google resources", () => {
+  it("uses a self-only default and explicitly lists the enabled Firebase resources", () => {
     expect(prod).toContain("default-src 'self'");
     expect(prod).toContain(
       `connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")}`
     );
-    expect(prod).toContain(
-      `img-src 'self' blob: data: ${GOOGLE_IMAGE_ORIGINS.join(" ")}`
-    );
+    expect(prod).toContain("img-src 'self' blob: data:");
     expect(prod).toContain(`frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")}`);
     expect(prod).not.toMatch(/(?:connect-src|img-src|frame-src)[^;]*\*/);
+
+    // No Google image origins remain allowlisted (provider avatars and the
+    // Google favicon endpoint were removed from the product).
+    expect(prod).not.toContain("googleusercontent.com");
+    expect(prod).not.toContain("www.google.com");
 
     // Monetag and all ad networks completely absent from policy
     expect(prod).not.toContain("n6wxm.com");

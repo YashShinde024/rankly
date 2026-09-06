@@ -254,6 +254,13 @@ export interface FetchedAudit {
   /** Authoritative Firestore createdAt (ms epoch) — the canonical report date. */
   createdAtMs: number;
   updatedAtMs: number;
+  /**
+   * Authoritative Firestore expiresAt (ms epoch), or null when the audit
+   * carries no expiry (authenticated retention). Read alongside everything
+   * else in the single authoritative fetch so certification bookkeeping can
+   * denormalize retention without a second read.
+   */
+  expiresAtMs: number | null;
 }
 
 export async function getAuditFromFirestore(idOrDomain: string): Promise<FetchedAudit | null> {
@@ -264,6 +271,7 @@ export async function getAuditFromFirestore(idOrDomain: string): Promise<Fetched
       visibility: "public",
       createdAtMs: Date.now(),
       updatedAtMs: Date.now(),
+      expiresAtMs: null,
     };
   }
 
@@ -322,6 +330,7 @@ export async function getAuditFromFirestore(idOrDomain: string): Promise<Fetched
     visibility: data.visibility === "private" ? "private" : "public",
     createdAtMs,
     updatedAtMs,
+    expiresAtMs: expiresMs,
   };
 }
 
@@ -429,14 +438,22 @@ export async function getUserAudits(uid: string): Promise<
  *   - Linked reports lose their guest expiry entirely (authenticated
  *     retention policy): expiresAt and retention markers are removed.
  *   - guestId is cleared so the report can never be re-linked or re-claimed.
+ *   - opts.onLinked fires per linked auditId so callers can refresh
+ *     derived certification state (linking lifts guest expiry, which the
+ *     verified-sites index denormalizes). Never throws the link flow.
  */
-export async function linkGuestAudits(guestId: string, uid: string): Promise<number> {
+export async function linkGuestAudits(
+  guestId: string,
+  uid: string,
+  opts?: { onLinked?: (auditId: string) => void }
+): Promise<number> {
   const db = requireDb();
 
   const snapshot = await db.collection("audits").where("guestId", "==", guestId).get();
   if (snapshot.empty) return 0;
 
   let linked = 0;
+  const linkedIds: string[] = [];
   const batch = db.batch();
   const now = new Date();
   snapshot.forEach((doc) => {
@@ -453,8 +470,18 @@ export async function linkGuestAudits(guestId: string, uid: string): Promise<num
       retention: FieldValue.delete(),
     });
     linked++;
+    linkedIds.push(doc.id);
   });
   if (linked > 0) await batch.commit();
+  if (opts?.onLinked) {
+    for (const id of linkedIds) {
+      try {
+        opts.onLinked(id);
+      } catch {
+        // Derived-state refresh must never break linking.
+      }
+    }
+  }
   return linked;
 }
 
@@ -1552,7 +1579,7 @@ export async function reactivateAccount(uid: string): Promise<{ changed: boolean
  *
  * opts.onDeletedAuditIds fires after each committed batch with that batch's
  * audit IDs so callers (scheduled cleanup) can purge dependent certification
- * and leaderboard rows incrementally — only for audits actually destroyed,
+ * and directory rows incrementally — only for audits actually destroyed,
  * never speculatively.
  */
 export async function deleteOwnedAudits(

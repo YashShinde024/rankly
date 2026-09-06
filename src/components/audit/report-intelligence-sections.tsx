@@ -87,13 +87,30 @@ export function ConfidenceBadge({ confidence }: { confidence?: AuditConfidence }
 export function ScoreCeilingBanner({
   ceilings,
   rawPillarScores,
+  finals,
 }: {
   ceilings?: ScoreCeiling[];
   rawPillarScores?: { seo: number; aeo: number; geo: number };
+  /** Canonical finals straight from the engine — the banner never recomputes caps. */
+  finals?: { seo: number; aeo: number; geo: number; overall: number };
 }) {
   if (!ceilings || ceilings.length === 0) return null;
   const pillarLabel = (p: string) =>
-    p === "SEO" ? "SEO" : p === "AEO" ? "AEO" : p === "GEO" ? "GEO" : p.toLowerCase();
+    p === "SEO"
+      ? "SEO"
+      : p === "AEO"
+        ? "AEO"
+        : p === "GEO"
+          ? "GEO"
+          : p === "Overall"
+            ? "Overall score"
+            : p.toLowerCase();
+  const canonicalFinal = (pillar: string): number | null => {
+    if (!finals) return null;
+    if (pillar === "Overall") return finals.overall;
+    const key = pillar.toLowerCase() as "seo" | "aeo" | "geo";
+    return finals[key] ?? null;
+  };
   return (
     <div className="border border-amber-300 bg-amber-50 p-5 space-y-3" role="note">
       <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-amber-900">
@@ -111,7 +128,7 @@ export function ScoreCeilingBanner({
             {rawPillarScores && (
               <p className="font-mono text-[11px] text-amber-800">
                 Raw: {rawPillarScores[c.pillar.toLowerCase() as "seo" | "aeo" | "geo"] ?? "—"} · Ceiling:{" "}
-                {c.ceiling} · Final: {Math.min(rawPillarScores[c.pillar.toLowerCase() as "seo" | "aeo" | "geo"] ?? c.ceiling, c.ceiling)}
+                {c.ceiling} · Final: {canonicalFinal(c.pillar) ?? "—"}
               </p>
             )}
           </li>

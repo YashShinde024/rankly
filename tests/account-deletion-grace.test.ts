@@ -231,7 +231,7 @@ describe("scheduled cleanup", () => {
     expect(unconfigured.status).toBe(503);
   });
 
-  it("permanently deletes due accounts: audits, certs, leaderboard, profile, auth", async () => {
+  it("permanently deletes due accounts: audits, certs, directory rows, profile, auth", async () => {
     seedUser("active");
     seedOwnedAudit("RKL-AAAAAAAAAAAA");
     seedOwnedAudit("RKL-BBBBBBBBBBBB");

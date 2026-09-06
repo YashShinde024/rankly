@@ -11,7 +11,7 @@ import { SCORE_VERSION } from "@/lib/seo/scorer";
 import { extractCanonicalHostname } from "@/lib/url";
 
 /* ====================================================================
- * Rankly certification + leaderboard persistence (server-only).
+ * Rankly certification + verified-sites index persistence (server-only).
  *
  * Collections:
  *   certifications/{auditId}  — one document per QUALIFYING audit.
@@ -21,6 +21,12 @@ import { extractCanonicalHostname } from "@/lib/url";
  *                               at that domain's latest qualifying audit.
  *                               Deterministic ID ⇒ concurrent reconciles
  *                               converge on the same document; no duplicates.
+ *                               ("leaderboard" is a historical storage name
+ *                               for the verified-sites index — never a
+ *                               user-facing ranking. Renaming the collection
+ *                               would orphan production state for zero
+ *                               benefit, so the name is preserved while all
+ *                               code and product terminology moved on.)
  *
  * SECURITY MODEL (mirrors the rest of the codebase):
  *   - Only authoritative, completed, PUBLIC audits can create or hold
@@ -28,10 +34,12 @@ import { extractCanonicalHostname } from "@/lib/url";
  *     computes eligibility — client-submitted scores are never trusted
  *     (no endpoint accepts a score for certification purposes).
  *   - Private-visibility audits never create, modify, or invalidate
- *     certification/leaderboard state.
+ *     certification/verified-sites state.
  *   - Expired or deleted audits can never be presented as certified:
- *     every display path revalidates against the authoritative audit
- *     (read-time expiry is authoritative, as everywhere else).
+ *     certificate verification revalidates against the authoritative audit
+ *     (read-time expiry is authoritative, as everywhere else), and the
+ *     verified-sites index carries denormalized retention state that is
+ *     refreshed on every certification transition.
  *   - Firestore rules deny ALL client access to both collections; every
  *     read/write here uses the Admin SDK.
  *   - Certification writes are fail-open with loud logging: they must
@@ -70,13 +78,18 @@ export interface CertificationRecord {
   auditCreatedAt: Date;
   updatedAt: Date;
   status: CertificationStatus;
-  /** Rubric version that scored the audit ("2"). */
+  /** Rubric version that scored the audit (current: "3"). */
   scoreVersion: string;
   verificationVersion: string;
 }
 
-/** Canonical per-domain leaderboard row. Safe public fields only. */
-export interface LeaderboardEntry {
+/**
+ * Canonical per-domain verified-sites index row. Safe public fields only,
+ * plus denormalized retention state (visibility + audit expiry) written
+ * atomically at reconcile time so the public directory can validate rows
+ * without re-reading every underlying audit.
+ */
+export interface VerifiedSiteEntry {
   certificateId: string;
   domain: string;
   auditId: string;
@@ -92,6 +105,19 @@ export interface LeaderboardEntry {
   status: "certified";
   scoreVersion: string;
   verificationVersion: string;
+  /**
+   * Visibility denormalized at reconcile time. Reconcile only ever processes
+   * public audits, and visibility is immutable afterwards, so a row carrying
+   * anything but "public" is stale by construction.
+   */
+  visibility: "public";
+  /**
+   * The referenced audit's expiresAt (ms epoch), or null when the audit
+   * carries no expiry (authenticated retention). Denormalized at reconcile
+   * time; refreshed whenever certification state transitions (including
+   * guest-linking, which lifts guest expiry).
+   */
+  auditExpiresAtMs: number | null;
 }
 
 /** Public certificate view — the ONLY shape ever exposed to clients. */
@@ -125,8 +151,8 @@ function toMs(v: unknown): number | null {
   return typeof ms === "number" ? ms : null;
 }
 
-/** Deterministic leaderboard document ID for a domain (debuggable, stable). */
-export function leaderboardDocIdForDomain(canonicalDomain: string): string | null {
+/** Deterministic verified-sites index document ID for a domain (debuggable, stable). */
+export function verifiedSiteDocIdForDomain(canonicalDomain: string): string | null {
   const d = (canonicalDomain || "").trim().toLowerCase();
   if (!d || d.length > 253 || d.includes("/") || d.includes("..")) return null;
   return d;
@@ -142,18 +168,23 @@ interface StoredAuditBits {
   confidencePercent: number | null;
   scoreVersion: string;
   createdAtMs: number;
+  /** Denormalized retention state for the verified-sites index (no extra read). */
+  visibility: "public";
+  auditExpiresAtMs: number | null;
 }
 
 /**
- * Reconcile certification + leaderboard state for one COMPLETED audit.
+ * Reconcile certification + verified-sites index state for one COMPLETED audit.
  * Reads the authoritative stored audit — never caller-supplied scores.
  *
  * Policy (documented, deterministic):
  *   - public + qualifies  → upsert certifications/{auditId} (status
- *     certified) and point leaderboard/{domain} at it when it is the
+ *     certified) and point the canonical domain row at it when it is the
  *     newest qualifying audit; older replaced entries are superseded.
+ *     Retention state (visibility + audit expiry) is denormalized into the
+ *     row atomically so the public directory can validate without reads.
  *   - public + fails      → if it is at least as new as the current entry,
- *     delete the leaderboard row and supersede its certification.
+ *     delete the domain row and supersede its certification.
  *   - private             → no touch at all (never create, never invalidate).
  *   - missing/expired     → clean up any rows still pointing at it.
  */
@@ -173,11 +204,11 @@ export async function reconcileCertificationForAudit(
   }
 
   const domain = extractCanonicalHostname(record.report?.domain || "");
-  const docId = leaderboardDocIdForDomain(domain);
+  const docId = verifiedSiteDocIdForDomain(domain);
   if (!docId) return { action: "skipped-missing", domain };
 
   // Private audits never participate — neither creation nor invalidation —
-  // so leaderboard state can never leak private-report existence or timing.
+  // so index state can never leak private-report existence or timing.
   if (record.visibility !== "public") {
     return { action: "skipped-private", domain };
   }
@@ -194,6 +225,8 @@ export async function reconcileCertificationForAudit(
       typeof r.auditConfidence?.percent === "number" ? r.auditConfidence.percent : null,
     scoreVersion: typeof r.scoreVersion === "string" ? r.scoreVersion : "",
     createdAtMs: record.createdAtMs,
+    visibility: "public",
+    auditExpiresAtMs: record.expiresAtMs,
   };
 
   if (!isRanklyCertified(r)) {
@@ -205,7 +238,7 @@ export async function reconcileCertificationForAudit(
   const result = await db.runTransaction(async (tx) => {
     const lbRef = db.collection("leaderboard").doc(docId);
     const lbSnap = await tx.get(lbRef);
-    const lb = (lbSnap.exists ? lbSnap.data() : null) as Partial<LeaderboardEntry> | null;
+    const lb = (lbSnap.exists ? lbSnap.data() : null) as Partial<VerifiedSiteEntry> | null;
     const lbAuditCreatedAtMs = toMs(lb?.auditCreatedAt) ?? 0;
 
     const isSameAudit = lb?.auditId === auditId;
@@ -236,6 +269,8 @@ export async function reconcileCertificationForAudit(
       Number(lb?.aeoScore) === bits.aeoScore &&
       Number(lb?.geoScore) === bits.geoScore &&
       (lb?.confidencePercent ?? null) === bits.confidencePercent &&
+      lb?.visibility === "public" &&
+      (toMs(lb?.auditExpiresAtMs) ?? null) === bits.auditExpiresAtMs &&
       prevCert?.status === "certified" &&
       prevCert?.verificationVersion === CERTIFICATION_VERIFICATION_VERSION &&
       prevCert?.certificateId === bits.certificateId &&
@@ -274,7 +309,8 @@ export async function reconcileCertificationForAudit(
     }
 
     // Point the canonical domain row at this audit (preserve certifiedAt on
-    // same-audit reprocessing so repeats are value-identical).
+    // same-audit reprocessing so repeats are value-identical). Retention
+    // state is denormalized atomically with the scores.
     const prevLbCertifiedMs = toMs(lb?.certifiedAt);
     tx.set(
       lbRef,
@@ -293,6 +329,8 @@ export async function reconcileCertificationForAudit(
         status: "certified",
         scoreVersion: bits.scoreVersion,
         verificationVersion: CERTIFICATION_VERIFICATION_VERSION,
+        visibility: "public",
+        auditExpiresAtMs: bits.auditExpiresAtMs,
       },
       { merge: true }
     );
@@ -302,7 +340,7 @@ export async function reconcileCertificationForAudit(
   return { action: result, domain };
 }
 
-/** Remove a leaderboard row (and supersede its cert) when a newer public audit fails. */
+/** Remove a verified-sites index row (and supersede its cert) when a newer public audit fails. */
 async function invalidateIfCurrent(domainDocId: string, auditCreatedAtMs: number): Promise<boolean> {
   const db = getAdminDb();
   if (!db) return false;
@@ -310,7 +348,7 @@ async function invalidateIfCurrent(domainDocId: string, auditCreatedAtMs: number
     const lbRef = db.collection("leaderboard").doc(domainDocId);
     const lbSnap = await tx.get(lbRef);
     if (!lbSnap.exists) return false;
-    const lb = lbSnap.data() as Partial<LeaderboardEntry>;
+    const lb = lbSnap.data() as Partial<VerifiedSiteEntry>;
     if (!lb?.auditId) {
       tx.delete(lbRef);
       return true;
@@ -330,8 +368,8 @@ async function invalidateIfCurrent(domainDocId: string, auditCreatedAtMs: number
 }
 
 /**
- * Permanently purge certification + leaderboard state for destroyed audits
- * (account-deletion cleanup). After this, no orphaned apparently-valid
+ * Permanently purge certification + verified-sites index state for destroyed
+ * audits (account-deletion cleanup). After this, no orphaned apparently-valid
  * certification can survive: verification already fails closed on missing
  * audits, and the rows themselves are gone. Idempotent — missing rows are
  * simply skipped. Never exposes deleted-user PII (rows hold public fields
@@ -406,6 +444,25 @@ export type CertificationVerificationState =
   | { status: "unavailable" };
 
 /**
+ * Targeted metadata probe used ONLY when the authoritative fetch already
+ * returned null, to recover the expired-vs-unavailable lifecycle distinction
+ * without loading the report. Preserves the historical precedence exactly:
+ * missing → false, private (even if also expired) → false, otherwise true
+ * only when read-time expiry has passed. Never leaks private existence —
+ * private audits always resolve "unavailable", exactly as before.
+ */
+async function isAuditReadTimeExpired(auditId: string): Promise<boolean> {
+  const db = getAdminDb();
+  if (!db) return false;
+  const snap = await db.collection("audits").doc(auditId).get();
+  if (!snap.exists) return false;
+  const data = (snap.data?.() ?? snap.data ?? {}) as Record<string, unknown>;
+  if (data.visibility === "private") return false;
+  const ms = toMs(data.expiresAt);
+  return ms !== null && ms <= Date.now();
+}
+
+/**
  * Resolve an audit ID (RKL-…), certificate ID (RKL-CERT-…), or domain to a
  * VERIFIED public certificate.
  * Every display revalidates against the authoritative stored audit:
@@ -460,11 +517,11 @@ export async function resolveCertificationState(
       stored = snap.data() as Partial<CertificationRecord>;
     } else {
       const domain = extractCanonicalHostname(clean);
-      const docId = leaderboardDocIdForDomain(domain);
+      const docId = verifiedSiteDocIdForDomain(domain);
       if (!docId || !domain.includes(".")) return { status: "unavailable" };
       const lbSnap = await db.collection("leaderboard").doc(docId).get();
       if (!lbSnap.exists) return { status: "unavailable" };
-      const lb = lbSnap.data() as Partial<LeaderboardEntry>;
+      const lb = lbSnap.data() as Partial<VerifiedSiteEntry>;
       if (lb?.status !== "certified" || !lb?.auditId) return { status: "unavailable" };
       if (lb.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) {
         return { status: "unavailable" };
@@ -492,25 +549,17 @@ export async function resolveCertificationState(
     }
 
     // Authoritative revalidation — the stored audit is the source of truth.
-    const auditSnap = await db.collection("audits").doc(auditId).get();
-    if (!auditSnap.exists) return { status: "unavailable" };
-    const auditDoc = (auditSnap.data?.() || {}) as Record<string, unknown>;
-    if (auditDoc.visibility === "private") return { status: "unavailable" };
-
-    const getMs = (v: unknown): number | null => {
-      if (v instanceof Date) return v.getTime();
-      const ms = (v as { toMillis?: () => number } | null | undefined)?.toMillis?.();
-      return typeof ms === "number" ? ms : null;
-    };
-    const expiresMs = getMs(auditDoc.expiresAt);
-    if (expiresMs !== null && expiresMs <= Date.now()) {
-      return { status: "expired" };
-    }
-
+    // SINGLE-READ PATH (§4): one getAuditFromFirestore call supplies the
+    // report, visibility, and expiry together — no separate raw document
+    // read plus a second repository fetch. The null case (missing, expired,
+    // or report-less) needs exactly one targeted metadata probe to recover
+    // the expired-vs-unavailable lifecycle distinction for badges.
     const record = await getAuditFromFirestore(auditId).catch(() => null);
-    if (!record || record.visibility !== "public") {
-      return { status: "unavailable" };
+    if (!record) {
+      const expired = await isAuditReadTimeExpired(auditId).catch(() => false);
+      return expired ? { status: "expired" } : { status: "unavailable" };
     }
+    if (record.visibility !== "public") return { status: "unavailable" };
 
     const r = record.report;
     if (!r || !isRanklyCertified(r)) {
@@ -537,19 +586,79 @@ export async function resolveCertificationState(
 }
 
 /**
+ * Validate one verified-sites index row WITHOUT reading the underlying
+ * audit (zero N+1 reads). Safe because every field it depends on is either
+ * immutable (scores, domain, visibility — audits are write-once and
+ * visibility is set at creation) or maintained synchronously on every
+ * certification transition (status, versions, expiry via reconcile,
+ * link-guest refresh, deletion purge), with wall-clock expiry evaluated
+ * live on every call.
+ *
+ * Fail-closed on every requirement: valid status, current versions,
+ * public visibility, unexpired retention, deterministic certificate ID,
+ * canonical domain agreement, and finite scores. Returns the public view —
+ * safe fields only — or null. The index is an optimization, never a source
+ * of trust: certificate verification itself always revalidates the audit.
+ */
+export function validateDirectoryRow(
+  row: Omit<
+    Partial<VerifiedSiteEntry>,
+    "auditId" | "domain" | "certifiedAt" | "auditCreatedAt" | "updatedAt" | "auditExpiresAtMs"
+  > & {
+    auditId?: unknown;
+    domain?: unknown;
+    certifiedAt?: unknown;
+    auditCreatedAt?: unknown;
+    updatedAt?: unknown;
+    auditExpiresAtMs?: unknown;
+  }
+): PublicCertificateView | null {
+  const auditId = typeof row.auditId === "string" ? row.auditId : "";
+  const domain = typeof row.domain === "string" ? row.domain : "";
+  if (!auditId || !domain) return null;
+  if (row.status !== "certified") return null;
+  if (row.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) return null;
+  if (row.scoreVersion !== SCORE_VERSION) return null;
+  // Retention state denormalized at reconcile time. Rows predating it are
+  // legacy — never validatable here (callers backfill them via reconcile).
+  if (!("visibility" in row) || !("auditExpiresAtMs" in row)) return null;
+  if (row.visibility !== "public") return null;
+  // Authenticated-retention audits carry null expiry (never expire); guest
+  // audits carry their exact expiresAt, evaluated against wall-clock now.
+  const expiresMs = toMs(row.auditExpiresAtMs);
+  if (row.auditExpiresAtMs !== null && (expiresMs === null || expiresMs <= Date.now())) {
+    return null;
+  }
+  if (row.certificateId !== certificateIdForAudit(auditId)) return null;
+  if (!domain.includes(".") || extractCanonicalHostname(domain) !== domain) return null;
+  for (const s of [row.overallScore, row.seoScore, row.aeoScore, row.geoScore]) {
+    if (typeof s !== "number" || !Number.isFinite(s)) return null;
+  }
+  // certifiedAt must be a real timestamp (Date, Timestamp-like, or ISO string).
+  const certifiedMs = toMs(row.certifiedAt) ?? Date.parse(String(row.certifiedAt ?? ""));
+  if (!Number.isFinite(certifiedMs)) return null;
+  return toPublicView({ ...(row as Partial<CertificationRecord>), auditId, domain });
+}
+
+/** Whether an index row predates denormalized retention state (needs backfill). */
+function isLegacyDirectoryRow(row: Partial<VerifiedSiteEntry>): boolean {
+  return !("visibility" in row) || !("auditExpiresAtMs" in row);
+}
+
+/**
  * Verified Sites directory data: currently-valid certifications only.
  *
  * This is NOT a ranking — ordering is newest certification first with a
  * deterministic domain tie-break, and no rank numbers are derived from it.
  *
- * STARVATION SAFETY: rows are revalidated (expired/deleted/mismatched rows
- * are dropped and best-effort cleaned), and revalidation happens BEFORE the
- * result is truncated. Candidates are fetched in deterministic certifiedAt
- * order page by page; invalid rows are discarded and fetching continues until
- * the requested number of VALID entries is collected or the collection is
- * exhausted — so any number of stale rows can never hide a valid row below
- * them. Only safe public fields are returned — never UIDs, emails, findings,
- * or report contents.
+ * READ EFFICIENCY (no N+1): modern rows validate purely from indexed fields
+ * (zero per-row reads). Legacy rows (predating denormalized retention) take
+ * a bounded one-time backfill through reconcile — which modernizes or
+ * invalidates them — so steady-state directory loads perform exactly one
+ * paginated index query. Starvation safety is preserved: fetching continues
+ * until the requested number of VALID entries is collected or the collection
+ * is exhausted. Only safe public fields are returned — never UIDs, emails,
+ * findings, or report contents.
  */
 export async function listVerifiedSites(limit = 50): Promise<PublicCertificateView[]> {
   const db = getAdminDb();
@@ -581,12 +690,25 @@ export async function listVerifiedSites(limit = 50): Promise<PublicCertificateVi
         const key = `${d.id}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const lb = d.data() as Partial<LeaderboardEntry>;
+        let lb = d.data() as Partial<VerifiedSiteEntry>;
         if (!lb?.auditId || lb.status !== "certified") {
           staleRefs.push(d.ref);
           continue;
         }
-        const view = await getVerifiedCertification(lb.auditId).catch(() => null);
+        if (isLegacyDirectoryRow(lb)) {
+          // One-time bounded backfill: re-reconcile modernizes the row (or
+          // invalidates it) so all later directory loads stay read-free.
+          // Fail-open — a reconcile failure drops to the slow verification.
+          await reconcileCertificationForAudit(lb.auditId).catch(() => null);
+          const fresh = await db.collection("leaderboard").doc(key).get().catch(() => null);
+          if (!fresh || !fresh.exists) continue; // invalidated during backfill
+          lb = fresh.data() as Partial<VerifiedSiteEntry>;
+          if (isLegacyDirectoryRow(lb)) {
+            staleRefs.push(d.ref);
+            continue;
+          }
+        }
+        const view = validateDirectoryRow(lb);
         if (view) {
           out.push(view);
           if (out.length >= n) break;

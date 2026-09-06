@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FirestoreUnavailableError, linkGuestAudits } from "@/lib/firebase/firestore-repo";
+import { reconcileCertificationForAudit } from "@/lib/certification/records";
 import { requireActiveUser } from "@/lib/account/guard";
 import { readGuestId } from "@/lib/auth/guest";
 
@@ -31,7 +32,20 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const linked = await linkGuestAudits(guestId, auth.ctx.uid);
+    const linkedIds: string[] = [];
+    const linked = await linkGuestAudits(guestId, auth.ctx.uid, {
+      onLinked: (auditId) => {
+        linkedIds.push(auditId);
+      },
+    });
+    // Linking lifts guest expiry, which the verified-sites index denormalizes:
+    // refresh derived certification state for every linked audit. Fail-open —
+    // reconciliation must never break linking.
+    for (const auditId of linkedIds.slice(0, 25)) {
+      await reconcileCertificationForAudit(auditId).catch((err) =>
+        console.error("[POST /api/audits/link-guest] post-link reconcile failed:", err instanceof Error ? err.message : err)
+      );
+    }
     return NextResponse.json({ success: true, linked }, { status: 200 });
   } catch (err) {
     if (err instanceof FirestoreUnavailableError) {

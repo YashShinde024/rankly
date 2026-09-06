@@ -136,6 +136,7 @@ vi.mock("@/lib/firebase/firestore-repo", () => ({
     visibility: "public",
     createdAtMs: Date.now(),
     updatedAtMs: Date.now(),
+    expiresAtMs: null,
   })),
   saveAuditToFirestore: vi.fn(async () => {}),
   recordDomainAuditInFirestore: vi.fn(async () => {}),

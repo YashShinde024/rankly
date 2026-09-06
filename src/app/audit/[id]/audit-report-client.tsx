@@ -309,7 +309,16 @@ export function AuditReportClient({ auditId, variant }: Props) {
         <ExecutiveSummarySection report={report} />
         <div className="flex flex-wrap items-start gap-6">
           <ConfidenceBadge confidence={report.auditConfidence} />
-          <ScoreCeilingBanner ceilings={report.scoreCeilings} rawPillarScores={report.rawPillarScores} />
+          <ScoreCeilingBanner
+            ceilings={report.scoreCeilings}
+            rawPillarScores={report.rawPillarScores}
+            finals={{
+              seo: report.pillars.seo.score,
+              aeo: report.pillars.aeo.score,
+              geo: report.pillars.geo.score,
+              overall: report.overallScore,
+            }}
+          />
         </div>
       </div>
 

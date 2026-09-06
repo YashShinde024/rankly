@@ -33,6 +33,7 @@ import {
   reconcileCertificationForAudit,
   resolveCertificationState,
   listVerifiedSites,
+  validateDirectoryRow,
 } from "@/lib/certification/records";
 import { DEMO_AUDIT } from "../src/lib/demo-data";
 import type { SeoAuditReport } from "@/types/audit";
@@ -137,14 +138,38 @@ describe("verified-sites listing", () => {
     expect(entries.map((e) => e.domain)).toEqual(["ok.test"]);
   });
 
-  it("drops rows whose audits vanished and never fails the list", async () => {
+  it("drops rows whose denormalized expiry has passed (TTL path) without reading the audit", async () => {
     const id = seedAudit(nextId(), "gone.test", 99);
     await reconcileCertificationForAudit(id);
-    db._store.delete(`audits/${id}`);
-    const entries = await listVerifiedSites(50);
-    expect(entries).toEqual([]);
+    expect(await listVerifiedSites(50)).toHaveLength(1);
+    // Simulate wall-clock advance past the denormalized retention deadline:
+    // the directory excludes the row via pure index validation — and cleans it.
+    const row = db._store.get("leaderboard/gone.test")!;
+    (row.data as Record<string, unknown>).auditExpiresAtMs = NOW - 1000;
+    expect(await listVerifiedSites(50)).toEqual([]);
     const rec = db._store.get("leaderboard/gone.test");
     expect(rec == null || rec.exists === false).toBe(true);
+  });
+
+  it("duplicate domains cannot create duplicate directory entries", async () => {
+    const first = seedAudit(nextId(), "dup.test", 98, { createdAtMs: NOW });
+    await reconcileCertificationForAudit(first);
+    const second = seedAudit(nextId(), "dup.test", 99, { createdAtMs: NOW + 5000 });
+    await reconcileCertificationForAudit(second);
+    const entries = await listVerifiedSites(50);
+    expect(entries.filter((e) => e.domain === "dup.test")).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ domain: "dup.test", overallScore: 99 });
+  });
+
+  it("purges rows for hard-deleted audits on next reconcile (no orphaned rows)", async () => {
+    const id = seedAudit(nextId(), "purged.test", 99);
+    await reconcileCertificationForAudit(id);
+    expect(await listVerifiedSites(50)).toHaveLength(1);
+    db._store.delete(`audits/${id}`);
+    // Out-of-band deletion is reconciled explicitly (the same path account
+    // cleanup uses) — the directory never serves the orphan afterwards.
+    await reconcileCertificationForAudit(id);
+    expect(await listVerifiedSites(50)).toEqual([]);
   });
 
   it("returns [] without a database instead of throwing", async () => {
@@ -206,6 +231,45 @@ describe("verified-sites listing", () => {
     (rec.data as Record<string, unknown>).verificationVersion = "3";
     (rec.data as Record<string, unknown>).certificateId = "RKL-CERT-DEADBEEF";
     expect((await resolveCertificationState(id)).status).toBe("unavailable");
+  });
+});
+
+describe("validateDirectoryRow: pure index validation", () => {
+  const baseRow = () => ({
+    certificateId: certificateIdForAudit("RKL-AAAAAAAAAAAAAAAA"),
+    domain: "pure.test",
+    auditId: "RKL-AAAAAAAAAAAAAAAA",
+    overallScore: 99,
+    seoScore: 99,
+    aeoScore: 98,
+    geoScore: 100,
+    confidencePercent: 100,
+    certifiedAt: new Date(NOW).toISOString(),
+    auditCreatedAt: new Date(NOW),
+    updatedAt: new Date(NOW),
+    status: "certified" as const,
+    scoreVersion: "3",
+    verificationVersion: "3",
+    visibility: "public" as const,
+    auditExpiresAtMs: null,
+  });
+
+  it("accepts a well-formed modern row", () => {
+    expect(validateDirectoryRow(baseRow())?.domain).toBe("pure.test");
+  });
+
+  it("rejects forged IDs, wrong visibility, stale versions, bad domains, bad scores", () => {
+    expect(validateDirectoryRow({ ...baseRow(), certificateId: "RKL-CERT-DEADBEEF" })).toBeNull();
+    expect(validateDirectoryRow({ ...baseRow(), visibility: "private" as never })).toBeNull();
+    expect(validateDirectoryRow({ ...baseRow(), scoreVersion: "2" })).toBeNull();
+    expect(validateDirectoryRow({ ...baseRow(), verificationVersion: "2" })).toBeNull();
+    expect(validateDirectoryRow({ ...baseRow(), domain: "not a domain" })).toBeNull();
+    expect(validateDirectoryRow({ ...baseRow(), overallScore: Number.NaN })).toBeNull();
+    expect(validateDirectoryRow({ ...baseRow(), status: "superseded" as never })).toBeNull();
+    expect(validateDirectoryRow({ ...baseRow(), auditExpiresAtMs: NOW - 1000 })).toBeNull();
+    const { visibility, ...legacy } = baseRow() as Record<string, unknown>;
+    void visibility;
+    expect(validateDirectoryRow(legacy)).toBeNull();
   });
 });
 

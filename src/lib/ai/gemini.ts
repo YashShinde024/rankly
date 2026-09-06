@@ -36,8 +36,16 @@ export function generateDeterministicAiFallback(
   if (passed.some((c) => c.id === "tech-https")) {
     strengths.push("Secure SSL/TLS encryption enforced across website traffic.");
   }
+  // Speed may only be praised when the response-time check itself passes.
+  // Praising "fast response" from the HTTP-status check alone contradicts a
+  // failing/slow tech-response-time measurement (e.g. cold-start latency).
   if (passed.some((c) => c.id === "tech-status")) {
-    strengths.push("Fast server response with standard HTTP 200 OK status.");
+    const responseTime = checks.find((c) => c.id === "tech-response-time");
+    if (!responseTime || responseTime.status === "pass") {
+      strengths.push("Fast server response with standard HTTP 200 OK status.");
+    } else {
+      strengths.push("Server returns standard HTTP 200 OK status.");
+    }
   }
   if (passed.some((c) => c.id === "onpage-title")) {
     strengths.push("Primary title tag is concise and search-engine compliant.");

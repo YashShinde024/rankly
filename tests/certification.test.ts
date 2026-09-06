@@ -30,7 +30,7 @@ import { isRanklyCertified as pdfIsRanklyCertified } from "@/lib/pdf/generate-pd
 import {
   reconcileCertificationForAudit,
   getVerifiedCertification,
-  leaderboardDocIdForDomain,
+  verifiedSiteDocIdForDomain,
   certificateIdForAudit,
 } from "@/lib/certification/records";
 import { DEMO_AUDIT } from "../src/lib/demo-data";
@@ -268,7 +268,7 @@ describe("certification eligibility (rubric v3 multi-gate)", () => {
 });
 
 describe("certification persistence integrity", () => {
-  it("a fully gate-passing public audit creates certification + leaderboard row with certificate ID and safe fields", async () => {
+  it("a fully gate-passing public audit creates certification + verified-sites row with certificate ID and safe fields", async () => {
     seedAudit(ID1);
     const res = await reconcileCertificationForAudit(ID1);
     expect(res.action).toBe("certified");
@@ -419,10 +419,10 @@ describe("certification persistence integrity", () => {
     expectGone(`leaderboard/${DOMAIN}`);
   });
 
-  it("leaderboard doc IDs are deterministic per domain", () => {
-    expect(leaderboardDocIdForDomain("Example.COM")).toBe("example.com");
-    expect(leaderboardDocIdForDomain("")).toBeNull();
-    expect(leaderboardDocIdForDomain("a/b")).toBeNull();
+  it("verified-sites doc IDs are deterministic per domain", () => {
+    expect(verifiedSiteDocIdForDomain("Example.COM")).toBe("example.com");
+    expect(verifiedSiteDocIdForDomain("")).toBeNull();
+    expect(verifiedSiteDocIdForDomain("a/b")).toBeNull();
   });
 });
 

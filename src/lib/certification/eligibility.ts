@@ -18,6 +18,14 @@ import { SCORE_VERSION } from "@/lib/seo/scorer";
  *   F) no active score ceiling         (scoreCeilings empty)
  *   G) scoreVersion === current rubric (older rubrics can never certify)
  *
+ * STATUS vs SEVERITY (deliberate, kept distinct everywhere):
+ *   status  = check outcome: pass | warning | error.
+ *   severity = impact tier: info | low | medium | high | critical.
+ *   A check with status "error" is certification-critical REGARDLESS of its
+ *   severity — even a high-severity error blocks certification. Severity only
+ *   ranks impact (gates, priorities, display). Report UIs must render both
+ *   facets (e.g. "Error · high severity"), never collapse them.
+ *
  * All comparisons are exact — no rounding is applied before any gate:
  *   98 qualifies (when gates pass) · 97.9 does not · 95 does not.
  *

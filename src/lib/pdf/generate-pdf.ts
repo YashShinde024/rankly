@@ -194,7 +194,8 @@ function buildScoreOverview(report: SeoAuditReport): string {
   ];
   const ceilings: ScoreCeiling[] = report.scoreCeilings ?? [];
   const raw = report.rawPillarScores;
-  const bd = report.scoreBreakdown;
+  const accounting = report.scoreAccounting;
+  const breakdown = report.pillarBreakdown;
   const deductions = report.scoreDeductions ?? [];
 
   let html =
@@ -202,7 +203,7 @@ function buildScoreOverview(report: SeoAuditReport): string {
     `<div class="score-overview"><div><div class="brand-sub caps">OVERALL SCORE</div>` +
     `<div class="score-big">${num(report.overallScore)}<span class="score-den">/100</span></div></div>` +
     `<div class="score-meta"><div>Status: <strong>${text(report.scoreInterpretation)}</strong> · Page type: <strong>${text(report.pageType ?? "—")}</strong></div>` +
-    `<div>Critical: <strong>${num(report.summary?.criticalCount)}</strong> · Warnings: <strong>${num(report.summary?.warningCount)}</strong> · Passed: <strong>${num(report.summary?.passedCount)}</strong></div>` +
+    `<div>Errors: <strong>${num(report.summary?.criticalCount)}</strong> · Warnings: <strong>${num(report.summary?.warningCount)}</strong> · Passed: <strong>${num(report.summary?.passedCount)}</strong></div>` +
     `<div>Analyzed <strong>${text(report.formattedDate)}</strong> · Target: <strong class="wrap">${text(report.url)}</strong></div></div></div>`;
 
   html += `<div class="pillars-grid">` + pillars.map((p) => {
@@ -221,12 +222,24 @@ function buildScoreOverview(report: SeoAuditReport): string {
 
   if (ceilings.length > 0) {
     html +=
-      `<div class="warn-box"><div class="subhead">Score ceilings applied</div><ul class="bullets">` +
+      `<div class="warn-box"><div class="subhead">Score ceilings and overall gates applied</div><ul class="bullets">` +
       ceilings.map((c) => {
-        const rawVal = raw ? raw[c.pillar.toLowerCase() as "seo" | "aeo" | "geo"] : undefined;
+        const isOverall = c.pillar === "Overall";
+        const rawVal = !isOverall && raw ? raw[c.pillar.toLowerCase() as "seo" | "aeo" | "geo"] : undefined;
+        // Canonical finals straight from the engine — never recomputed here.
+        const finalVal = isOverall
+          ? report.overallScore
+          : breakdown
+            ? breakdown[c.pillar.toLowerCase() as "seo" | "aeo" | "geo"]?.final
+            : undefined;
+        const label = isOverall ? "Overall score" : text(c.pillar);
         return (
-          `<li><strong>${text(c.pillar)}</strong> capped at <strong>${num(c.ceiling)}</strong> — ${text(c.reason)}` +
-          (typeof rawVal === "number" ? ` <span class="muted">(raw ${rawVal} · final ${Math.min(rawVal, c.ceiling)})</span>` : "") +
+          `<li><strong>${label}</strong> capped at <strong>${num(c.ceiling)}</strong> — ${text(c.reason)}` +
+          (typeof rawVal === "number" && typeof finalVal === "number"
+            ? ` <span class="muted">(raw ${rawVal} · final ${finalVal})</span>`
+            : typeof finalVal === "number"
+              ? ` <span class="muted">(final ${finalVal})</span>`
+              : "") +
           ` <span class="muted">[${text(c.code)}]</span></li>`
         );
       }).join("") + `</ul></div>`;
@@ -234,21 +247,37 @@ function buildScoreOverview(report: SeoAuditReport): string {
     html += `<div class="note-box"><span class="muted">No score ceilings applied. Raw pillar scores — SEO ${num(raw.seo)} · AEO ${num(raw.aeo)} · GEO ${num(raw.geo)}.</span></div>`;
   }
 
-  if (bd) {
-    const rows: Array<{ label: string; earned: unknown; max: unknown; share: string }> = [
-      { label: "Technical SEO", earned: bd.technical?.earned, max: bd.technical?.max, share: "Weight 30%" },
-      { label: "On-page SEO", earned: bd.onpage?.earned, max: bd.onpage?.max, share: "Weight 30%" },
-      { label: "Content structure", earned: bd.content?.earned, max: bd.content?.max, share: "Weight 20%" },
-      { label: "Metadata & social", earned: bd.social?.earned, max: bd.social?.max, share: "Weight 10%" },
-      { label: "Accessibility", earned: bd.accessibility?.earned, max: bd.accessibility?.max, share: "Weight 10%" },
+  // Canonical v3 pillar rows (earned/max) plus the engine accounting line
+  // (raw → unearned → ceilings → final). No rescaling, no invented scores.
+  if (breakdown) {
+    const pillarRows: Array<{ label: string; rows: Array<{ label: string; earned: number; max: number }> }> = [
+      { label: "Search (SEO)", rows: breakdown.seo.rows },
+      { label: "Answers (AEO)", rows: breakdown.aeo.rows },
+      { label: "Generative (GEO)", rows: breakdown.geo.rows },
     ];
-    html +=
-      `<div class="subhead">How the SEO foundation score was earned</div>` +
-      `<table class="data-table"><thead><tr><th>Component</th><th>Earned</th><th>Maximum</th><th>Share</th></tr></thead><tbody>` +
-      rows.map((r) =>
-        `<tr><td>${text(r.label)}</td><td class="mono">${num(r.earned)}</td><td class="mono">${num(r.max)}</td><td class="muted">${text(r.share)}</td></tr>`).join("") +
-      `<tr class="total-row"><td>Total SEO foundation</td><td class="mono">${num(bd.totalSeo?.earned)}</td><td class="mono">${num(bd.totalSeo?.max)}</td><td></td></tr>` +
-      `</tbody></table>`;
+    html += `<div class="subhead">How each pillar score was earned</div>`;
+    for (const p of pillarRows) {
+      html +=
+        `<table class="data-table"><thead><tr><th>${text(p.label)}</th><th>Earned</th><th>Maximum</th></tr></thead><tbody>` +
+        p.rows.map((r) =>
+          `<tr><td>${text(r.label)}</td><td class="mono">${num(r.earned)}</td><td class="mono">${num(r.max)}</td></tr>`).join("") +
+        `</tbody></table>`;
+    }
+    if (accounting) {
+      const acctLine = (name: string, a: { raw: number; unearnedTotal: number; ceilings: Array<{ code: string; ceiling: number }>; final: number }) =>
+        `<div class="muted small">${text(name)}: raw ${num(a.raw)} · unearned −${num(a.unearnedTotal)}` +
+        (a.ceilings.length > 0
+          ? ` · ${a.ceilings.map((c) => `ceiling max ${num(c.ceiling)} [${text(c.code)}]`).join("; ")}`
+          : " · no ceilings") +
+        ` · final ${num(a.final)}</div>`;
+      html +=
+        acctLine("SEO", accounting.seo) + acctLine("AEO", accounting.aeo) + acctLine("GEO", accounting.geo) +
+        `<div class="muted small">Overall: weighted ${num(accounting.overall.weighted)}` +
+        (accounting.overall.gates.length > 0
+          ? ` · ${accounting.overall.gates.map((g) => `gate cap ${num(g.cap)} [${text(g.code)}]`).join("; ")}`
+          : " · no gates") +
+        ` · final ${num(accounting.overall.final)}</div>`;
+    }
   }
 
   if (deductions.length > 0) {

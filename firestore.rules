@@ -77,9 +77,10 @@ service cloud.firestore {
 
     // ---- leaderboard/{domain} -------------------------------------------
     // One canonical public row per certified domain (safe summary fields
-    // only). Server-only writes; public reads go through API routes and
-    // server pages, never direct client access (prevents enumeration and
-    // guarantees every displayed row was revalidated).
+    // only; storage backing the Verified Sites directory). Server-only
+    // writes; public reads go through API routes and server pages, never
+    // direct client access (prevents enumeration and guarantees every
+    // displayed row was server-validated).
     match /leaderboard/{domain} {
       allow read, write: if false;
     }

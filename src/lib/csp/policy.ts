@@ -21,8 +21,10 @@
  * RESOURCE ORIGINS:
  * `default-src 'self'` deliberately provides a restrictive baseline. The
  * handful of cross-origin resources Rankly itself uses are enumerated below:
- * Firebase Auth's documented identity/token APIs and auth relay, and Google
- * provider avatars/favicons. Firebase client Firestore is not used by the
+ * Firebase Auth's documented identity/token APIs and auth relay.
+ * No Google image origins remain allowlisted: provider avatars never render
+ * (custom uploads or deterministic initials) and the onboarding favicon is
+ * a local monogram. Firebase client Firestore is not used by the
  * UI (all report reads go through Rankly APIs), so it is intentionally not
  * included.
  *
@@ -51,12 +53,6 @@ export const FIREBASE_AUTH_FRAME_ORIGINS = [
   // override NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN must add that exact origin here
   // as part of the deployment configuration review.
   "https://rankly-752d1.firebaseapp.com",
-] as const;
-
-export const GOOGLE_IMAGE_ORIGINS = [
-  // Firebase Google-provider photo URLs and the onboarding favicon preview.
-  "https://lh3.googleusercontent.com",
-  "https://www.google.com",
 ] as const;
 
 /** Request header Proxy uses to hand the nonce to server components. */
@@ -88,7 +84,10 @@ export function buildContentSecurityPolicy(nonce: string, isDev: boolean): strin
     // require 'unsafe-inline' for styles. Only script-src is nonce-gated.
     "style-src 'self' 'unsafe-inline'",
     `connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")}`,
-    `img-src 'self' blob: data: ${GOOGLE_IMAGE_ORIGINS.join(" ")}`,
+    // No third-party image origins: avatars are custom uploads served through
+    // the authenticated proxy (blob:/object-URL at runtime) or deterministic
+    // initials (no image at all); the onboarding favicon is a local monogram.
+    `img-src 'self' blob: data:`,
     "font-src 'self'",
     `frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")}`,
     "worker-src 'self' blob:",

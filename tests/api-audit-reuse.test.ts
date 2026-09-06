@@ -223,13 +223,14 @@ beforeEach(() => {
   } as never);
   // Read-back echo: whatever auditId is requested resolves as the saved copy
   // (scores come from the mocked scorer, so persistence verification passes).
-  vi.mocked(getAuditFromFirestore).mockImplementation(async (id: string) => ({
-    report: { id, domain: "example.com", overallScore: DEMO_OVERALL } as never,
-    userId: null,
-    visibility: "public",
-    createdAtMs: Date.now(),
-    updatedAtMs: Date.now(),
-  }));
+    vi.mocked(getAuditFromFirestore).mockImplementation(async (id: string) => ({
+      report: { id, domain: "example.com", overallScore: DEMO_OVERALL } as never,
+      userId: null,
+      visibility: "public",
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+      expiresAtMs: null,
+    }));
 });
 
 describe("POST /api/audit — Firestore-first decision & guest accounting", () => {
@@ -247,6 +248,7 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
       visibility: "public",
       createdAtMs: now - 60 * 60 * 1000,
       updatedAtMs: now - 60 * 60 * 1000,
+      expiresAtMs: null,
     });
 
     const res = await POST(auditReq({ url: "https://example.com" }));
@@ -282,6 +284,7 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
       visibility: "public",
       createdAtMs: Date.now(),
       updatedAtMs: Date.now(),
+      expiresAtMs: null,
     }));
 
     const res = await POST(auditReq({ url: "https://example.com" }));
@@ -310,6 +313,7 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
           visibility: "private",
           createdAtMs: now,
           updatedAtMs: now,
+          expiresAtMs: null,
         };
       }
       return {
@@ -318,6 +322,7 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
         visibility: "public",
         createdAtMs: Date.now(),
         updatedAtMs: Date.now(),
+        expiresAtMs: null,
       };
     });
     vi.mocked(tryClaimDomainCooldown).mockResolvedValue({ claimed: true, previous: null });
@@ -345,6 +350,7 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
       visibility: "public",
       createdAtMs: Date.now(),
       updatedAtMs: Date.now(),
+      expiresAtMs: null,
     }));
 
     await POST(auditReq({ url: "https://example.com" }));
