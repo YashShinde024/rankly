@@ -1,7 +1,6 @@
 "use client";
 
-import React from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import React, { useEffect, useRef, useState } from "react";
 
 interface RevealProps {
   children: React.ReactNode;
@@ -11,23 +10,39 @@ interface RevealProps {
 }
 
 /**
- * Scroll-triggered fade + rise reveal. Respects prefers-reduced-motion.
- * Client component wrapper safe to use around server components.
+ * Scroll-triggered fade + rise reveal WITHOUT an animation library.
+ * IntersectionObserver adds `.is-visible`; CSS transitions do the rest.
+ * Content stays in the DOM (SEO-visible HTML); reduced-motion shows it
+ * statically via CSS. Same component API as the previous implementation.
  */
 export function Reveal({ children, delay = 0, y = 24, className }: RevealProps) {
-  const reduce = useReducedMotion();
+  const ref = useRef<HTMLDivElement>(null);
+  // Environments without IntersectionObserver reveal immediately.
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
 
-  if (reduce) return <div className={className}>{children}</div>;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "0px 0px -80px 0px", threshold: 0 }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   return (
-    <motion.div
-      className={className}
-      initial={{ opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-80px" }}
-      transition={{ duration: 0.55, delay, ease: [0.21, 0.47, 0.32, 0.98] }}
+    <div
+      ref={ref}
+      className={`rkl-reveal${visible ? " is-visible" : ""}${className ? ` ${className}` : ""}`}
+      style={{ "--reveal-y": `${y}px`, transitionDelay: `${delay}s` } as React.CSSProperties}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }

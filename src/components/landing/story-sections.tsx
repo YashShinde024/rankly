@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { usePrefersReducedMotion } from "@/components/ui/use-prefers-reduced-motion";
 import { ArrowRight, AlertCircle, ShieldCheck, HelpCircle } from "lucide-react";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { Reveal } from "@/components/ui/reveal";
@@ -110,7 +110,6 @@ const PILLAR_COPY: Record<
 const SAMPLE = { overall: 87, seo: 92, aeo: 84, geo: 81 };
 
 export function ReportExplorer() {
-  const reduce = useReducedMotion();
   const [tab, setTab] = useState<ExplorerTab>("overview");
 
   return (
@@ -148,34 +147,18 @@ export function ReportExplorer() {
                 aria-selected={tab === t.id}
                 onClick={() => setTab(t.id)}
                 className={`relative px-4 sm:px-5 py-2.5 min-h-[44px] text-xs font-mono uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer ${
-                  tab === t.id ? "text-white" : "text-[#66666E] hover:text-[#121214]"
+                  tab === t.id ? "bg-[#121214] text-white" : "text-[#66666E] hover:text-[#121214]"
                 }`}
               >
-                {tab === t.id && !reduce && (
-                  <motion.span
-                    layoutId="explorer-pill"
-                    className="absolute inset-0 bg-[#121214]"
-                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                  />
-                )}
-                {tab === t.id && reduce && <span className="absolute inset-0 bg-[#121214]" />}
                 <span className="relative">{t.label}</span>
               </button>
             ))}
           </div>
 
-          {/* Panel */}
+          {/* Panel — keyed remount with an enter-only CSS animation. */}
           <div className="mt-6 border border-[#EFEFEA] bg-white relative overflow-hidden min-h-[340px]">
             <span aria-hidden="true" className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-70" />
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={tab}
-                initial={reduce ? false : { opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduce ? undefined : { opacity: 0, y: -8 }}
-                transition={{ duration: 0.24, ease: "easeOut" }}
-                className="p-6 sm:p-10"
-              >
+            <div key={tab} className="rkl-panel-in p-6 sm:p-10">
                 {(tab === "overview" || tab === "seo" || tab === "aeo" || tab === "geo") && (
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-10">
                     <div className="md:col-span-5">
@@ -209,10 +192,10 @@ export function ReportExplorer() {
                             (tab === "aeo" && i === 1) ||
                             (tab === "geo" && i === 2));
                         return (
-                          <motion.div
+                          <div
                             key={label}
-                            animate={{ opacity: isActive || tab === "overview" ? 1 : 0.35 }}
-                            transition={{ duration: 0.25 }}
+                            style={{ opacity: isActive || tab === "overview" ? 1 : 0.35 }}
+                            className="transition-opacity duration-300"
                           >
                             <div className="flex items-baseline justify-between mb-1.5">
                               <span
@@ -236,7 +219,7 @@ export function ReportExplorer() {
                                 style={{ width: `${v}%` }}
                               />
                             </div>
-                          </motion.div>
+                          </div>
                         );
                       })}
                     </div>
@@ -296,8 +279,7 @@ export function ReportExplorer() {
                     </Link>
                   </div>
                 )}
-              </motion.div>
-            </AnimatePresence>
+              </div>
           </div>
         </Reveal>
       </div>
@@ -374,7 +356,7 @@ const MEET = [
 ];
 
 export function MeetRankly() {
-  const reduce = useReducedMotion();
+  const reduce = usePrefersReducedMotion();
   const [active, setActive] = useState(0);
   return (
     <section className="border-t border-[#EFEFEA] py-16 sm:py-28 bg-white">
@@ -431,23 +413,14 @@ export function MeetRankly() {
           <Reveal delay={0.06} className="lg:col-span-7">
             <div className="border border-[#EFEFEA] bg-[#FCFCFB] relative overflow-hidden min-h-[220px]">
               <span aria-hidden="true" className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-70" />
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={active}
-                  initial={reduce ? false : { opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={reduce ? undefined : { opacity: 0, y: -8 }}
-                  transition={{ duration: 0.24, ease: "easeOut" }}
-                  className="p-8 sm:p-10"
-                >
+              <div key={active} className="rkl-panel-in p-8 sm:p-10">
                   <span className="font-mono text-[10px] uppercase tracking-widest text-[#9E9EA4] block">
                     {MEET[active].label}
                   </span>
                   <p className="mt-3 text-base sm:text-lg font-light text-[#121214] leading-snug max-w-md">
                     {MEET[active].text}
                   </p>
-                </motion.div>
-              </AnimatePresence>
+                </div>
             </div>
           </Reveal>
         </div>
@@ -480,7 +453,7 @@ const PRINCIPLES = [
 ];
 
 export function OutcomesSection() {
-  const reduce = useReducedMotion();
+  const reduce = usePrefersReducedMotion();
   const [active, setActive] = useState(0);
   return (
     <section className="border-t border-[#EFEFEA] py-16 sm:py-28">
@@ -530,14 +503,7 @@ export function OutcomesSection() {
           <Reveal delay={0.06} className="lg:col-span-6 lg:sticky lg:top-24">
             <div className="border border-[#EFEFEA] bg-white p-8 relative overflow-hidden min-h-[260px]">
               <span aria-hidden="true" className="absolute top-0 left-0 right-0 h-[2px] spectrum-line opacity-70" />
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={active}
-                  initial={reduce ? false : { opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={reduce ? undefined : { opacity: 0, y: -8 }}
-                  transition={{ duration: 0.24, ease: "easeOut" }}
-                >
+              <div key={active} className="rkl-panel-in">
                   <h3 className="text-lg font-light text-[#121214]">{PRINCIPLES[active].headline}</h3>
                   <p className="mt-2.5 text-xs text-[#66666E] leading-relaxed max-w-sm">
                     {PRINCIPLES[active].text}
@@ -552,8 +518,7 @@ export function OutcomesSection() {
                       </span>
                     ))}
                   </div>
-                </motion.div>
-              </AnimatePresence>
+                </div>
             </div>
           </Reveal>
         </div>

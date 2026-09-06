@@ -30,6 +30,7 @@ import { cacheAuditReport } from "@/lib/client/audit-cache";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { PhotoCropDialog } from "@/components/auth/photo-crop-dialog";
 import { PrivateAvatar } from "@/components/auth/private-avatar";
+import { initialsFor } from "@/lib/photo/display-photo";
 import { MAX_PHOTO_BYTES } from "@/lib/photo/constants";
 import { photoErrorMessage } from "@/lib/photo/error-message";
 
@@ -140,21 +141,18 @@ function queueDraft(body: Record<string, unknown>): Promise<boolean> {
   return task;
 }
 
-/** Favicon with graceful fallback; remounts (keyed) per hostname. */
+/** Deterministic local site monogram — no third-party favicon service, no
+ *  extra network request, no onboarding slowdown. Initial letter of the
+ *  hostname in a neutral tile; identical input always renders identically. */
 function SiteFavicon({ hostname }: { hostname: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return <Globe className="h-5 w-5 text-[#8C8C94]" aria-hidden="true" />;
+  const letter = (hostname.trim().charAt(0) || "?").toUpperCase();
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=64`}
-      alt=""
-      width={28}
-      height={28}
-      loading="lazy"
-      onError={() => setFailed(true)}
-      className="h-7 w-7"
-    />
+    <span
+      aria-hidden="true"
+      className="flex h-7 w-7 items-center justify-center border border-[#E7E7E2] bg-[#FCFCFA] font-mono text-sm font-semibold text-[#121214]"
+    >
+      {letter}
+    </span>
   );
 }
 
@@ -839,6 +837,11 @@ export function OnboardingExperience({ initial }: OnboardingExperienceProps) {
                     width={64}
                     height={64}
                     className="h-16 w-16 rounded-full object-cover border border-[#E7E7E2]"
+                    fallback={
+                      <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#121214] text-white text-xl font-mono font-semibold">
+                        {initialsFor(userName || null, null)}
+                      </span>
+                    }
                   />
                   <div className="flex flex-wrap items-center gap-2">
                     <label className="inline-flex items-center gap-1.5 min-h-[44px] px-3 border border-[#D4D4D0] bg-white text-xs font-medium text-[#121214] hover:border-[#B9B9B4] cursor-pointer transition-colors">

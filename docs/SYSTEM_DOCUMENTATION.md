@@ -264,7 +264,7 @@ firestore/
 │   └── {auditId}                  # One record per QUALIFYING public audit
 │       ├── domain, auditId, overallScore, seoScore, aeoScore, geoScore
 │       ├── confidencePercent, certifiedAt, auditCreatedAt, updatedAt
-│       └── status: "certified" | "superseded", verificationVersion: "1"
+│       └── status: "certified" | "superseded", verificationVersion: "3"
 │
 ├── leaderboard/
 │   └── {domain}                   # ONE canonical row per certified domain
@@ -527,13 +527,13 @@ Foundational failures cap pillars exactly as before (noindex → SEO ≤ 40, ser
 
 A score of 100 therefore means: every scored signal passed, every applicable quality gate cleared, no ceiling applied, and complete evidence. Milestone bands ("what prevented 90/95/98/100") are derived deterministically (`milestones`) and rendered in the web report and PDF.
 
-### 14.3 Persistence, leaderboard & verification
+### 14.3 Persistence, verification & Verified Sites
 
 - `certifications/{auditId}` — one record per qualifying audit (deterministic ID ⇒ idempotent), holding only public summary metadata: `certificateId` (`RKL-CERT-XXXXXXXX`, deterministic per audit, immutable after issuance), domain, scores, confidence, timestamps, `status` (`certified` | `superseded`), `scoreVersion: "3"`, `verificationVersion: "3"`. No PII, tokens, findings, or report contents.
-- `leaderboard/{domain}` — one canonical row per certified domain. Retrieval is starvation-safe: candidates are fetched in deterministic score order page by page, revalidated, and fetching continues until the requested number of VALID entries is collected or the collection is exhausted — stale top-ranked rows can never hide valid lower rows. Final order is deterministic (overall, seo, aeo, geo DESC, certifiedAt ASC, domain ASC). A newer qualifying audit updates the row and supersedes the old record; a newer failing public audit removes the row and supersedes the record; private audits never touch certification state. Account-deletion cleanup purges rows tied to destroyed audits, so no orphaned valid-looking certification survives.
+- `leaderboard/{domain}` — one canonical row per certified domain (storage backing the `/verified` directory; the name is a storage detail, never a user-facing ranking). Retrieval is starvation-safe: candidates are fetched in deterministic certifiedAt order page by page, revalidated, and fetching continues until the requested number of VALID entries is collected or the collection is exhausted — stale rows can never hide valid rows below them. Final directory order is non-competitive: newest certification first, domain ascending tie-break. A newer qualifying audit updates the row and supersedes the old record; a newer failing public audit removes the row and supersedes the record; private audits never touch certification state. Account-deletion cleanup purges rows tied to destroyed audits, so no orphaned valid-looking certification survives.
 - Creation happens server-side in the audit-completion path from the authoritative stored audit (fail-open: it can never break an audit). No endpoint accepts a client-submitted score.
-- Every display (`/certificate/[id]`, `/certificate/[id]/print`, `/api/certificates/[id]`, `/api/leaderboard`, `/leaderboard`) revalidates against the authoritative chain: record exists + `certified`, current `verificationVersion` AND current `scoreVersion` (missing/stale versions fail closed — no legacy fallbacks), stored certificate ID equals the deterministic ID for the audit, audit exists + public + unexpired, stored domain/scores/confidence match the authoritative audit exactly, and the authoritative report still passes the canonical eligibility helper. Firestore rules deny all client access to both collections; all reads/writes use the Admin SDK.
-- `/leaderboard` is publicly reachable (navbar, footer, sitemap, canonical metadata) and requires no authentication.
+- Every display (`/certificate/[id]`, `/certificate/[id]/print`, `/api/certificates/[id]`, `/api/verified`, `/verified`) revalidates against the authoritative chain: record exists + `certified`, current `verificationVersion` AND current `scoreVersion` (missing/stale versions fail closed — no legacy fallbacks), stored certificate ID equals the deterministic ID for the audit, audit exists + public + unexpired, stored domain/scores/confidence match the authoritative audit exactly, and the authoritative report still passes the canonical eligibility helper. Firestore rules deny all client access to both collections; all reads/writes use the Admin SDK.
+- `/verified` (Verified Sites directory) and `GET /api/verified` are publicly reachable (navbar, footer, sitemap, canonical metadata) and require no authentication. `/leaderboard` permanently redirects to `/verified`; the ranking product, its page, and its API were removed.
 
 Certification means the website met every gate under the measured deterministic rubric. It does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.
 

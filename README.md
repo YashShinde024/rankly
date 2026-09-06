@@ -197,7 +197,7 @@ Rankly issues a real certificate document, not just a badge:
 - **API**: `GET /api/certificates/[id]` returns safe public fields (certificateId, scores, status, versions) or an indistinguishable 404.
 - **Badge Endpoint**: `GET /api/badge/[id].svg` (or `/api/badge/[id]`) returns a live, server-rendered SVG with bounded cache headers (`max-age=3600, s-maxage=3600, stale-while-revalidate=86400` when valid; `max-age=300` when invalid). Cryptographically backed by HMAC-SHA256 signature (`badgeVersion: "1"`); `BADGE_SIGNING_SECRET` is mandatory in production and verification is timing-safe.
 
-Certification state is persisted server-side (`certifications/{auditId}`, one canonical `leaderboard/{domain}` row per domain) from the authoritative stored audit only — clients can never submit a score. Every display revalidates against the authoritative chain: record exists + certified, current `scoreVersion` (`"3"`) and `verificationVersion` (`"3"`) with no legacy fallbacks, deterministic certificate ID match, audit unexpired and public, stored domain/scores/confidence matching the authoritative audit, and the authoritative report still satisfying every gate. Leaderboard retrieval is starvation-safe (paginated revalidation until the requested valid count or exhaustion). A newer public audit that no longer qualifies **supersedes** the old certificate and removes its leaderboard row; superseded records remain internally auditable but stop verifying. Browse current holders at `/leaderboard` (safe summary fields only — private reports never appear).
+Certification state is persisted server-side (`certifications/{auditId}`, one canonical `leaderboard/{domain}` row per domain — the storage backing the Verified Sites directory) from the authoritative stored audit only — clients can never submit a score. Every display revalidates against the authoritative chain: record exists + certified, current `scoreVersion` (`"3"`) and `verificationVersion` (`"3"`) with no legacy fallbacks, deterministic certificate ID match, audit unexpired and public, stored domain/scores/confidence matching the authoritative audit, and the authoritative report still satisfying every gate. Verified-sites retrieval is starvation-safe (paginated revalidation until the requested valid count or exhaustion) and non-competitive (newest certification first, domain tie-break — no ranks). A newer public audit that no longer qualifies **supersedes** the old certificate and removes its directory row; superseded records remain internally auditable but stop verifying. Browse current holders at `/verified` (safe summary fields only — private reports never appear).
 
 ### Scoring rubric v3 (`scoreVersion: "3"`)
 
@@ -211,7 +211,7 @@ The rubric is materially stricter than v1. Key changes: quality-tiered title/des
   - `domains/{hostname}` — 7-day audit cooldown source of truth
   - `guests/{guestId}` — guest free-analysis consumption flag
   - `certifications/{auditId}` — certification record per qualifying public audit (scores, timestamps, `status`, `verificationVersion`); no PII, tokens, or findings
-  - `leaderboard/{domain}` — one canonical row per certified domain (safe summary fields only)
+  - `leaderboard/{domain}` — one canonical row per certified domain (safe summary fields only; storage backing the `/verified` directory)
 - **Secondary layer:** `AuditPersistenceEngine` (`src/lib/store/persistence.ts`) mirrors audits to Vercel Blob in production, the local `.data/` directory in development, `/tmp` as best-effort cache on serverless, with optional Upstash KV replication and a 30-day blob retention sweep.
 
 ### Profile-photo storage
@@ -231,11 +231,13 @@ metadata, read it back, then delete the old blob. Failed metadata/read-back
 work restores the old pointer and cleans up the new object; an old-blob delete
 failure is retained as a `cleanupQueue` task.
 
-Firestore is the canonical Rankly avatar source: a custom private avatar wins
-over Firebase Auth provider metadata everywhere (navbar, mobile menu, account,
-and onboarding). A provider image is stored only on first profile creation as
-an initial fallback. A verified removal records a server-side removal state, so
-the provider image is not silently restored on later sign-ins or syncs.
+Firestore is the canonical Rankly avatar source: only an explicit custom upload
+ever surfaces a photo (navbar, mobile menu, account, and onboarding). Identity-
+provider (Google) imagery is never stored on new profiles and never rendered —
+without a custom upload every surface shows a deterministic initials avatar.
+A verified removal records a server-side removal state. Every non-photo state
+(loading, token/session failure, non-200, decode failure) renders the same
+initials fallback — never a broken icon, blank box, or stale photo.
 
 ### UX preference cookie
 
@@ -273,6 +275,9 @@ All routes live under `src/app/api/`. Auth is enforced server-side against verif
 | GET | `/api/account/deletion-status` | Grace-period state for the signed-in user (reachable during grace) |
 | POST | `/api/cron/account-cleanup` | Scheduled permanent deletion of grace-elapsed accounts (`CRON_SECRET` Bearer; bounded + idempotent) |
 | POST | `/api/audits/link-guest` | Attach prior guest audits to the signed-in account |
+| GET | `/api/certificates/[id]` | Fetch a verified certificate (safe public fields) or an indistinguishable 404 |
+| GET | `/api/verified` | List Verified Sites directory entries (newest first; safe fields only) |
+| GET | `/api/badge/[id].svg` | Live server-verified certification badge SVG (Compact/Standard/Detailed) |
 | POST | `/api/contact` | Contact form (Firestore + optional Resend email) |
 | GET | `/api/health` | Liveness check |
 | GET | `/api/diag/net` | Outbound-connectivity diagnostics, gated by `DIAG_SECRET` |
@@ -301,7 +306,7 @@ npm run build         # production build
 npm audit --omit=dev  # 0 production vulnerabilities
 ```
 
-Suites cover the self-audit 100/100 pipeline (`rankly-self-audit`), full PDF content and certification rules, certification eligibility/persistence/verification and leaderboard ordering/privacy/APIs (`certification`, `leaderboard`), SSRF defenses (`ssrf`), anti-abuse/rate limiting (`anti-abuse`), Firestore repository behavior (`firestore-repo`), persistence layers (`persistence`), audit API contracts (`api-audit`, `api-audit-reuse`, `api-validation`), PDF access control (`pdf-auth`), image upload validation, SEO checks, AI fallback, ad-free enforcement (`ad-free`), profile links, resource library, URL normalization, and more. Config: `vitest.config.ts` (`@` alias → `src`, `server-only` stubbed).
+Suites cover the self-audit 100/100 pipeline (`rankly-self-audit`), full PDF content and certification rules, certification eligibility/persistence/verification and verified-sites ordering/privacy/APIs (`certification`, `verified-sites`), SSRF defenses (`ssrf`), anti-abuse/rate limiting (`anti-abuse`), Firestore repository behavior (`firestore-repo`), persistence layers (`persistence`), audit API contracts (`api-audit`, `api-audit-reuse`, `api-validation`), PDF access control (`pdf-auth`), image upload validation, SEO checks, AI fallback, ad-free enforcement (`ad-free`), profile links, resource library, URL normalization, and more. Config: `vitest.config.ts` (`@` alias → `src`, `server-only` stubbed).
 
 ## Deployment
 

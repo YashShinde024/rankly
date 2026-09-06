@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { getDisplayPhotoUrl, isPrivateRanklyAvatarUrl } from "../src/lib/photo/display-photo";
 
 describe("canonical profile photo display", () => {
-  it("uses the provider image only before a Rankly profile photo exists", () => {
-    expect(getDisplayPhotoUrl({ profilePhotoURL: null, profilePhotoSource: null, providerPhotoURL: "https://google.test/a.png" })).toBe("https://google.test/a.png");
+  it("never uses the provider image — custom avatar or initials fallback", () => {
+    expect(getDisplayPhotoUrl({ profilePhotoURL: null, profilePhotoSource: null, providerPhotoURL: "https://google.test/a.png" })).toBeNull();
+    expect(getDisplayPhotoUrl({ profilePhotoURL: "https://google.test/a.png", profilePhotoSource: "provider", providerPhotoURL: "https://google.test/a.png" })).toBeNull();
   });
 
   it("prefers the Firestore Rankly photo over Firebase provider metadata", () => {

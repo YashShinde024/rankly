@@ -166,10 +166,10 @@ export default async function CertificatePage({ params }: PageProps) {
                 underlying audit expires, is removed, or no longer qualifies.
               </p>
               <Link
-                href="/leaderboard"
+                href="/verified"
                 className="inline-flex items-center justify-center min-h-[44px] bg-[#121214] text-white px-6 py-3 text-xs font-medium hover:bg-black transition-colors"
               >
-                View the leaderboard
+                View verified sites
               </Link>
             </section>
           )}

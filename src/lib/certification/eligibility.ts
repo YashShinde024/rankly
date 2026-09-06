@@ -5,7 +5,7 @@ import { SCORE_VERSION } from "@/lib/seo/scorer";
  * Rankly certification eligibility — THE single canonical rule.
  *
  * Used by EVERY surface (web report badge, PDF seal/section, Firestore
- * persistence, leaderboard eligibility, certificate verification, and the
+ * persistence, verified-sites eligibility, certificate verification, and the
  * certificate document). Do not duplicate or restate this policy anywhere
  * else.
  *

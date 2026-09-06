@@ -1122,12 +1122,15 @@ export async function ensureUserProfile(
   };
 
   if (!snap.exists) {
+    // New profiles NEVER store the identity-provider avatar: Rankly shows a
+    // custom upload or deterministic initials, never a Gmail-style default.
+    // (Legacy documents may still carry photoSource "provider"; readers treat
+    // a missing photoURL as no-photo regardless of source.)
     await ref.set({
       uid: profile.uid,
       displayName: profile.displayName,
       email: profile.email,
-      photoURL: profile.photoURL,
-      ...(profile.photoURL ? { photoSource: "provider" as ProfilePhotoSource } : {}),
+      photoURL: null,
       provider: profile.provider,
       nickname,
       plan: "free",
@@ -1239,18 +1242,22 @@ export async function getUserProfileSubset(uid: string): Promise<{
   if (!snap.exists) return null;
   const d = snap.data() ?? {};
   const ob = (d.onboarding ?? {}) as { websiteType?: string; goals?: string; website?: string };
+  // Avatar presentation rule (presentation-only; stored docs untouched):
+  // provider-sourced URLs are NEVER surfaced — legacy "provider" records
+  // resolve to no-photo so UIs render deterministic initials. Only an
+  // explicit custom upload (photoPath) surfaces a photoURL.
+  const hasCustomUpload = typeof d.photoPath === "string";
+  const customUrl = hasCustomUpload && typeof d.photoURL === "string" ? d.photoURL : null;
   return {
     nickname: d.nickname ?? null,
     displayName: d.displayName ?? null,
-    photoURL: typeof d.photoURL === "string" ? d.photoURL : null,
+    photoURL: customUrl,
     photoSource:
-      d.photoSource === "custom" || d.photoSource === "provider" || d.photoSource === "removed"
-        ? d.photoSource
-        : typeof d.photoPath === "string"
+      d.photoSource === "removed"
+        ? "removed"
+        : hasCustomUpload
           ? "custom"
-          : typeof d.photoURL === "string"
-            ? "provider"
-            : null,
+          : null,
     bio: typeof d.bio === "string" ? d.bio : null,
     links:
       d.links && typeof d.links === "object" && !Array.isArray(d.links)

@@ -296,6 +296,115 @@
   }
 }
 
+/* ─────────────────────────────────────────────────────────────
+   Library-free motion primitives (reveal / panels / menus).
+   IntersectionObserver or mount adds the *-visible/enter class;
+   CSS transitions/keyframes do the rest — no JS animation runtime.
+   Content stays in the DOM at all times (SEO-visible HTML).
+   ───────────────────────────────────────────────────────────── */
+.rkl-reveal {
+  opacity: 0;
+  transform: translateY(var(--reveal-y, 24px));
+  transition:
+    opacity 0.55s ease,
+    transform 0.55s cubic-bezier(0.21, 0.47, 0.32, 0.98);
+  will-change: opacity, transform;
+}
+.rkl-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Tab/panel enter (keyed remount): enter-only, exit is instant. */
+@keyframes rkl-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.rkl-panel-in {
+  animation: rkl-panel-in 0.24s ease-out;
+}
+
+/* Dropdown/menu pop. */
+@keyframes rkl-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.rkl-menu-pop {
+  animation: rkl-menu-in 0.16s ease-out;
+}
+
+/* Modal card + backdrop enter (enter-only; close is instant). */
+@keyframes rkl-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.rkl-modal-pop {
+  animation: rkl-modal-in 0.25s ease-out;
+}
+@keyframes rkl-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.rkl-fade-in {
+  animation: rkl-fade-in 0.2s ease-out;
+}
+
+/* Mount fade + rise (report preview, score pop). */
+@keyframes rkl-mount-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.rkl-mount-in {
+  animation: rkl-mount-in 0.55s ease-out;
+}
+.rkl-mount-in-fast {
+  animation: rkl-mount-in 0.25s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rkl-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .rkl-panel-in,
+  .rkl-menu-pop,
+  .rkl-modal-pop,
+  .rkl-fade-in,
+  .rkl-mount-in,
+  .rkl-mount-in-fast {
+    animation: none;
+  }
+}
+
 /* Hide scrollbars for clean navigation elements */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

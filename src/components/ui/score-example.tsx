@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
 
 /**
  * Interactive, clearly-labeled illustration of Rankly's scoring philosophy:
@@ -12,7 +11,6 @@ import { motion, useReducedMotion } from "framer-motion";
 type SignalId = "good" | "missing" | "critical";
 
 export function ScoreExample() {
-  const reduce = useReducedMotion();
   const [signals, setSignals] = useState<Record<SignalId, boolean>>({
     good: true,
     missing: true,
@@ -83,22 +81,18 @@ export function ScoreExample() {
           Illustrative score
         </span>
         <div className="mt-3 flex items-baseline justify-center gap-2">
-          <motion.span
+          <span
             key={score}
-            initial={reduce ? false : { opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
-            className="font-mono text-6xl font-light text-[#121214] leading-none inline-block"
+            className="rkl-mount-in-fast font-mono text-6xl font-light text-[#121214] leading-none inline-block"
           >
             {score}
-          </motion.span>
+          </span>
           <span className="font-mono text-xs text-[#8C8C94]">/ 100</span>
         </div>
         <div className="mt-5 h-[6px] bg-[#EFEFEA] overflow-hidden" aria-hidden="true">
-          <motion.div
-            className={`h-full ${tone}`}
-            animate={{ width: `${score}%` }}
-            transition={reduce ? { duration: 0 } : { duration: 0.5, ease: "easeOut" }}
+          <div
+            className={`h-full ${tone} transition-[width] duration-500 ease-out motion-reduce:transition-none`}
+            style={{ width: `${score}%` }}
           />
         </div>
         <p className="mt-5 text-[11px] text-[#8C8C94] leading-relaxed max-w-xs mx-auto">

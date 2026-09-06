@@ -5,14 +5,14 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
  *
  *  1. high-quality qualifying audit completes
  *  2. certification is persisted
- *  3. leaderboard row is created
- *  4. /leaderboard renders WITHOUT authentication
+ *  3. Verified-sites row is created
+ *  4. /verified renders WITHOUT authentication
  *  5. certificate verification page resolves
  *  6. printable certificate document renders
  *  7. certificate document carries all official fields
  *  8. newer NON-qualifying public audit completes
  *  9. old certification is no longer current
- * 10. leaderboard row is removed
+ * 10. Verified-sites row is removed
  * 11. historical record remains, marked superseded
  * 12. private audits never affect public state
  */
@@ -35,14 +35,14 @@ vi.mock("@/components/auth/auth-provider", () => ({
 import { makeFakeFirestore } from "./helpers/fake-firestore";
 import {
   reconcileCertificationForAudit,
-  listLeaderboard,
+  listVerifiedSites,
   getVerifiedCertification,
   certificateIdForAudit,
 } from "@/lib/certification/records";
-import LeaderboardPage from "../src/app/leaderboard/page";
+import VerifiedPage from "../src/app/verified/page";
 import CertificatePage from "../src/app/certificate/[id]/page";
 import CertificatePrintPage from "../src/app/certificate/[id]/print/page";
-import { GET as leaderboardApi } from "../src/app/api/leaderboard/route";
+import { GET as verifiedApi } from "../src/app/api/verified/route";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEMO_AUDIT } from "../src/lib/demo-data";
 import type { SeoAuditReport } from "@/types/audit";
@@ -96,7 +96,7 @@ beforeEach(() => {
   db = makeFakeFirestore();
 });
 
-describe("E2E: certification + leaderboard + certificate lifecycle", () => {
+describe("E2E: certification + verified-sites + certificate lifecycle", () => {
   it("walks the complete 12-step lifecycle", async () => {
     /* 1-2. Qualifying public audit completes → certification persisted. */
     persistAudit(GOOD_ID, DOMAIN, qualifyingReport(GOOD_ID, DOMAIN), { createdAtMs: NOW });
@@ -114,12 +114,12 @@ describe("E2E: certification + leaderboard + certificate lifecycle", () => {
     const certificateId = certificateIdForAudit(GOOD_ID);
     expect(certDoc.certificateId).toBe(certificateId);
 
-    /* 3. Leaderboard row created. */
-    const rows = await listLeaderboard(50);
+    /* 3. Verified-sites row created. */
+    const rows = await listVerifiedSites(50);
     expect(rows.map((r) => r.domain)).toEqual([DOMAIN]);
 
-    /* 4. /leaderboard renders WITHOUT authentication. */
-    const lbHtml = renderToStaticMarkup(await LeaderboardPage());
+    /* 4. /verified renders WITHOUT authentication. */
+    const lbHtml = renderToStaticMarkup(await VerifiedPage());
     expect(lbHtml).toContain(DOMAIN);
     expect(lbHtml).toContain('href="/certificate/RKL-AAAAAAAAAAAA"');
     expect(lbHtml).not.toContain("Sign in to view");
@@ -172,10 +172,10 @@ describe("E2E: certification + leaderboard + certificate lifecycle", () => {
     const verifyAfterHtml = renderToStaticMarkup(await CertificatePage({ params: Promise.resolve({ id: GOOD_ID }) }));
     expect(verifyAfterHtml).toContain("Not currently certified");
 
-    /* 10. Leaderboard row removed. */
-    expect(await listLeaderboard(50)).toEqual([]);
-    const lbAfterHtml = renderToStaticMarkup(await LeaderboardPage());
-    expect(lbAfterHtml).toContain("No certified websites yet");
+    /* 10. Verified-sites row removed. */
+    expect(await listVerifiedSites(50)).toEqual([]);
+    const lbAfterHtml = renderToStaticMarkup(await VerifiedPage());
+    expect(lbAfterHtml).toContain("No verified websites yet");
     expect(lbAfterHtml).not.toContain(DOMAIN);
 
     /* 11. Historical record remains, marked superseded (auditability). */
@@ -192,11 +192,11 @@ describe("E2E: certification + leaderboard + certificate lifecycle", () => {
     expect(reconcilePrivate.action).toBe("skipped-private");
     expect(db._store.get(`certifications/${PRIVATE_ID}`) === undefined ||
       db._store.get(`certifications/${PRIVATE_ID}`)!.exists === false).toBe(true);
-    // A private audit cannot resurrect the leaderboard row.
-    expect(await listLeaderboard(50)).toEqual([]);
+    // A private audit cannot resurrect the Verified-sites row.
+    expect(await listVerifiedSites(50)).toEqual([]);
 
     /* Public API reflects the same state without auth. */
-    const apiRes = await leaderboardApi();
+    const apiRes = await verifiedApi();
     expect(apiRes.status).toBe(200);
     const apiBody = (await apiRes.json()) as { entries: unknown[] };
     expect(apiBody.entries).toEqual([]);
@@ -218,7 +218,7 @@ describe("E2E: certification + leaderboard + certificate lifecycle", () => {
     } as SeoAuditReport;
     persistAudit(BAD_ID, DOMAIN, failing, { createdAtMs: NOW + 60_000 });
     await reconcileCertificationForAudit(BAD_ID);
-    expect(await listLeaderboard(50)).toEqual([]);
+    expect(await listVerifiedSites(50)).toEqual([]);
 
     // Recovery: an even newer audit qualifies again.
     const RECOVERY_ID = "RKL-DDDDDDDDDDDD";
@@ -226,7 +226,7 @@ describe("E2E: certification + leaderboard + certificate lifecycle", () => {
     const res = await reconcileCertificationForAudit(RECOVERY_ID);
     expect(res.action).toBe("certified");
 
-    const rows = await listLeaderboard(50);
+    const rows = await listVerifiedSites(50);
     expect(rows.map((r) => r.auditId)).toEqual([RECOVERY_ID]);
     expect(rows[0].certificateId).toBe(certificateIdForAudit(RECOVERY_ID));
     // The superseded history is preserved.

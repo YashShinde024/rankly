@@ -1,7 +1,4 @@
-"use client";
-
 import React from "react";
-import { motion, useReducedMotion } from "framer-motion";
 import { AlertCircle } from "lucide-react";
 
 /**
@@ -18,8 +15,6 @@ const PILLARS = [
 ];
 
 export function AuthReportPreview({ compact = false }: { compact?: boolean }) {
-  const reduce = useReducedMotion();
-
   return (
     <div
       aria-hidden="true"
@@ -38,12 +33,9 @@ export function AuthReportPreview({ compact = false }: { compact?: boolean }) {
         </div>
       </div>
 
-      {/* Main report surface */}
-      <motion.div
-        initial={reduce ? false : { opacity: 0, y: 18 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.55, ease: "easeOut", delay: 0.1 }}
-        className={`relative mt-6 border border-[#EFEFEA] bg-white shadow-[0_1px_2px_rgba(18,18,20,0.03),0_20px_60px_-24px_rgba(18,18,20,0.12)] ${
+      {/* Main report surface — mount-only CSS enter (reduced-motion: static). */}
+      <div
+        className={`rkl-mount-in relative mt-6 border border-[#EFEFEA] bg-white shadow-[0_1px_2px_rgba(18,18,20,0.03),0_20px_60px_-24px_rgba(18,18,20,0.12)] ${
           compact ? "p-4" : "p-6 sm:p-7"
         }`}
       >
@@ -110,7 +102,7 @@ export function AuthReportPreview({ compact = false }: { compact?: boolean }) {
             </>
           )}
         </div>
-      </motion.div>
+      </div>
 
       {/* Bottom fade — the report continues beyond view */}
       <div
