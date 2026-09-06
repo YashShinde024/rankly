@@ -584,9 +584,16 @@ export function VerificationScopeSection() {
         <div className="grid gap-8 lg:grid-cols-2">
           {/* What Rankly Verifies */}
           <div className="border border-[#EFEFEA] bg-white p-7 sm:p-8 space-y-5">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <ShieldCheck className="h-5 w-5 text-emerald-700 shrink-0" />
               <h3 className="text-lg font-medium text-[#121214]">What Rankly Verifies Automatically</h3>
+              <p className="basis-full text-xs sm:text-sm text-[#3B3B40] leading-relaxed">
+                Rankly automatically verifies technical SEO signals, answer-engine structure, and
+                generative-visibility readiness for any public URL. Rankly checks transport security,
+                metadata, canonical declarations, robots directives, sitemaps, heading hierarchy, links,
+                images, question coverage, FAQ synchronization, entity graphs, sameAs corroboration, and
+                attribution markers.
+              </p>
             </div>
             <ul className="space-y-3.5 text-xs sm:text-sm text-[#3B3B40]">
               <li className="flex items-start gap-2.5">

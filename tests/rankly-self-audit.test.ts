@@ -313,3 +313,116 @@ describe("full pipeline: production-equivalent perfect page scores 100/100/100/1
     expect(doc.hasWebSiteSchema).toBe(true);
   });
 });
+
+describe("AEO: verification-scope answer coverage (production regression)", () => {
+  /**
+   * Faithful replica of the production "What Rankly Verifies Automatically"
+   * card AFTER the fix: the question heading is immediately followed by a
+   * visible 40-word direct-answer paragraph inside the same header block,
+   * then the detailed list. The parser walks h3 next-siblings, so the answer
+   * must be a direct sibling — content nested elsewhere on the card does not
+   * count (see the pre-fix test below).
+   */
+  const VERIFIES_ANSWER =
+    "Rankly automatically verifies technical SEO signals, answer-engine structure, and " +
+    "generative-visibility readiness for any public URL. Rankly checks transport security, " +
+    "metadata, canonical declarations, robots directives, sitemaps, heading hierarchy, links, " +
+    "images, question coverage, FAQ synchronization, entity graphs, sameAs corroboration, and " +
+    "attribution markers.";
+
+  const cardFixed = (answer: string): string =>
+    `<div class="border bg-white"><div class="flex items-center gap-2 flex-wrap">` +
+    `<h3>What Rankly Verifies Automatically</h3><p>${answer}</p></div>` +
+    `<ul><li><strong>Technical SEO signals:</strong> HTTP response codes, SSL transport, meta titles, canonicals, robots directives, sitemaps, headings, links, images.</li></ul></div>`;
+
+  /** Exact pre-fix shape: h3 is the last child of its header block, so the
+   *  list that follows the block is invisible to the question→answer walk. */
+  const cardBroken =
+    `<div class="border bg-white"><div class="flex items-center gap-2">` +
+    `<h3>What Rankly Verifies Automatically</h3></div>` +
+    `<ul><li><strong>Technical SEO signals:</strong> HTTP response codes, SSL transport, meta titles, canonicals, robots directives, sitemaps, headings, links, images.</li></ul></div>`;
+
+  it("the production answer paragraph is 40–60 words, direct, and self-contained", () => {
+    const words = VERIFIES_ANSWER.split(/\s+/).filter(Boolean);
+    expect(words.length).toBeGreaterThanOrEqual(40);
+    expect(words.length).toBeLessThanOrEqual(60);
+    expect(VERIFIES_ANSWER).toMatch(/Rankly/);
+    // No vague stand-ins that force readers to hunt for the subject.
+    expect(VERIFIES_ANSWER).not.toMatch(/\b(it|this|the platform)\b/i);
+  });
+
+  it("fixed card shape: the question resolves into a direct answer", () => {
+    const doc = parseHtml(`<html><body>${cardFixed(VERIFIES_ANSWER)}</body></html>`, BASE);
+    expect(doc.questionHeadingsCount).toBe(1);
+    expect(doc.answerBlocksCount).toBe(1);
+    expect(doc.uncoveredQuestions ?? []).toEqual([]);
+  });
+
+  it("pre-fix card shape stays uncovered — a revert is caught, not silently passed", () => {
+    const doc = parseHtml(`<html><body>${cardBroken}</body></html>`, BASE);
+    expect(doc.questionHeadingsCount).toBe(1);
+    expect(doc.answerBlocksCount).toBe(0);
+    expect(doc.uncoveredQuestions ?? []).toEqual(["What Rankly Verifies Automatically"]);
+  });
+
+  it("10/10 directly answered questions earn full answer-completeness (12/12)", () => {
+    const pairs = Array.from(
+      { length: 10 },
+      (_, i) =>
+        `<div><h3>How does feature ${i} work?</h3><p>Feature ${i} works by applying deterministic TypeScript rules to measured public signals without any inference step at all.</p></div>`
+    ).join("");
+    const { checks, result, doc } = runFull(
+      `<!DOCTYPE html><html lang="en"><head><title>Ten Questions Page Title Here</title></head>` +
+        `<body><h1>Guide</h1><h2>Overview section</h2><p>${"Body copy sentence. ".repeat(60)}</p>${pairs}</body></html>`
+    );
+    expect(doc.questionHeadingsCount).toBe(10);
+    expect(doc.answerBlocksCount).toBe(10);
+    expect(doc.uncoveredQuestions ?? []).toEqual([]);
+    expect(checks.find((c) => c.id === "aeo-answer-coverage")?.status).toBe("pass");
+    expect(result.pillarBreakdown.aeo.rows.find((r) => r.key === "answer-completeness")?.earned).toBe(12);
+  });
+
+  it("9/10 coverage still warns exactly as before (no rule change)", () => {
+    const pairs = Array.from(
+      { length: 9 },
+      (_, i) =>
+        `<div><h3>How does feature ${i} work?</h3><p>Feature ${i} works by applying deterministic TypeScript rules to measured public signals without any inference step at all.</p></div>`
+    ).join("");
+    const { checks, result } = runFull(
+      `<!DOCTYPE html><html lang="en"><head><title>Nine Questions Page Title Here</title></head>` +
+        `<body><h1>Guide</h1><h2>Overview section</h2><p>${"Body copy sentence. ".repeat(60)}</p>${pairs}` +
+        `<div><div><h3>What remains uncovered here?</h3></div></div></body></html>`
+    );
+    expect(checks.find((c) => c.id === "aeo-answer-coverage")?.status).toBe("warning");
+    expect(result.pillarBreakdown.aeo.rows.find((r) => r.key === "answer-completeness")?.earned).toBe(6);
+  });
+});
+
+describe("Score-rule pins: versions and response-time tiers are unchanged", () => {
+  it("SCORE_VERSION is 3 and certification verification is version 3", async () => {
+    const { SCORE_VERSION } = await import("../src/lib/seo/scorer");
+    const { CERTIFICATION_VERIFICATION_VERSION } = await import("@/lib/certification/eligibility");
+    expect(SCORE_VERSION).toBe("3");
+    expect(CERTIFICATION_VERIFICATION_VERSION).toBe("3");
+  });
+
+  it("response-time tiers are exactly as documented (803→weak/1pt, 550→strong/3pts, 399→pass/4pts)", () => {
+    const probe = (ms: number) => {
+      const html = `<!DOCTYPE html><html lang="en"><head><title>Tier Probe Page Title Here Yes</title></head><body><h1>Hi</h1></body></html>`;
+      const doc = parseHtml(html, BASE);
+      const fr = fetchResult(html);
+      (fr as { responseTimeMs: number }).responseTimeMs = ms;
+      const checks = analyzeSeo(fr, doc, ROBOTS_OK, SITEMAP_OK, "Unknown");
+      return { checks, result: calculateIntelligenceScores(checks, doc, "Unknown") };
+    };
+    expect(probe(803).checks.find((c) => c.id === "tech-response-time")).toMatchObject({
+      status: "warning",
+      severity: "medium",
+    });
+    expect(probe(550).checks.find((c) => c.id === "tech-response-time")).toMatchObject({
+      status: "warning",
+      severity: "low",
+    });
+    expect(probe(399).checks.find((c) => c.id === "tech-response-time")?.status).toBe("pass");
+  });
+});
