@@ -49,6 +49,7 @@ describe("GET /api/audit/[id]/pdf — ownership & expiry", () => {
       visibility: "private",
       createdAtMs: Date.now(),
       updatedAtMs: Date.now(),
+      expiresAtMs: null,
     });
     vi.mocked(verifyAuthToken).mockResolvedValue({
       uid: "owner-uid",
@@ -74,6 +75,7 @@ describe("GET /api/audit/[id]/pdf — ownership & expiry", () => {
       visibility: "private",
       createdAtMs: Date.now(),
       updatedAtMs: Date.now(),
+      expiresAtMs: null,
     });
     vi.mocked(verifyAuthToken).mockResolvedValue({
       uid: "attacker-uid",
@@ -101,6 +103,7 @@ describe("GET /api/audit/[id]/pdf — ownership & expiry", () => {
       visibility: "private",
       createdAtMs: Date.now(),
       updatedAtMs: Date.now(),
+      expiresAtMs: null,
     });
 
     const res = await GET(pdfReq(), {
@@ -116,6 +119,7 @@ describe("GET /api/audit/[id]/pdf — ownership & expiry", () => {
       visibility: "public",
       createdAtMs: Date.now(),
       updatedAtMs: Date.now(),
+      expiresAtMs: null,
     });
 
     const res = await GET(pdfReq(), {

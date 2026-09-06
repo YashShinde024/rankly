@@ -1,6 +1,5 @@
 import React from "react";
 import { SeoAuditReport } from "@/types/audit";
-import { SCORING_WEIGHTS } from "@/lib/seo/scorer";
 import {
   OverallScoreDonut,
   PillarComparisonBars,
@@ -39,7 +38,7 @@ export function ScoreOverview({ report }: ScoreOverviewProps) {
 
           <div className="mt-6 flex items-center gap-6 text-xs font-mono">
             <div>
-              <span className="text-[#66666E]">Critical:</span>{" "}
+              <span className="text-[#66666E]">Errors:</span>{" "}
               <span className={report.summary.criticalCount > 0 ? "text-rose-600 font-bold" : "text-[#121214]"}>
                 {report.summary.criticalCount}
               </span>
@@ -68,7 +67,7 @@ export function ScoreOverview({ report }: ScoreOverviewProps) {
         <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-8">
           <div>
             <span className="font-mono text-[10px] uppercase tracking-wider text-[#66666E]">
-              Technical SEO ({Math.round(SCORING_WEIGHTS.technical * 100)}%)
+              Technical SEO (informational)
             </span>
             <div className="font-mono text-3xl font-light text-[#121214] mt-1">
               {report.categories.technical.score}
@@ -81,7 +80,7 @@ export function ScoreOverview({ report }: ScoreOverviewProps) {
 
           <div>
             <span className="font-mono text-[10px] uppercase tracking-wider text-[#66666E]">
-              On-Page SEO ({Math.round(SCORING_WEIGHTS.onpage * 100)}%)
+              On-Page SEO (informational)
             </span>
             <div className="font-mono text-3xl font-light text-[#121214] mt-1">
               {report.categories.onpage.score}
@@ -94,7 +93,7 @@ export function ScoreOverview({ report }: ScoreOverviewProps) {
 
           <div>
             <span className="font-mono text-[10px] uppercase tracking-wider text-[#66666E]">
-              Content ({Math.round(SCORING_WEIGHTS.content * 100)}%)
+              Content (informational)
             </span>
             <div className="font-mono text-3xl font-light text-[#121214] mt-1">
               {report.categories.content.score}
@@ -107,7 +106,7 @@ export function ScoreOverview({ report }: ScoreOverviewProps) {
 
           <div>
             <span className="font-mono text-[10px] uppercase tracking-wider text-[#66666E]">
-              Metadata & Social ({Math.round(SCORING_WEIGHTS.social * 100)}%)
+              Metadata & Social (informational)
             </span>
             <div className="font-mono text-3xl font-light text-[#121214] mt-1">
               {report.categories.social.score}
@@ -203,14 +202,12 @@ export function ScoreOverview({ report }: ScoreOverviewProps) {
           </summary>
           <div className="mt-4 pt-4 border-t border-[#EFEFEA]/60 space-y-2 text-[#66666E] leading-relaxed">
             <p>
-              Rankly calculates the overall score by executing 22 deterministic rules without AI estimation. Scores are earned through comprehensive signal compliance, while critical defects trigger score caps and explicit deductions.
+              Rankly calculates the overall score as round(SEO × 50% + AEO × 25% + GEO × 25%) from final pillar scores, then applies overall-level gates (foundational failures, unresolved critical/high findings, non-passed checks). Category percentages above are informational diagnostics — they do not feed the overall score.
             </p>
-            <div className="font-mono text-[11px] text-[#121214] grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2">
-              <div>Technical SEO: 30%</div>
-              <div>On-page SEO: 30%</div>
-              <div>Content: 20%</div>
-              <div>Metadata: 10%</div>
-              <div>Accessibility: 10%</div>
+            <div className="font-mono text-[11px] text-[#121214] grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2">
+              <div>SEO pillar: 50%</div>
+              <div>AEO pillar: 25%</div>
+              <div>GEO pillar: 25%</div>
             </div>
           </div>
         </details>

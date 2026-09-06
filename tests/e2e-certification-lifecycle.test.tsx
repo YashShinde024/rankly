@@ -202,7 +202,7 @@ describe("E2E: certification + verified-sites + certificate lifecycle", () => {
     expect(apiBody.entries).toEqual([]);
   });
 
-  it("a newer qualifying audit restores the leaderboard with a fresh certificate", async () => {
+  it("a newer qualifying audit restores the verified-sites entry with a fresh certificate", async () => {
     persistAudit(GOOD_ID, DOMAIN, qualifyingReport(GOOD_ID, DOMAIN), { createdAtMs: NOW });
     await reconcileCertificationForAudit(GOOD_ID);
 

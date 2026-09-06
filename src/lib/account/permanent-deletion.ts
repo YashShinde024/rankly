@@ -27,7 +27,7 @@ export interface PermanentDeletionResult {
  * ORDER (retry-safe by construction):
  *   1. profile-photo blob (best-effort; failures recorded as recoverable
  *      server-side cleanup tasks, never fatal)
- *   2. owned audits, bounded per call; certifications/leaderboard rows for
+ *   2. owned audits, bounded per call; certifications/directory rows for
  *      each destroyed batch purged incrementally (never speculatively)
  *   3. Firebase Auth identity — BEFORE the profile document, so a failure
  *      here leaves the users/{uid} record behind and the next cleanup pass

@@ -20,10 +20,11 @@ import {
   BreakdownRow,
   PillarScoreBreakdown,
   SignalStatus,
+  ScoreAccounting,
 } from "@/types/audit";
 
 /* ================================================================== */
-/*  SCORING MODEL v2 — documented, deterministic, testable             */
+/*  SCORING MODEL v3 — documented, deterministic, testable             */
 /* ================================================================== */
 
 /**
@@ -67,17 +68,6 @@ export const SCORE_VERSION = "3";
  *     · Identity consistency       15
  */
 
-export const CATEGORY_WEIGHTS: Record<AuditCategory, number> = {
-  technical: 0.30,
-  onpage: 0.30,
-  content: 0.20,
-  social: 0.10,
-  aeo: 0.05,
-  geo: 0.05,
-};
-
-export const SCORING_WEIGHTS = CATEGORY_WEIGHTS;
-
 const CATEGORY_NAMES: Record<AuditCategory, string> = {
   technical: "Technical SEO",
   onpage: "On-page SEO",
@@ -88,7 +78,7 @@ const CATEGORY_NAMES: Record<AuditCategory, string> = {
 };
 
 export function getScoreInterpretation(score: number): string {
-  // v2 calibration — deliberately harder than v1.
+  // v3 calibration — deliberately harder than v1.
   if (score >= 100) return "Flawless — top of the elite tier";
   if (score >= 98) return "Exceptional — elite tier";
   if (score >= 95) return "Excellent, but short of certification";
@@ -169,7 +159,7 @@ export function calculateIntelligenceScores(
   overallScore: number;
   scoreInterpretation: string;
   scoreDeductions: import("@/types/audit").ScoreDeduction[];
-  scoreBreakdown: import("@/types/audit").ScoreBreakdown;
+  scoreAccounting: import("@/types/audit").ScoreAccounting;
   executiveSummary: {
     headline: string;
     subheadline: string;
@@ -544,7 +534,9 @@ export function calculateIntelligenceScores(
 
   // Global structural failure gate: a page with NO title, NO H1, blocked
   // indexing, or a server error cannot exceed 48 overall regardless of how
-  // strong its remaining signals are.
+  // strong its remaining signals are. Overall-level gates are recorded under
+  // pillar "Overall" — never under a pillar name — so every consumer can tell
+  // a weighted-overall cap apart from a pillar ceiling.
   const titleCheck = findCheck("onpage-title");
   const h1Check = findCheck("onpage-h1");
   if (
@@ -554,17 +546,17 @@ export function calculateIntelligenceScores(
     statusCheck?.status === "error"
   ) {
     scoreCeilingPush(scoreCeilings, {
-      pillar: "SEO",
-      ceiling: Math.min(seoFinal, 48),
+      pillar: "Overall",
+      ceiling: Math.min(overallScore, 48),
       reason: "A foundational element (title, H1, indexing, or HTTP status) is critically broken.",
       code: "overall-foundational-failure",
     });
     overallScore = Math.min(overallScore, 48);
   }
 
-  // v2 HIGH-SEVERITY GATES — a page with an unresolved high-severity finding
+  // v3 HIGH-SEVERITY GATES — a page with an unresolved high-severity finding
   // cannot reach the exceptional tier. Each gate is deterministic and visible
-  // in the report's ceiling list.
+  // in the report's ceiling list as an overall-level gate.
   const criticalFindings = checks.filter(
     (c) => c.status === "error" && !c.notVerified && c.severity === "critical"
   );
@@ -574,16 +566,16 @@ export function calculateIntelligenceScores(
 
   if (criticalFindings.length > 0) {
     scoreCeilingPush(scoreCeilings, {
-      pillar: "SEO",
-      ceiling: Math.min(seoFinal, 72),
+      pillar: "Overall",
+      ceiling: Math.min(overallScore, 72),
       reason: `${criticalFindings.length} critical finding${criticalFindings.length > 1 ? "s" : ""} remain unresolved (${criticalFindings.slice(0, 3).map((c) => c.title).join("; ")}).`,
       code: "gate-critical-findings",
     });
     overallScore = Math.min(overallScore, 72);
   } else if (highFindings.length > 0) {
     scoreCeilingPush(scoreCeilings, {
-      pillar: "SEO",
-      ceiling: Math.min(seoFinal, 82),
+      pillar: "Overall",
+      ceiling: Math.min(overallScore, 82),
       reason: `${highFindings.length} high-severity finding${highFindings.length > 1 ? "s" : ""} remain unresolved (${highFindings.slice(0, 3).map((c) => c.title).join("; ")}).`,
       code: "gate-high-severity-findings",
     });
@@ -595,7 +587,7 @@ export function calculateIntelligenceScores(
   const nonPassedFindings = checks.filter((c) => c.status !== "pass" && !c.notVerified);
   if (nonPassedFindings.length > 0) {
     scoreCeilingPush(scoreCeilings, {
-      pillar: "SEO",
+      pillar: "Overall",
       ceiling: Math.min(overallScore, 97),
       reason: `${nonPassedFindings.length} unresolved check(s) with warnings or errors prevent reaching the certification tier (98+).`,
       code: "gate-nonpassed-ceiling",
@@ -605,17 +597,88 @@ export function calculateIntelligenceScores(
 
   // Perfect 100 is exceptionally rare:
   // Requires: zero critical, zero high, zero warnings, zero active ceilings, and confidence >= 95%
+  // Recorded as an explicit overall gate in scoreAccounting (but NOT as a
+  // scoreCeilings entry: certification's no-active-ceiling rule intentionally
+  // ignores this guard, and pushing it would change eligibility behavior).
+  let perfectGuardApplied = false;
   if (overallScore === 100) {
     const unearnedLost = seoRaw < 100 || aeoRaw < 100 || geoRaw < 100;
     if (criticalCount > 0 || warningCount > 0 || scoreCeilings.length > 0 || confidencePercent < 95 || unearnedLost) {
       overallScore = 98;
+      perfectGuardApplied = true;
     }
   }
 
   overallScore = Math.max(0, Math.min(100, overallScore));
 
   /* ---------------------------------------------------------------- */
-  /* 6. Legacy-compatible category scores                             */
+  /* 6b. Canonical score accounting (single source of truth for every  */
+  /*     consumer: report, UI, API, PDF, milestones, certification)    */
+  /* ---------------------------------------------------------------- */
+  // Derived ONLY from values computed above — no re-scoring, no new math:
+  // raw earned sums, per-check unearned points, recorded ceilings/gates,
+  // and the finals they produce. A ceiling is never a deduction.
+
+  // NOTE: ceilings are recorded per pillar at push time, so attribute each
+  // pillar's list by matching that pillar exactly (overall gates excluded).
+  const ceilingsFor = (pillar: "SEO" | "AEO" | "GEO") =>
+    scoreCeilings
+      .filter((c) => c.pillar === pillar)
+      .map((c) => ({ code: c.code, ceiling: c.ceiling, reason: c.reason }));
+
+  const unearnedFor = (rows: Row[]) =>
+    rows.flatMap((r) =>
+      r.factors.map((f) => ({
+        checkId: f.checkId,
+        title: checkMap.get(f.checkId)?.title ?? f.checkId,
+        lost: f.lost,
+      }))
+    );
+
+  const mkPillarAccounting = (
+    rows: Row[],
+    raw: number,
+    final: number,
+    pillar: "SEO" | "AEO" | "GEO"
+  ): ScoreAccounting["seo"] => {
+    const unearned = unearnedFor(rows);
+    return {
+      raw,
+      max: 100,
+      unearnedTotal: unearned.reduce((a, u) => a + u.lost, 0),
+      unearned,
+      ceilings: ceilingsFor(pillar),
+      final,
+    };
+  };
+
+  const scoreAccounting: ScoreAccounting = {
+    seo: mkPillarAccounting(seoRows, seoRaw, seoFinal, "SEO"),
+    aeo: mkPillarAccounting(aeoRows, aeoRaw, aeoFinal, "AEO"),
+    geo: mkPillarAccounting(geoRows, geoRaw, geoFinal, "GEO"),
+    overall: {
+      weighted: Math.round(seoFinal * 0.5 + aeoFinal * 0.25 + geoFinal * 0.25),
+      gates: [
+        ...scoreCeilings
+          .filter((c) => c.pillar === "Overall")
+          .map((c) => ({ code: c.code, cap: c.ceiling, reason: c.reason })),
+        ...(perfectGuardApplied
+          ? [
+              {
+                code: "perfect-score-guard",
+                cap: 98,
+                reason:
+                  "A perfect 100 requires every scored signal to pass with complete evidence; near-perfect results cap at 98.",
+              },
+            ]
+          : []),
+      ],
+      final: overallScore,
+    },
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* 7. Category scores (informational percentages, NOT overall inputs) */
   /* ---------------------------------------------------------------- */
 
   const pct = (rows: Row[]): number =>
@@ -648,7 +711,7 @@ export function calculateIntelligenceScores(
       category: "technical",
       name: CATEGORY_NAMES.technical,
       score: techS,
-      weight: CATEGORY_WEIGHTS.technical,
+      
       passedCount: tG.passed,
       warningCount: tG.warnings,
       errorCount: tG.errors,
@@ -658,7 +721,7 @@ export function calculateIntelligenceScores(
       category: "onpage",
       name: CATEGORY_NAMES.onpage,
       score: Math.round(onPageS * 0.7 + linksS * 0.3),
-      weight: CATEGORY_WEIGHTS.onpage,
+      
       passedCount: oG.passed,
       warningCount: oG.warnings,
       errorCount: oG.errors,
@@ -668,7 +731,7 @@ export function calculateIntelligenceScores(
       category: "content",
       name: CATEGORY_NAMES.content,
       score: contentS,
-      weight: CATEGORY_WEIGHTS.content,
+      
       passedCount: cG.passed,
       warningCount: cG.warnings,
       errorCount: cG.errors,
@@ -678,7 +741,7 @@ export function calculateIntelligenceScores(
       category: "social",
       name: CATEGORY_NAMES.social,
       score: socialS,
-      weight: CATEGORY_WEIGHTS.social,
+      
       passedCount: sG.passed,
       warningCount: sG.warnings,
       errorCount: sG.errors,
@@ -688,7 +751,7 @@ export function calculateIntelligenceScores(
       category: "aeo",
       name: CATEGORY_NAMES.aeo,
       score: pct(aeoRows),
-      weight: CATEGORY_WEIGHTS.aeo,
+      
       passedCount: aG.passed,
       warningCount: aG.warnings,
       errorCount: aG.errors,
@@ -698,7 +761,7 @@ export function calculateIntelligenceScores(
       category: "geo",
       name: CATEGORY_NAMES.geo,
       score: pct(geoRows),
-      weight: CATEGORY_WEIGHTS.geo,
+      
       passedCount: gg.passed,
       warningCount: gg.warnings,
       errorCount: gg.errors,
@@ -707,25 +770,8 @@ export function calculateIntelligenceScores(
   };
 
   /* ---------------------------------------------------------------- */
-  /* 7. Legacy scoreBreakdown + new pillarBreakdown                   */
+  /* 8. Overall + pillar rollups for display                           */
   /* ---------------------------------------------------------------- */
-
-  const accessibilityScore = (() => {
-    const alt = findCheck("onpage-images-alt");
-    const empty = findCheck("onpage-links-empty");
-    const altOk = alt?.status === "pass";
-    const emptyOk = empty?.status !== "warning";
-    return altOk && emptyOk ? 100 : altOk || emptyOk ? 60 : 30;
-  })();
-
-  const scoreBreakdown = {
-    technical: { earned: Math.round(categories.technical.score * 0.30), max: 30 },
-    onpage: { earned: Math.round(categories.onpage.score * 0.30), max: 30 },
-    content: { earned: Math.round(categories.content.score * 0.20), max: 20 },
-    social: { earned: Math.round(categories.social.score * 0.10), max: 10 },
-    accessibility: { earned: Math.round(accessibilityScore * 0.10), max: 10 },
-    totalSeo: { earned: seoFinal, max: 100 },
-  };
 
   const toBreakdownRows = (rows: Row[]): BreakdownRow[] =>
     rows.map((r) => ({ key: r.key, label: r.label, earned: r.earned, max: r.max }));
@@ -814,7 +860,13 @@ export function calculateIntelligenceScores(
     const activeCeilings = scoreCeilings.filter(
       (c) =>
         c.ceiling <= threshold &&
-        (c.pillar === "SEO" ? seoFinal <= threshold : c.pillar === "AEO" ? aeoFinal <= threshold : geoFinal <= threshold)
+        (c.pillar === "Overall"
+          ? overallScore <= threshold
+          : c.pillar === "SEO"
+            ? seoFinal <= threshold
+            : c.pillar === "AEO"
+              ? aeoFinal <= threshold
+              : geoFinal <= threshold)
     );
     const shortfalls = pillarShortfalls(threshold).filter((s) => s.missing > 0);
     const shortfallPillars = shortfalls.map((s) => `${s.pillar} +${s.missing}`);
@@ -1092,7 +1144,7 @@ export function calculateIntelligenceScores(
     overallScore,
     scoreInterpretation: getScoreInterpretation(overallScore),
     scoreDeductions,
-    scoreBreakdown,
+    scoreAccounting,
     executiveSummary: {
       headline,
       subheadline,

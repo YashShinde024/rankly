@@ -120,17 +120,29 @@ User / API Input (URL)
 
 ### 3.4 Scoring Model (Weights & Rubric)
 
-Implemented in `src/lib/seo/scorer.ts`:
+Implemented in `src/lib/seo/scorer.ts` — the single authoritative implementation
+for every scoring stage (no duplicated score math lives in reports, UI, PDF,
+milestones, APIs, or AI interpretation):
 
 ```
-overallScore = round(SEO × 0.5 + AEO × 0.25 + GEO × 0.25)
+overallScore = min(round(SEO_final × 0.5 + AEO_final × 0.25 + GEO_final × 0.25), overall gates…)
 ```
+
+Each pillar final is `min(raw, pillar ceilings…)`; the overall weighted value
+is then capped by overall-level gates only (foundational failure → 48,
+unresolved critical → 72, unresolved high-severity → 82, any non-passed
+check → 97, near-perfect guard → 98). Overall gates are recorded under pillar
+`"Overall"` — never under a pillar name — so weighted math and gate caps stay
+distinguishable in every consumer. Ceilings are never deductions: deductions
+explain points missing from raw; ceilings cap afterwards. The canonical
+`scoreAccounting` object (raw → unearned → ceilings/gates → final, per pillar
+plus overall) is persisted on every report and rendered verbatim.
 
 | Pillar | Weight | Sub-scores (max) |
 | :--- | :--- | :--- |
-| SEO | 50% | Technical Foundation 25 · Metadata & On-page 25 · Content Depth & Schema 15 · Links & Images 12 · Indexability & Crawl 10 · Social & Sharing Cards 13 |
-| AEO | 25% | Question Coverage 30 · Answerability 35 · FAQ Pattern 15 · Schema Consistency 10 · Answer Depth 10 |
-| GEO | 25% | Entity Schema Graph 30 · Entity Corroboration 20 · Semantic Hierarchy 20 · Attribution & Provenance 15 · Identity Consistency 15 |
+| SEO | 50% | Technical Foundation 22 · Metadata & On-page 24 · Content Depth & Schema 16 · Links & Images 12 · Indexability & Crawl 9 · Social & Sharing Cards 17 (sums to 100) |
+| AEO | 25% | Question Coverage 22 · Answerability 30 · Answer Completeness 12 · FAQ Pattern 12 · Schema Consistency 9 · Answer Depth 15 (sums to 100) |
+| GEO | 25% | Entity Schema Graph 24 · Entity Corroboration 18 · Entity Graph Depth 12 · Semantic Hierarchy 16 · Attribution & Provenance 15 · Identity Consistency 15 (sums to 100) |
 
 Rules the scorer enforces:
 
@@ -294,7 +306,7 @@ firestore/
 - **Deletion request (`POST /api/account/delete`)**: Schedules a **30-day grace-period deletion** — destroys nothing inline. Sets `accountStatus: "deleting"` with server timestamps `deletionRequestedAt` + `deletionScheduledFor` (≈ +30 days). During grace, all product APIs stay blocked, private reports stay inaccessible, and no new data can be created — but cancellation stays available. Repeating the request returns the existing schedule (idempotent).
 - **Deletion cancellation (`POST /api/account/cancel-deletion`)**: Before the deadline only (server-time check in-transaction; verified token + recent auth). Restores `active`, clears the schedule, stamps `deletionCancelledAt`. After the deadline it fails with `DELETION_WINDOW_EXPIRED`.
 - **Deletion status (`GET /api/account/deletion-status`)**: Reachable during grace (all other product APIs stay blocked) so users can see their scheduled date and cancel. Serves lifecycle state only.
-- **Scheduled cleanup (`POST /api/cron/account-cleanup`)**: The real server-side half of the grace machine — no frontend countdown. Protected by `CRON_SECRET` (Bearer; wrong secrets get an indistinguishable 404; unconfigured secret fails closed 503). Queries `users` with `accountStatus == "deleting"` and `deletionScheduledFor <= now`, then per account (bounded batches of 10/invocation): photo-blob removal (failures → recoverable `cleanupQueue` tasks), bounded owned-audit deletion with incremental certification/leaderboard purge, Firebase Auth identity removal, profile document removal. Fully idempotent; one account's failure never aborts the batch.
+- **Scheduled cleanup (`POST /api/cron/account-cleanup`)**: The real server-side half of the grace machine — no frontend countdown. Protected by `CRON_SECRET` (Bearer; wrong secrets get an indistinguishable 404; unconfigured secret fails closed 503). Queries `users` with `accountStatus == "deleting"` and `deletionScheduledFor <= now`, then per account (bounded batches of 10/invocation): photo-blob removal (failures → recoverable `cleanupQueue` tasks), bounded owned-audit deletion with incremental            certification/directory purge, Firebase Auth identity removal, profile document removal. Fully idempotent; one account's failure never aborts the batch.
 
 ---
 
@@ -484,7 +496,7 @@ Document properties:
 
 ## 14. Rankly Certification
 
-Certification eligibility is a **multi-gate canonical policy** (rubric v3) — never a bare score threshold. A report is certified **only when ALL gates pass**, evaluated exclusively by `src/lib/certification/eligibility.ts` (`isRanklyCertified` / `evaluateCertificationEligibility`) and shared verbatim by the web report badge, the PDF seal/section, Firestore persistence, leaderboard eligibility, certificate verification, and the certificate document. It is never restated or duplicated:
+Certification eligibility is a **multi-gate canonical policy** (rubric v3) — never a bare score threshold. A report is certified **only when ALL gates pass**, evaluated exclusively by `src/lib/certification/eligibility.ts` (`isRanklyCertified` / `evaluateCertificationEligibility`) and shared verbatim by the web report badge, the PDF   seal/section, Firestore persistence, verified-sites eligibility, certificate verification, and the certificate document. It is never restated or duplicated:
 
 | Gate | Requirement |
 | :--- | :--- |
@@ -511,7 +523,7 @@ The v3 rubric is materially stricter than v1. Every pillar still sums to exactly
 - **Internal links** — full pass requires ≥ 5 internal links (3–4 warn); anchors must be descriptive (≥ 4 chars, no generic phrases).
 - **Content depth** — full pass requires ≥ 300 words AND paragraph structure; structured data must declare a named entity type.
 - **Canonical** — full pass requires a self-referencing canonical on the fetched page.
-- **Response time** — full pass requires < 600 ms TTFB (tiered partial credit up to 1200 ms).
+- **Response time** — full pass requires < 400 ms full-response latency (request start until the complete page body is received; tiers at 400/600/800/1200 ms, deterministic).
 - **Social** — og:image must be an absolute URL; og:title/og:description must be meaningful; twitter:title/twitter:image (explicit card content) is scored; og:url consistency is always evaluated.
 - **AEO** — answer-coverage completeness is scored (every question heading must resolve into an extractable answer); answer depth requires ≥ 300 words; Portfolio/E-commerce page types soften missing Q&A structure from error to warning (page-type awareness).
 - **GEO** — corroboration requires ≥ 2 `sameAs` references; identity consistency only passes when an identity is actually declared; entity-graph depth (distinct descriptive properties) is scored; semantic hierarchy requires H3-level sub-points.
@@ -530,7 +542,10 @@ A score of 100 therefore means: every scored signal passed, every applicable qua
 ### 14.3 Persistence, verification & Verified Sites
 
 - `certifications/{auditId}` — one record per qualifying audit (deterministic ID ⇒ idempotent), holding only public summary metadata: `certificateId` (`RKL-CERT-XXXXXXXX`, deterministic per audit, immutable after issuance), domain, scores, confidence, timestamps, `status` (`certified` | `superseded`), `scoreVersion: "3"`, `verificationVersion: "3"`. No PII, tokens, findings, or report contents.
-- `leaderboard/{domain}` — one canonical row per certified domain (storage backing the `/verified` directory; the name is a storage detail, never a user-facing ranking). Retrieval is starvation-safe: candidates are fetched in deterministic certifiedAt order page by page, revalidated, and fetching continues until the requested number of VALID entries is collected or the collection is exhausted — stale rows can never hide valid rows below them. Final directory order is non-competitive: newest certification first, domain ascending tie-break. A newer qualifying audit updates the row and supersedes the old record; a newer failing public audit removes the row and supersedes the record; private audits never touch certification state. Account-deletion cleanup purges rows tied to destroyed audits, so no orphaned valid-looking certification survives.
+- `leaderboard/{domain}` — one canonical row per certified domain (storage backing the `/verified` directory; the name is a storage detail, never a user-facing ranking).
+  Retrieval performs zero per-row audit reads in steady state: candidates are fetched in deterministic certifiedAt order page by page and validated purely from indexed fields (status, current versions, public visibility, wall-clock retention, deterministic certificate ID, canonical domain, finite scores). Rows predating denormalized retention take a bounded one-time backfill through reconcile (which modernizes or invalidates them). Fetching continues until the requested number of VALID entries is collected or the collection is exhausted — stale rows can never hide valid rows below them. Final directory order is non-competitive: newest certification first,
+  domain ascending tie-break. A newer qualifying audit updates the row and supersedes the old record; a newer failing public audit removes the row and supersedes the record;
+  private audits never touch certification state. Account-deletion cleanup purges rows tied to destroyed audits, so no orphaned valid-looking certification survives.
 - Creation happens server-side in the audit-completion path from the authoritative stored audit (fail-open: it can never break an audit). No endpoint accepts a client-submitted score.
 - Every display (`/certificate/[id]`, `/certificate/[id]/print`, `/api/certificates/[id]`, `/api/verified`, `/verified`) revalidates against the authoritative chain: record exists + `certified`, current `verificationVersion` AND current `scoreVersion` (missing/stale versions fail closed — no legacy fallbacks), stored certificate ID equals the deterministic ID for the audit, audit exists + public + unexpired, stored domain/scores/confidence match the authoritative audit exactly, and the authoritative report still passes the canonical eligibility helper. Firestore rules deny all client access to both collections; all reads/writes use the Admin SDK.
 - `/verified` (Verified Sites directory) and `GET /api/verified` are publicly reachable (navbar, footer, sitemap, canonical metadata) and require no authentication. `/leaderboard` permanently redirects to `/verified`; the ranking product, its page, and its API were removed.

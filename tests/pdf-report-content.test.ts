@@ -55,22 +55,35 @@ const FULL_REPORT: SeoAuditReport = {
   pillarBreakdown: {
     seo: {
       rows: [
-        { key: "crawlability", label: "Crawlability", earned: 28, max: 30 },
-        { key: "relevance", label: "Relevance", earned: 24, max: 30 },
+        { key: "technical", label: "Technical Foundation", earned: 20, max: 22 },
+        { key: "onpage", label: "Metadata & On-page", earned: 24, max: 24 },
       ],
       raw: 84,
       final: 82,
     },
     aeo: {
-      rows: [{ key: "answers", label: "Answer structure", earned: 20, max: 28 }],
+      rows: [{ key: "answerability", label: "Answerability", earned: 20, max: 30 }],
       raw: 72,
       final: 72,
     },
     geo: {
-      rows: [{ key: "entities", label: "Entity clarity", earned: 22, max: 28 }],
+      rows: [{ key: "entity-schema", label: "Entity Schema Graph", earned: 22, max: 24 }],
       raw: 86,
       final: 80,
     },
+  },
+  scoreAccounting: {
+    seo: {
+      raw: 84,
+      max: 100,
+      unearnedTotal: 4,
+      unearned: [{ checkId: "tech-response-time", title: "Server Response Time", lost: 4 }],
+      ceilings: [],
+      final: 82,
+    },
+    aeo: { raw: 72, max: 100, unearnedTotal: 0, unearned: [], ceilings: [], final: 72 },
+    geo: { raw: 86, max: 100, unearnedTotal: 0, unearned: [], ceilings: [], final: 80 },
+    overall: { weighted: 80, gates: [], final: 80 },
   },
   auditConfidence: {
     percent: 95,
@@ -265,11 +278,13 @@ describe("full detailed PDF export", () => {
     expect(html).toContain("No score ceilings applied");
     expect(html).toContain("Score deductions applied");
     expect(html).toContain(esc("Meta description length suboptimal (only 34 chars)"));
-    expect(html).toContain("How the SEO foundation score was earned");
+    expect(html).toContain("How each pillar score was earned");
+    expect(html).toContain("Technical Foundation");
+    expect(html).toContain("unearned −4");
     expect(html).toContain("Audit confidence");
     expect(html).toContain("95%");
     expect(html).toContain(esc("Sitemap check fell back to the standard location."));
-    expect(html).toContain("Crawlability");
+    expect(html).toContain("Answerability");
     // Milestones section renders when points remain to the next band.
     expect(html).toContain("Milestones");
   });
@@ -424,6 +439,7 @@ describe("legacy report compatibility", () => {
       "rawPillarScores",
       "scoreCeilings",
       "pillarBreakdown",
+      "scoreAccounting",
       "auditConfidence",
       "whyNotHigher",
       "signalMatrix",
@@ -431,7 +447,6 @@ describe("legacy report compatibility", () => {
       "quickWins",
       "deepFixes",
       "pageIntelligence",
-      "scoreBreakdown",
       "scoreDeductions",
       "pageType",
     ]) {

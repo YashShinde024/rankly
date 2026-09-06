@@ -401,4 +401,21 @@ describe("getUserAudits / linkGuestAudits — expiry-aware listing & linking", (
     expect(fakeDb._store.get("audits/RKL-FRESH1234567")!.data!.userId).toBe("u1");
     expect(fakeDb._store.get("audits/RKL-STALE1234567")!.data!.userId).toBeNull();
   });
+
+  it("guest linking reports linked audit IDs for derived-state refresh", async () => {
+    seed("audits/RKL-LINK11234567", {
+      auditId: "RKL-LINK11234567",
+      guestId: "g8",
+      userId: null,
+      expiresAt: ts(NOW + 24 * 3600_000),
+    });
+    const seen: string[] = [];
+    const linked = await linkGuestAudits("g8", "u1", {
+      onLinked: (id) => {
+        seen.push(id);
+      },
+    });
+    expect(linked).toBe(1);
+    expect(seen).toEqual(["RKL-LINK11234567"]);
+  });
 });

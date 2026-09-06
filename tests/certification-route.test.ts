@@ -155,6 +155,7 @@ vi.mock("@/lib/firebase/firestore-repo", () => ({
       visibility: d.visibility === "private" ? "private" : "public",
       createdAtMs: ms(d.createdAt) ?? 0,
       updatedAtMs: ms(d.updatedAt) ?? ms(d.createdAt) ?? 0,
+      expiresAtMs: exp,
     };
   }),
   saveAuditToFirestore: vi.fn(async (report: { id: string }, opts: { userId: string | null; visibility: string }) => {

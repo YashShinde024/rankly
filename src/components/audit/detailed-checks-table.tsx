@@ -49,7 +49,7 @@ export function DetailedChecksTable({ checks }: DetailedChecksTableProps) {
               onClick={() => setStatusFilter("error")}
               className={`px-2.5 py-1 ${statusFilter === "error" ? "bg-[#121214] text-white" : "text-rose-700 hover:text-rose-900"}`}
             >
-              Critical ({checks.filter((c) => c.status === "error").length})
+              Errors ({checks.filter((c) => c.status === "error").length})
             </button>
             <button
               onClick={() => setStatusFilter("warning")}
@@ -136,7 +136,9 @@ export function DetailedChecksTable({ checks }: DetailedChecksTableProps) {
                     </span>
                   </div>
 
-                  {/* Status Badge — NOT VERIFIED must never look like a pass */}
+                  {/* Status badge (result) + severity (impact tier) — distinct concepts.
+                      Status error means certification-critical regardless of severity;
+                      severity only ranks how much it matters. */}
                   <div className="col-span-2 sm:col-span-2 font-mono text-[11px]">
                     {chk.notVerified ? (
                       <span className="text-[#8C8C94] font-medium border border-dashed border-[#D4D4D0] px-1.5 py-0.5">
@@ -145,9 +147,13 @@ export function DetailedChecksTable({ checks }: DetailedChecksTableProps) {
                     ) : chk.status === "pass" ? (
                       <span className="text-emerald-700 font-medium">Pass</span>
                     ) : chk.status === "warning" ? (
-                      <span className="text-amber-700 font-medium">Warning</span>
+                      <span className="text-amber-700 font-medium">
+                        Warning<span className="text-[#B9B9B4]"> · {chk.severity}</span>
+                      </span>
                     ) : (
-                      <span className="text-rose-700 font-bold">Critical</span>
+                      <span className="text-rose-700 font-bold">
+                        Error<span className="font-medium text-[#B9B9B4]"> · {chk.severity}</span>
+                      </span>
                     )}
                   </div>
 

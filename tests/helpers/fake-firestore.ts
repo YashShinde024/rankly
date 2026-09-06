@@ -87,7 +87,7 @@ export function makeFakeFirestore() {
           limit: (n: number) => ({
             get: async () => toSnap(collect().slice(0, n)),
           }),
-          // Cursor pagination for leaderboard starvation tests: skip everything
+          // Cursor pagination for verified-sites starvation tests: skip everything
           // through the given snapshot (matched by document ID), then limit.
           startAfter: (doc: { id?: string }) => ({
             limit: (n: number) => ({

@@ -133,9 +133,9 @@ Report IDs are collision-resistant (`RKL-` prefix + CSPRNG hex). Report URLs are
 
 | Pillar | Weight | Sub-scores (max) |
 | --- | --- | --- |
-| SEO | 50% | Technical Foundation 25 · Metadata & On-page 25 · Content Depth & Schema 15 · Links & Images 12 · Indexability & Crawl 10 · Social & Sharing Cards 13 |
-| AEO | 25% | Question Coverage 30 · Answerability 35 · FAQ Pattern 15 · Schema Consistency 10 · Answer Depth 10 |
-| GEO | 25% | Entity Schema Graph 30 · Entity Corroboration 20 · Semantic Hierarchy 20 · Attribution & Provenance 15 · Identity Consistency 15 |
+| SEO | 50% | Technical Foundation 22 · Metadata & On-page 24 · Content Depth & Schema 16 · Links & Images 12 · Indexability & Crawl 9 · Social & Sharing Cards 17 (sums to 100) |
+| AEO | 25% | Question Coverage 22 · Answerability 30 · Answer Completeness 12 · FAQ Pattern 12 · Schema Consistency 9 · Answer Depth 15 (sums to 100) |
+| GEO | 25% | Entity Schema Graph 24 · Entity Corroboration 18 · Entity Graph Depth 12 · Semantic Hierarchy 16 · Attribution & Provenance 15 · Identity Consistency 15 (sums to 100) |
 
 Principles enforced by the implementation:
 
@@ -173,7 +173,7 @@ Authorization mirrors report viewing exactly: public reports export per visibili
 
 ### Rankly Certified
 
-Certification eligibility is a **multi-gate canonical policy** — not a bare score threshold. A report is certified **only when ALL gates pass**, evaluated by the single helper in `src/lib/certification/eligibility.ts` and shared by the web badge, the PDF, persistence, the leaderboard, and certificate verification:
+Certification eligibility is a **multi-gate canonical policy** — not a bare score threshold. A report is certified **only when ALL gates pass**, evaluated by the single helper in   `src/lib/certification/eligibility.ts` and shared by the web badge, the PDF, persistence, the verified-sites directory, and certificate verification:
 
 - overall score **≥ 98** (exact comparison, no rounding)
 - every pillar — **SEO, AEO, and GEO — ≥ 97**
@@ -197,7 +197,7 @@ Rankly issues a real certificate document, not just a badge:
 - **API**: `GET /api/certificates/[id]` returns safe public fields (certificateId, scores, status, versions) or an indistinguishable 404.
 - **Badge Endpoint**: `GET /api/badge/[id].svg` (or `/api/badge/[id]`) returns a live, server-rendered SVG with bounded cache headers (`max-age=3600, s-maxage=3600, stale-while-revalidate=86400` when valid; `max-age=300` when invalid). Cryptographically backed by HMAC-SHA256 signature (`badgeVersion: "1"`); `BADGE_SIGNING_SECRET` is mandatory in production and verification is timing-safe.
 
-Certification state is persisted server-side (`certifications/{auditId}`, one canonical `leaderboard/{domain}` row per domain — the storage backing the Verified Sites directory) from the authoritative stored audit only — clients can never submit a score. Every display revalidates against the authoritative chain: record exists + certified, current `scoreVersion` (`"3"`) and `verificationVersion` (`"3"`) with no legacy fallbacks, deterministic certificate ID match, audit unexpired and public, stored domain/scores/confidence matching the authoritative audit, and the authoritative report still satisfying every gate. Verified-sites retrieval is starvation-safe (paginated revalidation until the requested valid count or exhaustion) and non-competitive (newest certification first, domain tie-break — no ranks). A newer public audit that no longer qualifies **supersedes** the old certificate and removes its directory row; superseded records remain internally auditable but stop verifying. Browse current holders at `/verified` (safe summary fields only — private reports never appear).
+Certification state is persisted server-side (`certifications/{auditId}`, one canonical `leaderboard/{domain}` row per domain — the storage backing the Verified Sites directory) from the authoritative stored audit only — clients can never submit a score. Every display revalidates against the authoritative chain: record exists + certified, current `scoreVersion` (`"3"`) and `verificationVersion` (`"3"`) with no legacy fallbacks, deterministic certificate ID match, audit unexpired and public, stored domain/scores/confidence matching the authoritative audit,   and the authoritative report still satisfying every gate. Verified-sites retrieval validates rows purely from indexed fields (zero per-row audit reads in steady state; bounded one-time backfill for legacy rows) and is starvation-safe (fetching continues until the requested valid count or exhaustion) and non-competitive (newest certification first, domain tie-break — no ranks). A newer public audit that no longer qualifies **supersedes** the old certificate and removes its directory row; superseded records remain internally auditable but stop verifying. Browse current holders at `/verified` (safe summary fields only — private reports never appear).
 
 ### Scoring rubric v3 (`scoreVersion: "3"`)
 
@@ -249,7 +249,8 @@ report IDs. It is separate from the signed, HttpOnly `rankly_guest` cookie.
 
 ### Account deletion grace period
 
-`POST /api/account/delete` schedules a 30-day grace-period deletion — it destroys nothing inline. The account enters `deleting` (product APIs blocked, private reports inaccessible, cancellation available) with server timestamps `deletionRequestedAt` / `deletionScheduledFor`. `POST /api/account/cancel-deletion` restores `active` before the deadline; afterwards only the scheduled cleanup acts. `POST /api/cron/account-cleanup` (`CRON_SECRET` Bearer, bounded batches of 10, idempotent) permanently deletes the photo blob, owned audits plus their certification/leaderboard rows, the Firebase Auth identity, and the profile document. Deletion cleanup also purges certification rows tied to destroyed audits, so no orphaned valid-looking certification survives a legitimate account deletion.
+`POST /api/account/delete` schedules a 30-day grace-period deletion — it destroys nothing inline. The account enters `deleting` (product APIs blocked, private reports inaccessible, cancellation available) with server timestamps `deletionRequestedAt` / `deletionScheduledFor`. `POST /api/account/cancel-deletion` restores `active` before the deadline; afterwards only the scheduled cleanup acts. `POST /api/cron/account-cleanup` (`CRON_SECRET` Bearer, bounded batches of 10, idempotent)   permanently deletes the photo blob, owned audits plus their
+  certification/directory rows, the Firebase Auth identity, and the profile document. Deletion cleanup also purges certification rows tied to destroyed audits, so no orphaned valid-looking certification survives a legitimate account deletion.
 
 ## API reference
 
