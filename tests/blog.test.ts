@@ -4,16 +4,16 @@ import { generateMetadata } from "@/app/blog/[slug]/page";
 import sitemap from "@/app/sitemap";
 
 describe("Rankly Editorial Blog & Content Authority Cluster", () => {
-  it("contains all 6 articles (2 foundational + 4 long-form authority articles)", () => {
-    expect(BLOG_POSTS).toHaveLength(6);
+  it("contains all 8 articles (4 foundational/product + 4 long-form authority articles)", () => {
+    expect(BLOG_POSTS).toHaveLength(8);
   });
 
   it("each article has unique slug, title, description, and author", () => {
     const slugs = new Set(BLOG_POSTS.map((p) => p.slug));
     const titles = new Set(BLOG_POSTS.map((p) => p.title.toLowerCase()));
 
-    expect(slugs.size).toBe(6);
-    expect(titles.size).toBe(6);
+    expect(slugs.size).toBe(8);
+    expect(titles.size).toBe(8);
 
     for (const post of BLOG_POSTS) {
       expect(post.slug.length).toBeGreaterThan(5);
@@ -143,6 +143,50 @@ describe("Rankly Editorial Blog & Content Authority Cluster", () => {
     expect(resourceHrefs.some((h) => h.includes("generative-engine-optimization-geo-guide"))).toBe(true);
   });
 
+  it("Article 7 (Why Nyxen Built Rankly) explains evidence-first philosophy and separates measurable signals", () => {
+    const p = getBlogPost("why-nyxen-built-rankly");
+    expect(p).toBeDefined();
+    expect(p!.title).toContain("Why Nyxen Built Rankly");
+    expect(p!.tag).toBe("product");
+    expect(p!.readingMinutes).toBeGreaterThanOrEqual(7);
+    expect(p!.faq).toBeDefined();
+    expect(p!.faq!.length).toBeGreaterThanOrEqual(3);
+
+    const headings = p!.blocks.filter((b) => b.type === "h2").map((h) => (h as { text: string }).text);
+    expect(headings.some((h) => h.includes("Why Single SEO Scores Are No Longer Enough"))).toBe(true);
+    expect(headings.some((h) => h.includes("Three Surfaces Websites Must Satisfy"))).toBe(true);
+    expect(headings.some((h) => h.includes("Explainable, Evidence-First System"))).toBe(true);
+    expect(headings.some((h) => h.includes("Separating Measurable Signals from Unverifiable Claims"))).toBe(true);
+    expect(headings.some((h) => h.includes("Product Philosophy"))).toBe(true);
+
+    const analyzerHrefs = p!.relatedAnalyzers.map((a) => a.href);
+    expect(analyzerHrefs).toContain("/website-analyzer");
+    expect(analyzerHrefs).toContain("/aeo-analyzer");
+    expect(analyzerHrefs).toContain("/geo-analyzer");
+  });
+
+  it("Article 8 (Why Rankly Scoring System Improves Regularly) explains 2-3 month review cadence and versioning", () => {
+    const p = getBlogPost("why-rankly-scoring-system-improves-regularly");
+    expect(p).toBeDefined();
+    expect(p!.title).toContain("Why Rankly's Scoring System Improves Every 2–3 Months");
+    expect(p!.tag).toBe("product");
+    expect(p!.readingMinutes).toBeGreaterThanOrEqual(7);
+    expect(p!.faq).toBeDefined();
+    expect(p!.faq!.length).toBeGreaterThanOrEqual(3);
+
+    const headings = p!.blocks.filter((b) => b.type === "h2").map((h) => (h as { text: string }).text);
+    expect(headings.some((h) => h.includes("Why Website Auditing Standards Must Evolve"))).toBe(true);
+    expect(headings.some((h) => h.includes("Why Score Changes Are Versioned"))).toBe(true);
+    expect(headings.some((h) => h.includes("Why Certification Requires the Current Supported Rubric"))).toBe(true);
+    expect(headings.some((h) => h.includes("What to Expect When Rankly Refines Its Rubric"))).toBe(true);
+    expect(headings.some((h) => h.includes("Continuous Improvement vs. The Myth of Permanent Perfection"))).toBe(true);
+
+    const analyzerHrefs = p!.relatedAnalyzers.map((a) => a.href);
+    expect(analyzerHrefs).toContain("/seo-analyzer");
+    expect(analyzerHrefs).toContain("/aeo-analyzer");
+    expect(analyzerHrefs).toContain("/geo-analyzer");
+  });
+
   it("generates correct metadata for all blog post pages", async () => {
     for (const post of BLOG_POSTS) {
       const meta = await generateMetadata({
@@ -156,7 +200,7 @@ describe("Rankly Editorial Blog & Content Authority Cluster", () => {
     }
   });
 
-  it("includes all 6 blog post URLs in sitemap.ts", () => {
+  it("includes all 8 blog post URLs in sitemap.ts", () => {
     const map = sitemap();
     const urls = map.map((entry) => entry.url);
 

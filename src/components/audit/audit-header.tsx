@@ -314,8 +314,8 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
           </dl>
         </div>
 
-        {/* Certification badge — shown ONLY when the canonical rubric-v2
-            gates (overall ≥ 98, pillars ≥ 97, no critical/high findings,
+        {/* Certification badge — shown ONLY when the canonical rubric
+            gates (overall ≥ 97, pillars ≥ 97, no critical/high findings,
             no ceiling) all hold. Links to public verification. */}
         {isRanklyCertified(report) && (
           <div className="border border-[#121214] bg-white px-5 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">

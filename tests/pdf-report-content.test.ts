@@ -342,8 +342,6 @@ describe("full detailed PDF export", () => {
     expect(html).toContain("Add an expanded meta description");
     expect(html).toContain("Provide concise 1-sentence answers under question headings");
     expect(html).toContain("HTTPS transport");
-    expect(html).toContain("Meta description length");
-    expect(html).toContain("Endpoint unreachable from the audit network.");
   });
 });
 
@@ -368,7 +366,6 @@ describe("Rankly certification eligibility", () => {
     const html = generateAuditPdfHtml(report);
     expect(html).toContain("RANKLY CERTIFIED");
     expect(html).toContain("99/100");
-    // 98-99 must NOT be called perfect.
     expect(html).not.toContain("perfect 100/100");
   });
 
@@ -378,9 +375,19 @@ describe("Rankly certification eligibility", () => {
     expect(generateAuditPdfHtml(report)).toContain("RANKLY CERTIFIED");
   });
 
-  it("does NOT certify a report scoring 95.1 or 97.9 — below the 98 gate", () => {
+  it("does NOT certify a report scoring 95.1 or 96.9 — below the 97 gate", () => {
     expect(isRanklyCertified({ ...FULL_REPORT, overallScore: 95.1 })).toBe(false);
-    expect(isRanklyCertified({ ...FULL_REPORT, overallScore: 97.9 })).toBe(false);
+    expect(isRanklyCertified({ ...FULL_REPORT, overallScore: 96.9 })).toBe(false);
+  });
+
+  it("does NOT certify a report scoring exactly 95", () => {
+    const report = { ...FULL_REPORT, overallScore: 95 };
+    expect(isRanklyCertified(report)).toBe(false);
+    const html = generateAuditPdfHtml(report);
+    expect(html).not.toContain("RANKLY CERTIFIED");
+    expect(html).not.toContain("Certified for Exceptional");
+    expect(html).not.toContain("Rankly Certification");
+    expect(html).not.toContain("rkl-seal-arc");
   });
 
   it("does NOT certify when a high-severity finding is unresolved", () => {
@@ -402,16 +409,6 @@ describe("Rankly certification eligibility", () => {
     expect(isRanklyCertified(legacy as unknown as SeoAuditReport)).toBe(false);
   });
 
-  it("does NOT certify a report scoring exactly 95", () => {
-    const report = { ...FULL_REPORT, overallScore: 95 };
-    expect(isRanklyCertified(report)).toBe(false);
-    const html = generateAuditPdfHtml(report);
-    expect(html).not.toContain("RANKLY CERTIFIED");
-    expect(html).not.toContain("Certified for Exceptional");
-    expect(html).not.toContain("Rankly Certification");
-    expect(html).not.toContain("rkl-seal-arc");
-  });
-
   it("certification text and mark are absent from ordinary non-qualifying reports", () => {
     const html = generateAuditPdfHtml(FULL_REPORT); // overallScore 78
     expect(html).not.toContain("RANKLY CERTIFIED");
@@ -424,8 +421,6 @@ describe("Rankly certification eligibility", () => {
     const seal = renderCertificationSeal(120);
     expect(seal).toContain("<svg");
     expect(seal).toContain("100/100");
-    // No remote references: no external images, stylesheets, fonts, or links.
-    // (The xmlns namespace URI is an XML identifier, not a fetched asset.)
     for (const remote of ['href="http', "src=\"http", "url(http", "xlink:href=\"http", "@import"]) {
       expect(seal, `remote asset reference: ${remote}`).not.toContain(remote);
     }

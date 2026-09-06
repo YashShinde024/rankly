@@ -81,7 +81,7 @@ export default async function VerifiedPage() {
             </p>
             <p className="mt-4 max-w-2xl text-sm text-[#66666E] leading-relaxed">
               A public directory of websites with an active Rankly certification for
-              exceptional measured visibility — overall score of at least 98, every
+              exceptional measured visibility — overall score of at least 97, every
               pillar (SEO, AEO, GEO) at 97 or above, complete audit evidence, and
               zero critical or high-severity findings under rubric v3. Certification
               guarantees no rankings, citations, traffic, or external-platform outcomes.
@@ -99,7 +99,7 @@ export default async function VerifiedPage() {
             <div className="border border-dashed border-[#D4D4D0] bg-white px-5 py-10 text-center space-y-3">
               <p className="text-sm font-medium text-[#121214]">No verified websites yet.</p>
               <p className="text-sm text-[#66666E] max-w-md mx-auto">
-                Certification is deliberately difficult: overall ≥ 98 with every pillar ≥ 97
+                Certification is deliberately difficult: overall ≥ 97 with every pillar ≥ 97
                 under rubric v3. Run an audit to see how close your website gets.
               </p>
               <Link

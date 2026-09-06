@@ -1854,8 +1854,369 @@ export const BLOG_POSTS: BlogPost[] = [
       },
     ],
   },
+
+  // =========================================================================
+  // ARTICLE 7: Why Nyxen Built Rankly
+  // =========================================================================
+  {
+    slug: "why-nyxen-built-rankly",
+    title: "Why Nyxen Built Rankly: The Motivation Behind an Explainable, Evidence-First Website Auditor",
+    description:
+      "Traditional SEO scores are shallow and single-number vanity metrics no longer work. Learn why Nyxen built Rankly to separate measurable signals from unverified claims across SEO, AEO, and GEO.",
+    date: "2026-09-07",
+    readingMinutes: 9,
+    tag: "product",
+    author: {
+      name: "Yash Shinde",
+      role: "Lead Engineer, Rankly",
+    },
+    blocks: [
+      {
+        type: "p",
+        text: "When web builders want to know how well their website is positioned for discovery, they typically run it through an automated scoring tool. Within seconds, a dashboard produces a single overall health score — often a reassuring 92 or 96 out of 100 — alongside a generic checklist of passed items. Yet despite these flattering numbers, many of those same websites struggle to capture search snippets, remain invisible in AI-generated answers, and disappear from conversational search engines.",
+      },
+      {
+        type: "p",
+        text: "At Nyxen, we built Rankly because we saw a widening gap between what legacy audit tools report and how modern discovery systems actually evaluate web pages. A single traditional SEO number is no longer enough to describe a website's true reach.",
+      },
+      {
+        type: "h2",
+        id: "why-single-seo-scores-are-no-longer-enough",
+        text: "Why Single SEO Scores Are No Longer Enough",
+      },
+      {
+        type: "p",
+        text: "A single SEO score is insufficient because modern web discovery has fragmented into three distinct paradigms: traditional search engines, natural language answer engines, and generative AI systems. A website can have clean HTTP headers and metadata yet remain completely unextractable by answer extractors or incomprehensible to LLM retrieval systems.",
+      },
+      {
+        type: "p",
+        text: "Traditional website scores are often too shallow. They test basic HTTP status codes, count meta tag lengths, and check whether an image has an alt attribute. While those technical fundamentals remain essential, they say nothing about whether your content can answer a user's question directly or whether an AI model can verify your brand's identity across the web.",
+      },
+      {
+        type: "h2",
+        id: "the-three-discovery-surfaces",
+        text: "The Three Surfaces Websites Must Satisfy Today",
+      },
+      {
+        type: "p",
+        text: "Modern websites need to be understood simultaneously by three different types of automated consumers:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "Search Engines (SEO):",
+            text: "Crawlers like Googlebot and Bingbot that evaluate crawlability, protocol security, canonical declarations, sitemaps, and document indexability.",
+          },
+          {
+            strong: "Answer Engines (AEO):",
+            text: "Natural language extraction pipelines (such as featured snippets, voice search, and AI Overviews) that search for discrete, question-shaped headings with immediate 40–60 word direct answers.",
+          },
+          {
+            strong: "Generative AI Systems (GEO):",
+            text: "Large Language Models and Retrieval-Augmented Generation (RAG) engines that require unambiguous Organization/WebSite schema, sameAs entity corroboration, and semantic data tables to cite facts without hallucination.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "the-need-for-an-explainable-evidence-first-system",
+        text: "The Need for an Explainable, Evidence-First System",
+      },
+      {
+        type: "p",
+        text: "Rankly is built on deterministic TypeScript scoring rules where every point earned or deducted is backed by verifiable on-page evidence. If a score drops, the report displays the exact expected value, the measured actual value, the points impacted, and the specific remediation step.",
+      },
+      {
+        type: "p",
+        text: "Many audit platforms rely on opaque algorithms or subjective grading. Nyxen wanted an open, explainable engine where two identical page payloads audited at the same moment always produce the exact same mathematical score. AI is utilized strictly to provide plain-language explanations and prioritize fixes — never to calculate or distort raw scoring math.",
+      },
+      {
+        type: "h2",
+        id: "separating-measurable-signals-from-unverifiable-claims",
+        text: "Separating Measurable Signals from Unverifiable Claims",
+      },
+      {
+        type: "p",
+        text: "Rankly strictly separates signals it can measure from claims it cannot verify. We believe honesty and transparency matter far more than selling vanity scores or false promises.",
+      },
+      {
+        type: "table",
+        headers: ["What Rankly Measures & Verifies", "What Rankly Honestly Never Claims"],
+      rows: [
+        [
+          "HTTPS transport security and HTTP response codes",
+          "No guarantee of top organic search rankings on Google or Bing",
+        ],
+        [
+          "Canonical URL consistency and duplicate prevention",
+          "No connection to private Google Search Console or analytics data",
+        ],
+        [
+          "Robots.txt directives and XML sitemap accessibility",
+          "No guaranteed AI citations or mentions in closed LLM models",
+        ],
+        [
+          "Heading hierarchy (H1–H3) and structural validity",
+          "No speculative keyword difficulty or search volume estimations",
+        ],
+        [
+          "Question subheadings and direct answer proximity",
+          "No private intranet or behind-login audit capability",
+        ],
+        [
+          "Schema.org JSON-LD entity graphs and sameAs profiles",
+          "No commercial bias or paid ranking score adjustments",
+        ],
+      ],
+    },
+      {
+        type: "h2",
+        id: "rankly-product-philosophy",
+        text: "Rankly's Product Philosophy: Measure, Explain, and Fix",
+      },
+      {
+        type: "p",
+        text: "Rankly's philosophy centers on three core commitments: explain exactly what was measured, explain why it matters to modern search and AI discovery, and provide concrete technical fixes to resolve the issue.",
+      },
+      {
+        type: "p",
+        text: "When a website earns a high Rankly score or achieves Rankly Certification (requiring 97+ overall, 97+ in every pillar, and zero high-severity findings), it means the site has demonstrated genuine structural excellence across traditional and AI discovery layers — not that it gamed a superficial checklist.",
+      },
+      {
+        type: "callout",
+        title: "Audit Your Website Across All Three Pillars",
+        text: "Discover how your website performs across SEO foundations, answer extractability, and generative AI readiness.",
+        link: { href: "/website-analyzer", label: "Run a Free Deterministic Audit →" },
+      },
+    ],
+    faq: [
+      {
+        question: "Why did Nyxen build Rankly?",
+        answer: "Nyxen built Rankly to replace shallow, single-number SEO scores with an explainable, multi-pillar auditor that evaluates search crawlability (SEO), answer readiness (AEO), and generative AI discoverability (GEO) using deterministic rules.",
+      },
+      {
+        question: "How does Rankly calculate its website score?",
+        answer: "Rankly calculates scores using transparent TypeScript rules applied to measured HTML, HTTP response headers, robots.txt, sitemaps, and Schema.org JSON-LD, with distinct scoring across SEO (50%), AEO (25%), and GEO (25%) pillars.",
+      },
+      {
+        question: "Does Rankly guarantee search engine rankings or AI citations?",
+        answer: "No. Rankly measures public on-page technical readiness and structured signals. It never claims or guarantees specific search rankings, traffic volumes, or proprietary AI model citations.",
+      },
+    ],
+    relatedAnalyzers: [
+      {
+        href: "/website-analyzer",
+        label: "Website Analyzer",
+        description: "Audit your complete public website across SEO, AEO, and GEO signals.",
+      },
+      {
+        href: "/aeo-analyzer",
+        label: "AEO Analyzer",
+        description: "Inspect question heading coverage and structured direct-answer blocks.",
+      },
+      {
+        href: "/geo-analyzer",
+        label: "GEO Analyzer",
+        description: "Evaluate Schema.org entity graphs, sameAs corroboration, and AI citation readiness.",
+      },
+    ],
+    relatedResources: [
+      {
+        href: "/blog/seo-vs-aeo-vs-geo-modern-website-visibility",
+        label: "SEO vs AEO vs GEO: Modern Website Visibility Guide",
+        source: "Rankly Editorial",
+      },
+      {
+        href: "/resources/library/nyxen-seo-geo-aeo-visibility-triad",
+        label: "The Triad of Modern Website Visibility",
+        source: "Nyxen",
+      },
+    ],
+  },
+
+  // =========================================================================
+  // ARTICLE 8: Why Rankly's Scoring System Improves Every 2–3 Months
+  // =========================================================================
+  {
+    slug: "why-rankly-scoring-system-improves-regularly",
+    title: "Why Rankly's Scoring System Improves Every 2–3 Months: The Case for Versioned, Evolving Rubrics",
+    description:
+      "Search engines and AI discovery systems evolve continuously. Learn why Rankly periodically refines its deterministic scoring rubric, versions score models, and preserves historical audit integrity.",
+    date: "2026-09-07",
+    readingMinutes: 8,
+    tag: "product",
+    author: {
+      name: "Yash Shinde",
+      role: "Lead Engineer, Rankly",
+    },
+    blocks: [
+      {
+        type: "p",
+        text: "In the fast-moving landscape of web technology, no website auditing standard can remain static forever. The algorithms powering search engine crawlers, conversational answer engines, and generative AI retrieval pipelines are continuously refined. Web standards change, structured data vocabularies expand, and the technical signals that genuinely determine whether a site is discoverable evolve over time.",
+      },
+      {
+        type: "p",
+        text: "Rather than pretending our scoring rules are permanently infallible, Rankly operates under a clear product philosophy: we periodically review, refine, and improve our deterministic scoring rubric approximately every 2–3 months. Here is why evolving our rubric through explicit versioning creates a more trustworthy evaluation system.",
+      },
+      {
+        type: "h2",
+        id: "why-auditing-standards-must-evolve",
+        text: "Why Website Auditing Standards Must Evolve",
+      },
+      {
+        type: "p",
+        text: "Auditing standards must evolve because search and AI discovery systems change continuously. New specifications emerge, search engines update indexing requirements, and AI models adopt stricter retrieval standards for entity grounding and answer extraction.",
+      },
+      {
+        type: "p",
+        text: "A few years ago, traditional SEO auditing focused almost exclusively on desktop crawlability, keyword density, and basic meta tags. Today, websites must also provide responsive mobile viewports, rapid server response times, structured FAQ data that matches visible text, and rich Schema.org entity graphs. A scoring engine that fails to adapt to these shifts quickly becomes a measure of outdated practices rather than current visibility.",
+      },
+      {
+        type: "h2",
+        id: "why-score-changes-are-versioned",
+        text: "Why Score Changes Are Versioned Rather Than Silently Rewritten",
+      },
+      {
+        type: "p",
+        text: "Rankly versions its scoring methodology (e.g., SCORE_VERSION) so that every audit report remains permanently tied to the exact rubric under which it was calculated. We never silently recalculate or alter historical scores.",
+      },
+      {
+        type: "p",
+        text: "When a tool silently adjusts its scoring algorithm behind the scenes, historical data loses its integrity. A report generated six months ago cannot be meaningfully compared against a report generated today if the rules were changed without notice. At Rankly:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "Audits Are Write-Once and Immutable:",
+            text: "Once an audit report is generated and stored, its calculated pillar scores, overall score, and check findings are locked to its original score version.",
+          },
+          {
+            strong: "Clear Version Labeling:",
+            text: "Every report and certificate explicitly displays its scoring version (e.g., rubric v3), allowing technical teams to know the exact standard evaluated.",
+          },
+          {
+            strong: "Explainable Historical Context:",
+            text: "Engineers can review older reports knowing that the recorded score reflects the documented standards of that specific release, rather than a shifting baseline.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "why-certification-requires-the-current-rubric",
+        text: "Why Certification Requires the Current Supported Rubric",
+      },
+      {
+        type: "p",
+        text: "Rankly Certification is an active trust mark indicating that a website currently meets the highest standards of web visibility. For a certificate to remain verified, it must be evaluated under the current active rubric version.",
+      },
+      {
+        type: "p",
+        text: "Because web standards and AI discovery requirements advance, a certification cannot remain valid indefinitely under a deprecated scoring model. Requiring the current rubric ensures that certified sites maintain active compliance with modern technical and structural benchmarks.",
+      },
+      {
+        type: "h2",
+        id: "what-users-should-expect-when-rubrics-update",
+        text: "What to Expect When Rankly Refines Its Rubric",
+      },
+      {
+        type: "p",
+        text: "When Rankly updates its scoring rubric during a review cycle, users should expect greater diagnostic precision, clearer evidence requirements, and refined signal evaluations:",
+      },
+      {
+        type: "table",
+        headers: ["Rubric Update Dimension", "What Changes in the New Version", "What Remains Consistent"],
+        rows: [
+          [
+            "Signal Thresholds",
+            "Thresholds are calibrated against real-world crawl and extraction data.",
+            "All checks remain deterministic and code-verifiable.",
+          ],
+          [
+            "New Signal Checks",
+            "Emerging web standards and AI discoverability checks are added.",
+            "No unmeasurable signals or speculative predictions are added.",
+          ],
+          [
+            "Historical Reports",
+            "Past audits remain unchanged under their original version.",
+            "Historical reports retain their original score and findings.",
+          ],
+          [
+            "Certification Standards",
+            "New audits must clear the updated gates (e.g., 97+ overall, 97+ pillars).",
+            "Certification remains fail-closed and strictly verified.",
+          ],
+        ],
+      },
+      {
+        type: "h2",
+        id: "continuous-improvement-vs-permanent-perfection",
+        text: "Continuous Improvement vs. The Myth of Permanent Perfection",
+      },
+      {
+        type: "p",
+        text: "Periodic rubric improvement reflects engineering humility. Acknowledging that search and AI systems evolve allows Rankly to deliver increasingly accurate, trustworthy visibility intelligence for builders.",
+      },
+      {
+        type: "p",
+        text: "Rather than claiming our scoring system is permanently finished, our commitment is to keep Rankly aligned with the state of the art in search engines, answer extractors, and generative AI platforms.",
+      },
+      {
+        type: "callout",
+        title: "Test Your Website with Rankly's Current Rubric",
+        text: "Run a free audit today to see how your website measures up under the latest deterministic visibility standards.",
+        link: { href: "/", label: "Run Your Website Audit →" },
+      },
+    ],
+    faq: [
+      {
+        question: "How often does Rankly review and update its scoring system?",
+        answer: "Rankly periodically reviews and refines its deterministic scoring methodology approximately every 2–3 months to stay aligned with evolving search engine standards and AI discovery systems.",
+      },
+      {
+        question: "Do historical audit scores change when the scoring rubric is updated?",
+        answer: "No. Historical audit reports are immutable and permanently tied to the specific rubric version under which they were generated. They are never silently recalculated.",
+      },
+      {
+        question: "Why do Rankly Certificates require the current rubric version?",
+        answer: "Rankly Certification represents active excellence under modern web discovery standards. When a new rubric is released, re-auditing ensures that certified websites continue to meet current search and AI requirements.",
+      },
+    ],
+    relatedAnalyzers: [
+      {
+        href: "/seo-analyzer",
+        label: "SEO Analyzer",
+        description: "Examine core crawlability, canonicals, robots directives, and response latency.",
+      },
+      {
+        href: "/aeo-analyzer",
+        label: "AEO Analyzer",
+        description: "Evaluate answer extraction readiness and question-to-answer proximity.",
+      },
+      {
+        href: "/geo-analyzer",
+        label: "GEO Analyzer",
+        description: "Review Schema.org entity graphs, sameAs profile links, and AI citation readiness.",
+      },
+    ],
+    relatedResources: [
+      {
+        href: "/blog/why-nyxen-built-rankly",
+        label: "Why Nyxen Built Rankly",
+        source: "Rankly Editorial",
+      },
+      {
+        href: "/resources/seo/technical-seo-checklist",
+        label: "Technical SEO Checklist",
+        source: "Rankly",
+      },
+    ],
+  },
 ];
 
 export function getBlogPost(slug: string): BlogPost | undefined {
   return BLOG_POSTS.find((p) => p.slug === slug);
 }
+

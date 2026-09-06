@@ -121,8 +121,9 @@ describe("certification eligibility (rubric v3 multi-gate)", () => {
     [99.9, true],
     [99, true],
     [98, true],
-    [97.9, false],
-    [97, false],
+    [97, true],
+    [96.9, false],
+    [96, false],
     [95, false],
     [90, false],
     [0, false],
@@ -132,15 +133,53 @@ describe("certification eligibility (rubric v3 multi-gate)", () => {
   });
 
   it("constants are the documented v3 values", () => {
-    expect(CERTIFICATION_MIN_OVERALL).toBe(98);
+    expect(CERTIFICATION_MIN_OVERALL).toBe(97);
     expect(CERTIFICATION_MIN_PILLAR).toBe(97);
     expect(CERTIFICATION_MIN_CONFIDENCE).toBe(95);
     expect(CERTIFICATION_VERIFICATION_VERSION).toBe("3");
   });
 
-  it("no rounding exploits: 97.99 fails, 98 exactly passes", () => {
-    expect(isRanklyCertified(storedReport({ overallScore: 97.99 }))).toBe(false);
+  it("no rounding exploits: 96.99 fails, 97 exactly passes", () => {
+    expect(isRanklyCertified(storedReport({ overallScore: 96.99 }))).toBe(false);
+    expect(isRanklyCertified(storedReport({ overallScore: 97 }))).toBe(true);
+  });
+
+  it("explicit threshold regressions (96 not certified, 97 certified, 98 certified, 100 certified)", () => {
+    expect(isRanklyCertified(storedReport({ overallScore: 96 }))).toBe(false);
+    expect(isRanklyCertified(storedReport({ overallScore: 97 }))).toBe(true);
     expect(isRanklyCertified(storedReport({ overallScore: 98 }))).toBe(true);
+    expect(isRanklyCertified(storedReport({ overallScore: 100 }))).toBe(true);
+  });
+
+  it("overall 97 with failing pillar is NOT certified", () => {
+    const report = storedReport({
+      overallScore: 97,
+      pillars: {
+        seo: { ...DEMO_AUDIT.pillars.seo, score: 96 },
+        aeo: { ...DEMO_AUDIT.pillars.aeo, score: 98 },
+        geo: { ...DEMO_AUDIT.pillars.geo, score: 98 },
+      },
+    });
+    expect(isRanklyCertified(report)).toBe(false);
+  });
+
+  it("overall 97 with high-severity finding is NOT certified", () => {
+    const report = storedReport({
+      overallScore: 97,
+      checks: [
+        ...CLEAN_CHECKS,
+        { id: "y", category: "onpage", title: "Severe warning", description: "", status: "warning", severity: "high", impact: "high" },
+      ],
+    });
+    expect(isRanklyCertified(report)).toBe(false);
+  });
+
+  it("overall 97 with active ceiling is NOT certified", () => {
+    const report = storedReport({
+      overallScore: 97,
+      scoreCeilings: [{ pillar: "SEO", ceiling: 55, reason: "canonical mismatch", code: "seo-canonical-mismatch" }],
+    });
+    expect(isRanklyCertified(report)).toBe(false);
   });
 
   it("strong overall but weak AEO pillar fails", () => {
