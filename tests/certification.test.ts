@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
  * verification. Uses an in-memory fake Firestore (same pattern as
  * firestore-repo.test.ts).
  *
- * Canonical policy under test (rubric v2): ALL gates must pass —
+ * Canonical policy under test (rubric v3): ALL gates must pass —
  * overall >= 98, every pillar >= 97, confidence >= 95, zero critical
  * findings, zero high-severity findings, no active ceiling, and the
  * current scoreVersion. Exact comparisons; no rounding.
@@ -115,7 +115,7 @@ function liveKeys(prefix: string): string[] {
     .map(([k]) => k);
 }
 
-describe("certification eligibility (rubric v2 multi-gate)", () => {
+describe("certification eligibility (rubric v3 multi-gate)", () => {
   it.each([
     [100, true],
     [99.9, true],
@@ -222,7 +222,7 @@ describe("certification eligibility (rubric v2 multi-gate)", () => {
     expect(gates.eligible).toBe(false);
   });
 
-  it("legacy reports without v2 fields fail closed", () => {
+  it("legacy reports without current rubric fields fail closed", () => {
     const legacy = storedReport() as unknown as Record<string, unknown>;
     delete legacy.scoreVersion;
     delete legacy.scoreCeilings;

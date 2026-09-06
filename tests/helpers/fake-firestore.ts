@@ -61,27 +61,45 @@ export function makeFakeFirestore() {
         if (!store.has(key)) store.set(key, { exists: false });
         return docRef(key);
       },
-      orderBy: (field: string, dir: "asc" | "desc" = "asc") => ({
-        limit: (n: number) => ({
-          get: async () => {
-            const docs = [...store.entries()]
+      orderBy: (field: string, dir: "asc" | "desc" = "asc") => {
+        const sortDocs = (docs: Array<{ id: string; data: () => Record<string, unknown> | undefined; ref: DocRef }>) => {
+          const key = (d: { data: () => Record<string, unknown> | undefined }) => {
+            const v = d.data()?.[field] as { toMillis?: () => number } | number | undefined;
+            if (typeof v === "number") return v;
+            const ms = v?.toMillis?.();
+            return typeof ms === "number" ? ms : 0;
+          };
+          docs.sort((a, b) => (dir === "desc" ? key(b) - key(a) : key(a) - key(b)));
+          return docs;
+        };
+        const collect = () =>
+          sortDocs(
+            [...store.entries()]
               .filter(([k, v]) => k.startsWith(`${name}/`) && v.exists)
-              .map(([k, v]) => ({ id: k.slice(name.length + 1), data: () => v.data, ref: docRef(k) }));
-            const key = (d: { data: () => Record<string, unknown> | undefined }) => {
-              const v = d.data()?.[field] as { toMillis?: () => number } | number | undefined;
-              if (typeof v === "number") return v;
-              const ms = v?.toMillis?.();
-              return typeof ms === "number" ? ms : 0;
-            };
-            docs.sort((a, b) => (dir === "desc" ? key(b) - key(a) : key(a) - key(b)));
-            return {
-              empty: false,
-              docs: docs.slice(0, n),
-              forEach: (cb: (d: (typeof docs)[number]) => void) => docs.slice(0, n).forEach(cb),
-            };
-          },
-        }),
-      }),
+              .map(([k, v]) => ({ id: k.slice(name.length + 1), data: () => v.data, ref: docRef(k) }))
+          );
+        const toSnap = (docs: ReturnType<typeof collect>) => ({
+          empty: docs.length === 0,
+          docs,
+          forEach: (cb: (d: (typeof docs)[number]) => void) => docs.forEach(cb),
+        });
+        return {
+          limit: (n: number) => ({
+            get: async () => toSnap(collect().slice(0, n)),
+          }),
+          // Cursor pagination for leaderboard starvation tests: skip everything
+          // through the given snapshot (matched by document ID), then limit.
+          startAfter: (doc: { id?: string }) => ({
+            limit: (n: number) => ({
+              get: async () => {
+                const docs = collect();
+                const idx = docs.findIndex((d) => d.id === doc?.id);
+                return toSnap(docs.slice(idx >= 0 ? idx + 1 : 0, (idx >= 0 ? idx + 1 : 0) + n));
+              },
+            }),
+          }),
+        };
+      },
       where: (field: string, op?: string, value?: unknown) => {
         const matches = (v: DocRec): boolean => {
           const actual = (v.data as Record<string, unknown>)?.[field];

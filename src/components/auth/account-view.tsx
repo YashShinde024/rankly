@@ -90,10 +90,13 @@ export function AccountView() {
     if (!loading && !user) router.replace("/login?next=/account");
   }, [loading, user, router]);
 
-  // Deactivated accounts never reach normal workspace pages.
+  // Deactivated accounts never reach normal workspace pages; accounts with a
+  // pending grace-period deletion land on the dedicated deletion state.
   useEffect(() => {
     if (!profileLoading && user && profile && profile.accountStatus === "deactivated") {
       router.replace("/account/reactivate");
+    } else if (!profileLoading && user && profile && profile.accountStatus === "deleting") {
+      router.replace("/account/deletion-pending");
     }
   }, [profileLoading, user, profile, router]);
 

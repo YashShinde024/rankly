@@ -5,7 +5,7 @@ import { calculateIntelligenceScores, getScoreInterpretation, SCORE_VERSION } fr
 import type { RawFetchResult, AuxiliaryFetchResult } from "@/types/audit";
 
 /**
- * SCORING RUBRIC v2 — quality-based tightening, high-score gates/ceilings,
+ * SCORING RUBRIC v3 — quality-based tightening, high-score gates/ceilings,
  * arithmetic invariants, page-type awareness, and boundary behavior.
  *
  * These tests pin the contract: 100 requires a genuinely complete page,
@@ -107,7 +107,7 @@ function strongPage(opts: {
     `</body></html>`;
 }
 
-describe("rubric v2: quality-based tightening (binary easy-passes removed)", () => {
+describe("rubric v3: quality-based tightening (binary easy-passes removed)", () => {
   it("a 30-39 char title now WARNS (previously passed on length alone)", () => {
     const html = strongPage({ title: "Short title" }); // 11 chars
     const { checks } = run(html);
@@ -203,7 +203,7 @@ describe("rubric v2: quality-based tightening (binary easy-passes removed)", () 
   });
 });
 
-describe("rubric v2: high-score gates and ceilings", () => {
+describe("rubric v3: high-score gates and ceilings", () => {
   it("unresolved critical findings cap the overall score at 72", () => {
     const html = strongPage().replace('<html lang="en">', '<html lang="en"><meta name="robots" content="noindex" />');
     const { result } = run(html);
@@ -250,7 +250,7 @@ describe("rubric v2: high-score gates and ceilings", () => {
   });
 });
 
-describe("rubric v2: page-type awareness", () => {
+describe("rubric v3: page-type awareness", () => {
   /** Strip FAQ sources AND rename the main Q&A headings to plain topics. */
   const noQaHtml = () =>
     strongPage()
@@ -273,7 +273,7 @@ describe("rubric v2: page-type awareness", () => {
   });
 });
 
-describe("rubric v2: arithmetic invariants", () => {
+describe("rubric v3: arithmetic invariants", () => {
   it("every pillar's breakdown rows sum to exactly 100", () => {
     const { result } = run(strongPage());
     for (const p of ["seo", "aeo", "geo"] as const) {

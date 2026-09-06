@@ -70,8 +70,9 @@ describe("certificate document markup", () => {
 
     const html = renderCertificateDocumentHtml(cert!);
     for (const required of [
-      "Rankly Certificate",
+      "Rankly Certification",
       "Certificate of Exceptional Web Visibility",
+      "This certifies that",
       DOMAIN,
       String(cert!.overallScore),
       String(cert!.seoScore),
@@ -80,13 +81,29 @@ describe("certificate document markup", () => {
       cert!.certificateId,
       cert!.auditId,
       "Rankly by Nyxen",
-      "Rubric Version",
-      "Verification",
+      "VERIFY THIS CREDENTIAL",
       "does not",
       "window.print",
     ]) {
       expect(html, `missing: ${required}`).toContain(required);
     }
+  });
+
+  it("renders versions, dates, seal, and the A4-landscape one-page structure", async () => {
+    seedQualifyingAudit(ID1, DOMAIN);
+    await reconcileCertificationForAudit(ID1);
+    const { getVerifiedCertification } = await import("@/lib/certification/records");
+    const cert = await getVerifiedCertification(ID1);
+    const html = renderCertificateDocumentHtml(cert!);
+    expect(html).toContain("v3 / v3");
+    expect(html).toContain("ISSUE DATE");
+    expect(html).toContain("VERIFIED");
+    expect(html).toContain("size: A4 landscape");
+    expect(html).toContain("page-break-inside: avoid");
+    expect(html).toContain("<svg");
+    expect(html).toContain('role="img"');
+    // Ceremonial, not a dashboard: no audit-check tables or findings markup.
+    expect(html).not.toMatch(/audit-check|findings-table|pillar-breakdown/i);
   });
 
   it("renders the print-verification URL and the no-guarantee disclaimer", async () => {
@@ -96,8 +113,9 @@ describe("certificate document markup", () => {
     const cert = await getVerifiedCertification(ID1);
     const html = renderCertificateDocumentHtml(cert!);
     expect(html).toContain(`/certificate/${cert!.auditId}`);
-    expect(html).toContain("Google rankings");
-    expect(html).toContain("AI citations");
+    expect(html).toContain("does not");
+    expect(html).toContain("external platform");
+    expect(html).toContain("verification page remains authoritative");
   });
 
   it("certificate IDs follow the documented RKL-CERT-XXXXXXXX shape and are stable", async () => {
@@ -110,6 +128,67 @@ describe("certificate document markup", () => {
     expect(first!.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
     expect(second!.certificateId).toBe(first!.certificateId);
   });
+
+  it("escapes hostile domains/IDs and exposes no private data, scripts, or external assets", async () => {
+    const { getVerifiedCertification } = await import("@/lib/certification/records");
+    seedQualifyingAudit(ID1, DOMAIN);
+    await reconcileCertificationForAudit(ID1);
+    const cert = (await getVerifiedCertification(ID1))!;
+    const evil = {
+      ...cert,
+      domain: '"><script>alert(1)</script><img src=x onerror=alert(2)>',
+    };
+    const html = renderCertificateDocumentHtml(evil);
+    expect(html).not.toContain("<script>alert");
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain("&lt;script&gt;");
+    // Semantically correct executable-markup check: escaped entity text is
+    // inert content. Parse and prove the ONLY event handler in the document
+    // is the first-party print button (no user-controlled handlers possible —
+    // every interpolated value is escaped before insertion).
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const handlers: string[] = [];
+    for (const el of Array.from(doc.querySelectorAll("*"))) {
+      for (const attr of Array.from(el.attributes)) {
+        if (attr.name.toLowerCase().startsWith("on")) {
+          handlers.push(`${attr.name}=${attr.value}`);
+        }
+      }
+    }
+    expect(handlers).toEqual(['onclick=window.print()']);
+    // Inert document: no external fonts/assets, no scripts besides print.
+    expect(html).not.toMatch(/<link[^>]+href\s*=\s*"http/i);
+    expect(html).not.toMatch(/@import/i);
+    expect(html).not.toMatch(/<script/i);
+    expect(html).not.toMatch(/userId|uid|email/i);
+    // Strict XML check on the inline logo-mark SVG fragment.
+    const svgMatch = html.match(/<svg class="rkl-mark"[\s\S]*?<\/svg>/);
+    expect(svgMatch).not.toBeNull();
+    const svgDoc = new DOMParser().parseFromString(svgMatch![0], "image/svg+xml");
+    expect(svgDoc.querySelector("parsererror")).toBeNull();
+  });
+
+  it("rejects score-mismatched and version-mismatched states", async () => {
+    const { getVerifiedCertification } = await import("@/lib/certification/records");
+    seedQualifyingAudit(ID1, DOMAIN);
+    await reconcileCertificationForAudit(ID1);
+    expect(await getVerifiedCertification(ID1)).not.toBeNull();
+
+    // Score mismatch vs the authoritative audit fails closed…
+    const certRec = db._store.get(`certifications/${ID1}`)!;
+    (certRec.data as Record<string, unknown>).overallScore = 50;
+    expect(await getVerifiedCertification(ID1)).toBeNull();
+    // …and re-reconciliation from the stored audit restores validity.
+    await reconcileCertificationForAudit(ID1);
+    expect(await getVerifiedCertification(ID1)).not.toBeNull();
+
+    // Version mismatches fail closed.
+    (certRec.data as Record<string, unknown>).scoreVersion = "2";
+    expect(await getVerifiedCertification(ID1)).toBeNull();
+    (certRec.data as Record<string, unknown>).scoreVersion = "3";
+    (certRec.data as Record<string, unknown>).verificationVersion = "2";
+    expect(await getVerifiedCertification(ID1)).toBeNull();
+  });
 });
 
 describe("certificate document page routing", () => {
@@ -121,7 +200,7 @@ describe("certificate document page routing", () => {
     expect(el).toBeDefined();
     expect(el.type).toBe("div");
     expect((el.props as { "aria-label": string })["aria-label"]).toBe("Rankly certificate document");
-    expect((el.props as { dangerouslySetInnerHTML: { __html: string } }).dangerouslySetInnerHTML.__html).toContain("Rankly Certificate");
+    expect((el.props as { dangerouslySetInnerHTML: { __html: string } }).dangerouslySetInnerHTML.__html).toContain("Rankly Certification");
   });
 
   it("not-founds for missing, private, expired, and superseded certificates", async () => {
@@ -151,7 +230,7 @@ describe("certificate document page routing", () => {
       domain: DOMAIN,
       url: `https://${DOMAIN}/`,
       overallScore: 70,
-      scoreVersion: "2",
+      scoreVersion: "3",
       checks: CLEAN_CHECKS,
       pillars: {
         seo: { ...DEMO_AUDIT.pillars.seo, score: 70 },

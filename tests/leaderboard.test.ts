@@ -12,7 +12,9 @@ vi.mock("@/lib/firebase/admin", () => ({
 
 import { makeFakeFirestore } from "./helpers/fake-firestore";
 import {
+  certificateIdForAudit,
   reconcileCertificationForAudit,
+  resolveCertificationState,
   listLeaderboard,
 } from "@/lib/certification/records";
 import { DEMO_AUDIT } from "../src/lib/demo-data";
@@ -137,6 +139,80 @@ describe("leaderboard listing", () => {
   it("returns [] without a database instead of throwing", async () => {
     db = null as never;
     await expect(listLeaderboard(10)).resolves.toEqual([]);
+  });
+});
+
+describe("leaderboard robustness + certification fail-closed", () => {
+  it("50 stale top-ranked rows cannot hide a valid lower-ranked row", async () => {
+    // 50 stale rows outranking everything (score 100, dangling audit refs).
+    for (let i = 0; i < 50; i++) {
+      db._store.set(`leaderboard/stale-${i}.test`, {
+        exists: true,
+        data: {
+          certificateId: `RKL-CERT-STALE${String(i).padStart(4, "0")}`,
+          domain: `stale-${i}.test`,
+          auditId: `RKL-STALE${String(i).padStart(6, "0")}`,
+          overallScore: 100,
+          seoScore: 100,
+          aeoScore: 100,
+          geoScore: 100,
+          confidencePercent: 100,
+          certifiedAt: new Date(NOW - 1000),
+          auditCreatedAt: new Date(NOW - 1000),
+          updatedAt: new Date(NOW - 1000),
+          status: "certified",
+          scoreVersion: "3",
+          verificationVersion: "3",
+        },
+      });
+    }
+    const valid = seedAudit(nextId(), "buried-valid.test", 98, { createdAtMs: NOW });
+    await reconcileCertificationForAudit(valid);
+
+    const entries = await listLeaderboard(10);
+    expect(entries.map((e) => e.domain)).toContain("buried-valid.test");
+    // Stale rows were revalidated, rejected, and cleaned up.
+    expect(db._store.get("leaderboard/stale-0.test")?.exists).toBe(false);
+  });
+
+  it("collects up to the requested limit across pages with deterministic order", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 55; i++) {
+      const id = seedAudit(nextId(), `bulk-${String(i).padStart(2, "0")}.test`, 98, { createdAtMs: NOW + i });
+      ids.push(id);
+    }
+    for (const id of ids) await reconcileCertificationForAudit(id);
+    const entries = await listLeaderboard(50);
+    expect(entries).toHaveLength(50);
+    // All tied on score → deterministic domain ASC order.
+    const domains = entries.map((e) => e.domain);
+    expect([...domains].sort()).toEqual(domains);
+  });
+
+  it("rejects stored records with stale scoreVersion or verificationVersion", async () => {
+    const id = seedAudit(nextId(), "versioned.test", 99);
+    await reconcileCertificationForAudit(id);
+    expect((await resolveCertificationState(id)).status).toBe("valid");
+
+    const rec = db._store.get(`certifications/${id}`)!;
+    (rec.data as Record<string, unknown>).scoreVersion = "2";
+    expect((await resolveCertificationState(id)).status).toBe("unavailable");
+    (rec.data as Record<string, unknown>).scoreVersion = "3";
+    (rec.data as Record<string, unknown>).verificationVersion = "2";
+    expect((await resolveCertificationState(id)).status).toBe("unavailable");
+    (rec.data as Record<string, unknown>).verificationVersion = "3";
+    expect((await resolveCertificationState(id)).status).toBe("valid");
+  });
+
+  it("rejects stored records with a forged certificate ID", async () => {
+    const id = seedAudit(nextId(), "forged.test", 99);
+    await reconcileCertificationForAudit(id);
+    const expected = certificateIdForAudit(id);
+    const rec = db._store.get(`certifications/${id}`)!;
+    expect((rec.data as Record<string, unknown>).certificateId).toBe(expected);
+    (rec.data as Record<string, unknown>).certificateId = "RKL-CERT-DEADBEEF";
+    expect((await resolveCertificationState(id)).status).toBe("unavailable");
+    expect((await resolveCertificationState("RKL-CERT-DEADBEEF")).status).toBe("unavailable");
   });
 });
 

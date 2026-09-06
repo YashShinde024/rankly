@@ -7,6 +7,7 @@ import {
   CERTIFICATION_VERIFICATION_VERSION,
   isRanklyCertified,
 } from "@/lib/certification/eligibility";
+import { SCORE_VERSION } from "@/lib/seo/scorer";
 import { extractCanonicalHostname } from "@/lib/url";
 
 /* ====================================================================
@@ -328,6 +329,36 @@ async function invalidateIfCurrent(domainDocId: string, auditCreatedAtMs: number
   });
 }
 
+/**
+ * Permanently purge certification + leaderboard state for destroyed audits
+ * (account-deletion cleanup). After this, no orphaned apparently-valid
+ * certification can survive: verification already fails closed on missing
+ * audits, and the rows themselves are gone. Idempotent — missing rows are
+ * simply skipped. Never exposes deleted-user PII (rows hold public fields
+ * only, and they are deleted, not read out).
+ */
+export async function purgeCertificationsForAudits(auditIds: string[]): Promise<{ purged: number }> {
+  const db = getAdminDb();
+  if (!db) return { purged: 0 };
+  const unique = [...new Set(auditIds.filter((id) => typeof id === "string" && id.length > 0))];
+  let purged = 0;
+  for (const auditId of unique.slice(0, 500)) {
+    try {
+      await db.collection("certifications").doc(auditId).delete().catch(() => {});
+      const snap = await db.collection("leaderboard").where("auditId", "==", auditId).limit(10).get();
+      if (!snap.empty) {
+        const batch = db.batch();
+        snap.forEach((d) => batch.delete(d.ref));
+        await batch.commit().catch(() => {});
+      }
+      purged++;
+    } catch (err) {
+      console.error("[certification] purge failed:", err instanceof Error ? err.message : err);
+    }
+  }
+  return { purged };
+}
+
 /** Best-effort removal of rows still pointing at a deleted/expired audit. */
 async function cleanupDanglingReferences(auditId: string): Promise<void> {
   const db = getAdminDb();
@@ -344,7 +375,12 @@ async function cleanupDanglingReferences(auditId: string): Promise<void> {
 
 function toPublicView(
   stored: Partial<CertificationRecord> & { auditId: string; domain: string }
-): PublicCertificateView {
+): PublicCertificateView | null {
+  // Fail CLOSED on versions: a stored record without the CURRENT rubric and
+  // verification versions is never presentable. No legacy fallbacks are
+  // manufactured here — missing or stale versions are invalid, full stop.
+  if (stored.scoreVersion !== SCORE_VERSION) return null;
+  if (stored.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) return null;
   const certifiedMs = toMs(stored.certifiedAt) ?? Date.now();
   return {
     certificateId: stored.certificateId ?? certificateIdForAudit(stored.auditId),
@@ -358,7 +394,7 @@ function toPublicView(
       typeof stored.confidencePercent === "number" ? stored.confidencePercent : null,
     certifiedAt: new Date(certifiedMs).toISOString(),
     status: "certified",
-    scoreVersion: stored.scoreVersion ?? "2",
+    scoreVersion: stored.scoreVersion,
     verificationVersion: CERTIFICATION_VERIFICATION_VERSION,
   };
 }
@@ -374,6 +410,8 @@ export type CertificationVerificationState =
  * VERIFIED public certificate.
  * Every display revalidates against the authoritative stored audit:
  *   - certification record exists with status "certified" + current version
+ *   - stored scoreVersion is exactly the current SCORE_VERSION (no fallback)
+ *   - stored certificate ID equals the deterministic ID for the audit
  *   - underlying audit still exists and is unexpired (read-time expiry)
  *   - audit is public (private reports are never presentable)
  *   - stored scores still match the authoritative audit exactly
@@ -443,6 +481,15 @@ export async function resolveCertificationState(
     if (stored.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) {
       return { status: "unavailable" };
     }
+    // Fail closed on rubric generation: only the CURRENT scoreVersion verifies.
+    if (stored.scoreVersion !== SCORE_VERSION) {
+      return { status: "unavailable" };
+    }
+    // The certificate ID must be the deterministic ID for this audit — a
+    // record carrying a foreign/forged ID can never verify.
+    if (stored.certificateId !== certificateIdForAudit(auditId)) {
+      return { status: "unavailable" };
+    }
 
     // Authoritative revalidation — the stored audit is the source of truth.
     const auditSnap = await db.collection("audits").doc(auditId).get();
@@ -480,10 +527,9 @@ export async function resolveCertificationState(
       extractCanonicalHostname(r.domain || "") === stored.domain;
     if (!match) return { status: "unavailable" };
 
-    return {
-      status: "valid",
-      view: toPublicView({ ...stored, auditId, domain: stored.domain as string }),
-    };
+    const view = toPublicView({ ...stored, auditId, domain: stored.domain as string });
+    if (!view) return { status: "unavailable" };
+    return { status: "valid", view };
   } catch (err) {
     console.error("[certification] verification failed:", err instanceof Error ? err.message : err);
     return { status: "unavailable" };
@@ -493,27 +539,60 @@ export async function resolveCertificationState(
 /**
  * Public leaderboard: currently-certified entries only, deterministically
  * ordered (overall DESC, seo DESC, aeo DESC, geo DESC, certifiedAt ASC).
- * Each candidate is revalidated (expired/deleted/mismatched rows are
- * dropped and best-effort cleaned); only safe public fields are returned —
- * never UIDs, emails, findings, or report contents.
+ *
+ * STALE-ROW STARVATION FIX: rows are revalidated (expired/deleted/mismatched
+ * rows are dropped and best-effort cleaned), and revalidation happens BEFORE
+ * the result is truncated. Candidates are fetched in deterministic score
+ * order page by page; invalid rows are discarded and fetching continues until
+ * the requested number of VALID entries is collected or the collection is
+ * exhausted — so any number of stale top-ranked rows can never hide a valid
+ * lower-ranked row. Only safe public fields are returned — never UIDs,
+ * emails, findings, or report contents.
  */
 export async function listLeaderboard(limit = 50): Promise<PublicCertificateView[]> {
   const db = getAdminDb();
   if (!db) return [];
   const n = Math.max(1, Math.min(50, Math.floor(limit) || 50));
+  const PAGE_SIZE = 50;
+  // Hard iteration cap: bounds serverless work even against a pathological
+  // collection (40 pages x 50 = 2000 candidates inspected max).
+  const MAX_PAGES = 40;
   try {
-    const snap = await db.collection("leaderboard").orderBy("overallScore", "desc").limit(n).get();
     const out: PublicCertificateView[] = [];
     const staleRefs: Array<{ delete: () => Promise<unknown> }> = [];
-    for (const d of snap.docs) {
-      const lb = d.data() as Partial<LeaderboardEntry>;
-      if (!lb?.auditId || lb.status !== "certified") {
-        staleRefs.push(d.ref);
-        continue;
+    const seen = new Set<string>();
+    let cursor: unknown = null;
+    for (let page = 0; page < MAX_PAGES && out.length < n; page++) {
+      const ordered = db.collection("leaderboard").orderBy("overallScore", "desc");
+      // Cursor pagination keeps page N+1 disjoint from earlier pages on both
+      // real Firestore (startAfter snapshot) and the unit-test double.
+      const paged =
+        cursor === null
+          ? ordered.limit(PAGE_SIZE)
+          : ordered.startAfter(cursor as never).limit(PAGE_SIZE);
+      const snap = await paged.get();
+      if (snap.empty) break;
+      let fetched = 0;
+      for (const d of snap.docs) {
+        fetched++;
+        cursor = d;
+        const key = `${d.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const lb = d.data() as Partial<LeaderboardEntry>;
+        if (!lb?.auditId || lb.status !== "certified") {
+          staleRefs.push(d.ref);
+          continue;
+        }
+        const view = await getVerifiedCertification(lb.auditId).catch(() => null);
+        if (view) {
+          out.push(view);
+          if (out.length >= n) break;
+        } else {
+          staleRefs.push(d.ref);
+        }
       }
-      const view = await getVerifiedCertification(lb.auditId).catch(() => null);
-      if (view) out.push(view);
-      else staleRefs.push(d.ref);
+      if (fetched < PAGE_SIZE) break; // last page — collection exhausted
     }
     // Best-effort hygiene: drop rows that no longer verify. Never fails the list.
     for (const ref of staleRefs) {
@@ -532,7 +611,7 @@ export async function listLeaderboard(limit = 50): Promise<PublicCertificateView
         (Date.parse(a.certifiedAt) || 0) - (Date.parse(b.certifiedAt) || 0) ||
         (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0)
     );
-    return out;
+    return out.slice(0, n);
   } catch (err) {
     console.error("[certification] leaderboard list failed:", err instanceof Error ? err.message : err);
     throw err;

@@ -83,6 +83,12 @@ export function ReactivateView() {
     );
   }
 
+  // A grace-period deletion is a different state with its own dedicated page.
+  if (profile && profile.accountStatus === "deleting") {
+    router.replace("/account/deletion-pending");
+    return null;
+  }
+
   // Already restored — normal workspace routing applies.
   if (profile && profile.accountStatus === "active") {
     return (

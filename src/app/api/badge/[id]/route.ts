@@ -95,7 +95,23 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     badgeVersion: BADGE_VERSION,
   };
 
-  const signature = signBadgePayload(canonicalPayload);
+  // Build canonical payload for cryptographic signing. A missing production
+  // signing secret fails CLOSED: no certified badge is ever rendered without
+  // a real signature — callers get a neutral badge and a retryable 503.
+  let signature: string;
+  try {
+    signature = signBadgePayload(canonicalPayload);
+  } catch {
+    const fallbackSvg = renderInactiveBadgeSvg({ state: "unavailable", variant });
+    return new NextResponse(fallbackSvg, {
+      status: 503,
+      headers: {
+        "Content-Type": "image/svg+xml; charset=utf-8",
+        "Cache-Control": "public, max-age=60, s-maxage=60",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
 
   const svg = renderCertifiedBadgeSvg({
     cert,

@@ -270,7 +270,7 @@ firestore/
 │   └── {domain}                   # ONE canonical row per certified domain
 │       ├── domain, auditId, scores, confidencePercent
 │       ├── certifiedAt, auditCreatedAt, updatedAt
-│       └── status: "certified", verificationVersion: "1"
+  │       └── status: "certified", verificationVersion: "3"
 │
 └── rate_limits/
     └── {rateKey}                  # e.g., "audit-uid:abc", "auth-ip:1.2.3.4"
@@ -291,7 +291,10 @@ firestore/
 ### 7.2 Account Lifecycle
 - **Deactivation (`POST /api/account/deactivate`)**: Marks user profile as `deactivated`. Blocks subsequent audit generation while keeping audit history preserved.
 - **Reactivation (`POST /api/account/reactivate`)**: Allows deactivated users to self-reactivate upon sign-in.
-- **Permanent Deletion (`POST /api/account/delete`)**: Deletes avatar from Vercel Blob, removes owned audits from Firestore, deletes Firestore profile, and deletes the Firebase Auth record.
+- **Deletion request (`POST /api/account/delete`)**: Schedules a **30-day grace-period deletion** — destroys nothing inline. Sets `accountStatus: "deleting"` with server timestamps `deletionRequestedAt` + `deletionScheduledFor` (≈ +30 days). During grace, all product APIs stay blocked, private reports stay inaccessible, and no new data can be created — but cancellation stays available. Repeating the request returns the existing schedule (idempotent).
+- **Deletion cancellation (`POST /api/account/cancel-deletion`)**: Before the deadline only (server-time check in-transaction; verified token + recent auth). Restores `active`, clears the schedule, stamps `deletionCancelledAt`. After the deadline it fails with `DELETION_WINDOW_EXPIRED`.
+- **Deletion status (`GET /api/account/deletion-status`)**: Reachable during grace (all other product APIs stay blocked) so users can see their scheduled date and cancel. Serves lifecycle state only.
+- **Scheduled cleanup (`POST /api/cron/account-cleanup`)**: The real server-side half of the grace machine — no frontend countdown. Protected by `CRON_SECRET` (Bearer; wrong secrets get an indistinguishable 404; unconfigured secret fails closed 503). Queries `users` with `accountStatus == "deleting"` and `deletionScheduledFor <= now`, then per account (bounded batches of 10/invocation): photo-blob removal (failures → recoverable `cleanupQueue` tasks), bounded owned-audit deletion with incremental certification/leaderboard purge, Firebase Auth identity removal, profile document removal. Fully idempotent; one account's failure never aborts the batch.
 
 ---
 
@@ -360,7 +363,10 @@ Rankly provides 8 distinct, content-rich landing pages targeting specific search
 - **`GET /api/me/reports`**: List audits owned by authenticated user.
 - **`POST /api/account/deactivate`**: Deactivate account.
 - **`POST /api/account/reactivate`**: Reactivate account.
-- **`POST /api/account/delete`**: Irrevocably delete account and owned resources.
+- **`POST /api/account/delete`**: Request 30-day grace-period deletion (destroys nothing inline; returns the schedule).
+- **`POST /api/account/cancel-deletion`**: Cancel pending deletion before the deadline (restores `active`).
+- **`GET /api/account/deletion-status`**: Grace-period state for the signed-in user (reachable during grace).
+- **`POST /api/cron/account-cleanup`**: Scheduled permanent deletion of grace-elapsed accounts (`CRON_SECRET` Bearer; bounded batches; idempotent).
 
 ### Utility & Support
 - **`POST /api/auth/gate`**: Pre-auth brute force brake (`login`, `signup`, `reset`, `verifyResend`).
@@ -478,7 +484,7 @@ Document properties:
 
 ## 14. Rankly Certification
 
-Certification eligibility is a **multi-gate canonical policy** (rubric v2) — never a bare score threshold. A report is certified **only when ALL gates pass**, evaluated exclusively by `src/lib/certification/eligibility.ts` (`isRanklyCertified` / `evaluateCertificationEligibility`) and shared verbatim by the web report badge, the PDF seal/section, Firestore persistence, leaderboard eligibility, certificate verification, and the certificate document. It is never restated or duplicated:
+Certification eligibility is a **multi-gate canonical policy** (rubric v3) — never a bare score threshold. A report is certified **only when ALL gates pass**, evaluated exclusively by `src/lib/certification/eligibility.ts` (`isRanklyCertified` / `evaluateCertificationEligibility`) and shared verbatim by the web report badge, the PDF seal/section, Firestore persistence, leaderboard eligibility, certificate verification, and the certificate document. It is never restated or duplicated:
 
 | Gate | Requirement |
 | :--- | :--- |
@@ -488,15 +494,15 @@ Certification eligibility is a **multi-gate canonical policy** (rubric v2) — n
 | Critical findings | Zero (no check with status `error`) |
 | High-severity findings | Zero (no critical/high finding non-pass) |
 | Score ceilings | None active (`scoreCeilings` empty) |
-| Rubric version | `scoreVersion: "2"` |
+| Rubric version | `scoreVersion: "3"` (missing or stale versions fail closed) |
 
 Scores of 95–97 are "excellent but not certified". Missing/unknown gate inputs fail **closed** — legacy reports can never certify. AI recommendations cannot influence eligibility.
 
 Certified web reports show a **RANKLY CERTIFIED** badge in the report header linking to `/certificate/[id]`. Certified PDFs carry a seal mark plus a dedicated certification section listing every gate.
 
-### 14.1 Scoring rubric v2 (`scoreVersion: "2"`)
+### 14.1 Scoring rubric v3 (`scoreVersion: "3"`)
 
-The v2 rubric is materially stricter than v1. Every pillar still sums to exactly 100 raw points and the overall score remains the transparent weighted formula `round(SEO×0.5 + AEO×0.25 + GEO×0.25)`. Key tightening (all deterministic, evidence-based):
+The v3 rubric is materially stricter than v1. Every pillar still sums to exactly 100 raw points and the overall score remains the transparent weighted formula `round(SEO×0.5 + AEO×0.25 + GEO×0.25)`. Key tightening (all deterministic, evidence-based):
 
 - **Title** — full pass only in the 40–60 character band with descriptive specificity (multi-word, not a generic placeholder, not keyword-stuffed).
 - **Meta description** — full pass requires a complete sentence (punctuation) inside 80–165 characters that does not merely duplicate the title.
@@ -512,7 +518,7 @@ The v2 rubric is materially stricter than v1. Every pillar still sums to exactly
 
 ### 14.2 High-score gates (ceilings)
 
-Foundational failures cap pillars exactly as before (noindex → SEO ≤ 40, server error → SEO ≤ 45, cross-host canonical → SEO ≤ 55, insecure transport → SEO ≤ 60, no answer structure → AEO ≤ 50/65, unresolved identity → GEO ≤ 55/60). Rubric v2 adds:
+Foundational failures cap pillars exactly as before (noindex → SEO ≤ 40, server error → SEO ≤ 45, cross-host canonical → SEO ≤ 55, insecure transport → SEO ≤ 60, no answer structure → AEO ≤ 50/65, unresolved identity → GEO ≤ 55/60). Rubric v3 adds:
 
 - `gate-critical-findings` — any unresolved critical finding caps the overall score at 72.
 - `gate-high-severity-findings` — any unresolved high-severity finding caps the overall score at 82.
@@ -523,18 +529,18 @@ A score of 100 therefore means: every scored signal passed, every applicable qua
 
 ### 14.3 Persistence, leaderboard & verification
 
-- `certifications/{auditId}` — one record per qualifying audit (deterministic ID ⇒ idempotent), holding only public summary metadata: `certificateId` (`RKL-CERT-XXXXXXXX`, deterministic per audit, immutable after issuance), domain, scores, confidence, timestamps, `status` (`certified` | `superseded`), `scoreVersion`, `verificationVersion: "2"`. No PII, tokens, findings, or report contents.
-- `leaderboard/{domain}` — one canonical row per certified domain, ranked overall DESC with deterministic tie-breaks (seo, aeo, geo DESC, certifiedAt ASC). A newer qualifying audit updates the row and supersedes the old record; a newer failing public audit removes the row and supersedes the record; private audits never touch certification state.
+- `certifications/{auditId}` — one record per qualifying audit (deterministic ID ⇒ idempotent), holding only public summary metadata: `certificateId` (`RKL-CERT-XXXXXXXX`, deterministic per audit, immutable after issuance), domain, scores, confidence, timestamps, `status` (`certified` | `superseded`), `scoreVersion: "3"`, `verificationVersion: "3"`. No PII, tokens, findings, or report contents.
+- `leaderboard/{domain}` — one canonical row per certified domain. Retrieval is starvation-safe: candidates are fetched in deterministic score order page by page, revalidated, and fetching continues until the requested number of VALID entries is collected or the collection is exhausted — stale top-ranked rows can never hide valid lower rows. Final order is deterministic (overall, seo, aeo, geo DESC, certifiedAt ASC, domain ASC). A newer qualifying audit updates the row and supersedes the old record; a newer failing public audit removes the row and supersedes the record; private audits never touch certification state. Account-deletion cleanup purges rows tied to destroyed audits, so no orphaned valid-looking certification survives.
 - Creation happens server-side in the audit-completion path from the authoritative stored audit (fail-open: it can never break an audit). No endpoint accepts a client-submitted score.
-- Every display (`/certificate/[id]`, `/certificate/[id]/print`, `/api/certificates/[id]`, `/api/leaderboard`, `/leaderboard`) revalidates: the audit must still exist, be unexpired and public, match stored scores, satisfy every gate, and carry the current verification version. Firestore rules deny all client access to both collections; all reads/writes use the Admin SDK.
+- Every display (`/certificate/[id]`, `/certificate/[id]/print`, `/api/certificates/[id]`, `/api/leaderboard`, `/leaderboard`) revalidates against the authoritative chain: record exists + `certified`, current `verificationVersion` AND current `scoreVersion` (missing/stale versions fail closed — no legacy fallbacks), stored certificate ID equals the deterministic ID for the audit, audit exists + public + unexpired, stored domain/scores/confidence match the authoritative audit exactly, and the authoritative report still passes the canonical eligibility helper. Firestore rules deny all client access to both collections; all reads/writes use the Admin SDK.
 - `/leaderboard` is publicly reachable (navbar, footer, sitemap, canonical metadata) and requires no authentication.
 
 Certification means the website met every gate under the measured deterministic rubric. It does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.
 
 ### 14.4 Certificate document
 
-- **Verification page** (`/certificate/[id]`) — whether the certificate is currently valid, authoritative scores, certificate number, issuance date, rubric/verification versions, and a CTA to the document.
-- **Certificate document** (`/certificate/[id]/print`) — "Certificate of Exceptional Web Visibility": framed, seal-stamped, print-friendly A4/letter layout with certificate ID, audit ID, issue/verification dates, issuer area ("Rankly by Nyxen"), verification statement, and the no-guarantees disclaimer. Rendered from the same verified record; any non-current state is an indistinguishable not-found.
+- **Verification page** (`/certificate/[id]`) — factual and interactive: current status, authoritative scores, certificate number, issuance date, rubric/verification versions, Download/Print CTA, and badge installation. Distinct from the ceremonial document.
+- **Certificate document** (`/certificate/[id]/print`) — "Certificate of Exceptional Web Visibility" as a premium institutional credential: A4 landscape, exactly one page, monochrome base with one restrained spectral hairline, technical grid + ghost monogram, precision frame with corner ticks, score medallion, SEO/AEO/GEO pillar bars, certificate/audit IDs, issue + verification dates, rubric/verification versions, issuer ("Rankly by Nyxen"), prominent VERIFY THIS CREDENTIAL block with the official verification URL, and the no-guarantees disclaimer. Fully escaped inert markup (no external fonts/assets/scripts); small screens get a scaled scrollable preview preserving proportions. Rendered from the same verified record; any non-current state is an indistinguishable not-found. The verification page — never a copied PDF/image — remains authoritative.
 
 ### 14.5 Live Embedded Certification Badges (`badgeVersion: "1"`)
 
@@ -551,28 +557,28 @@ Website owners can embed a live, server-verified Rankly certification badge on t
     src="https://rankly.nyxen.in/api/badge/RKL-CERT-XXXXXXXX.svg"
     alt="Rankly Certified — Exceptional Web Visibility"
     width="280"
-    height="120"
+    height="92"
   />
 </a>
 ```
 
 #### Architecture & Authoritative Source of Truth
 1. **Server-Authored Only**: The badge endpoint `GET /api/badge/[id].svg` (or `/api/badge/[id]`) rejects all customer-supplied score, domain, or validity parameters. Identity and score data come strictly from the authoritative stored certificate and audit records in Cloud Firestore.
-2. **Variants**:
-   - `compact`: (180×44px) Compact inline badge showing Rankly mark, score, and verified pill.
-   - `standard`: (280×120px) Primary recommended badge featuring official Rankly mark, certified domain, score, and verification statement.
-   - `detailed`: (320×170px) Full pillar breakdown badge displaying Overall, SEO, AEO, and GEO scores with certificate number.
+2. **Variants** (all vector, system fonts only — retina-safe, identical on/off Rankly):
+   - `compact`: (170×44px) Score-only inline badge: Rankly mark, score, verified pill.
+   - `standard`: (280×92px) Primary recommended badge: Rankly mark, certified domain, score, verification statement.
+   - `detailed`: (320×150px) Full pillar breakdown: Overall, SEO, AEO, GEO scores with certificate number.
 3. **Live State Resolution**:
    - `valid`: Website meets all certification gates (`overall ≥ 98`, pillars `≥ 97`, confidence `≥ 95%`, zero critical/high errors, unexpired, public).
    - `expired`: Underlying audit has passed its TTL. Displays neutral "CERTIFICATION EXPIRED".
    - `superseded`: Newer public audit superseded certification. Displays neutral "CERTIFICATION NO LONGER VALID".
    - `unavailable`: Private, missing, or non-qualifying. Displays neutral "CERTIFICATION UNAVAILABLE" with no error leaks.
-4. **Anti-Tampering HMAC Signature**:
+4. **Anti-Tampering HMAC Signature** (`BADGE_SIGNING_SECRET` — mandatory in production, single source of truth, never `FIREBASE_PRIVATE_KEY`, never client-exposed):
    The server generates an HMAC-SHA256 signature across the canonical payload:
-   `certificateId:domain:overallScore:seoScore:aeoScore:geoScore:issuedAt:scoreVersion:verificationVersion:badgeVersion`. The truncated signature identifier is embedded inside the server-rendered SVG metadata.
+   `certificateId:domain:overallScore:seoScore:aeoScore:geoScore:issuedAt:scoreVersion:verificationVersion:badgeVersion`. The truncated signature identifier is embedded inside the server-rendered SVG metadata. Verification uses `crypto.timingSafeEqual` with fixed-length buffers (malformed inputs rejected before comparison, never throwing). A missing production secret fails closed: no certified badge renders (neutral SVG + retryable 503) and a safe server-side error is logged.
 5. **Caching & Revalidation Policy**:
    - Valid badges: `Cache-Control: public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400`
-   - Expired/superseded/unavailable badges: `Cache-Control: public, max-age=300, s-maxage=300, stale-while-revalidate=600`
+   - Expired/superseded/unavailable badges: `Cache-Control: public, max-age=300, s-maxage=300`
    - Transitions from valid to revoked/superseded take effect reliably across CDNs within the bounded cache window.
 6. **SVG Security & Accessibility**:
    - Strict XML escaping for all injected fields prevents SVG/XML injection and XSS.

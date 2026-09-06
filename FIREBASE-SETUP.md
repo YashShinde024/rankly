@@ -92,12 +92,12 @@ Google sign-in and email verification links only work on authorized domains.
 
 | Collection        | Purpose | Written by |
 |-------------------|---------|------------|
-| `users/{uid}`     | Profile: uid, email, nickname, photoURL, provider, `onboardingCompleted`, `onboardingStep` (canonical 6-step model), `onboarding {websiteType, goals}`, `accountStatus` (`active`/`deactivated`/`deleting`), createdAt/updatedAt/lastLoginAt | Admin SDK (create), owner (limited field updates) |
+| `users/{uid}`     | Profile: uid, email, nickname, photoURL, provider, `onboardingCompleted`, `onboardingStep` (canonical 6-step model), `onboarding {websiteType, goals}`, `accountStatus` (`active`/`deactivated`/`deleting`), grace fields (`deletionRequestedAt`, `deletionScheduledFor`, `deletionCancelledAt`), createdAt/updatedAt/lastLoginAt | Admin SDK (create), owner (limited field updates) |
 | `audits/{auditId}`| Full report + index card + scores + comparison-ready `scoreSummary` + finding fingerprints + ownership (`userId`) + visibility (`public`/`private`) + `analysisType`, `websiteType`, `nextAllowedAt`; guest docs add `expiresAt` (+7 days) | Admin SDK only |
 | `domains/{hostname}` | 7-day canonical-domain cooldown source of truth (`latestAuditId`, `lastAuditAt`, `nextAllowedAt`) | Admin SDK only |
 | `guests/{guestId}`   | Guest free-analysis consumption flag (signed httpOnly cookie identity; legacy backstop — UI now requires auth before analysis) | Admin SDK only |
 | `cleanupQueue/{uid:type}` | Recoverable cleanup tasks (e.g. orphaned profile-photo blobs after account deletion). Server-internal; reconciled by retry/operator. Never exposed to clients | Admin SDK only |
-| `certifications/{auditId}` | Certification record per qualifying public audit: `certificateId` (`RKL-CERT-XXXXXXXX`, deterministic per audit, immutable), domain, overall/SEO/AEO/GEO scores, `confidencePercent`, `certifiedAt`, `auditCreatedAt`, `updatedAt`, `status` (`certified`/`superseded`), `scoreVersion`, `verificationVersion`. No PII, tokens, findings, or report contents | Admin SDK only |
+| `certifications/{auditId}` | Certification record per qualifying public audit: `certificateId` (`RKL-CERT-XXXXXXXX`, deterministic per audit, immutable), domain, overall/SEO/AEO/GEO scores, `confidencePercent`, `certifiedAt`, `auditCreatedAt`, `updatedAt`, `status` (`certified`/`superseded`), `scoreVersion: "3"`, `verificationVersion: "3"`. No PII, tokens, findings, or report contents | Admin SDK only |
 | `leaderboard/{domain}` | One canonical row per certified domain pointing at the newest qualifying audit; safe public fields only. A newer failing public audit removes the row and supersedes the certification; private audits never touch it | Admin SDK only |
 
 Document ID for audits is the public report code (`RKL-XXXXXX`), so report URLs are stable:
@@ -161,6 +161,33 @@ Guest audit documents (and, under `"all-7d"`, every audit document) carry an
 > read-time check guarantees correctness regardless of cleanup timing — never
 > treat TTL deletion as active unless the policy is confirmed enabled in the
 > Firebase Console for this project.
+
+## 6b. Account deletion grace period (30 days)
+
+Deletion is a server-side state machine, not a frontend countdown:
+
+1. `POST /api/account/delete` (verified token + recent auth + typed confirmation) sets
+   `accountStatus: "deleting"` with `deletionRequestedAt` / `deletionScheduledFor`
+   (+30 days, `ACCOUNT_DELETION_GRACE_MS`). Nothing is destroyed.
+2. During grace, product APIs reject the account, private reports are
+   inaccessible, and no new data can be created. `GET /api/account/deletion-status`
+   stays reachable so users can see their date; `POST /api/account/cancel-deletion`
+   restores `active` any time before the deadline.
+3. `POST /api/cron/account-cleanup` (protected by server-only `CRON_SECRET` Bearer)
+   runs on a schedule (e.g. Vercel Cron), finds `deleting` accounts with
+   `deletionScheduledFor <= now`, and permanently deletes each one in bounded,
+   idempotent batches: photo blob → owned audits (+ certification/leaderboard purge)
+   → Firebase Auth identity → profile document.
+
+Schedule the cron (Vercel example — `vercel.json`):
+
+```json
+{
+  "crons": [{ "path": "/api/cron/account-cleanup", "schedule": "0 3 * * *" }]
+}
+```
+
+Set `CRON_SECRET` (≥ 32 chars) in every environment serving the endpoint.
 
 ## 7. Guest usage enforcement
 

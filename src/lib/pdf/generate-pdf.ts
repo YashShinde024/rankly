@@ -56,6 +56,14 @@ function num(value: unknown): string {
   return typeof value === "number" && Number.isFinite(value) ? String(value) : "—";
 }
 
+/**
+ * Honest rubric label for display: shows the actual stored version, or
+ * "unknown" when absent. Never manufactures a legacy version number.
+ */
+function rubricLabel(value: unknown): string {
+  return typeof value === "string" && value.length > 0 ? `v${text(value)}` : "unknown";
+}
+
 let cachedLogoBase64: string | null = null;
 function getRanklyLogoBase64(): string {
   if (cachedLogoBase64) return cachedLogoBase64;
@@ -73,7 +81,7 @@ function getRanklyLogoBase64(): string {
 /*  CERTIFICATION                                                      */
 /*                                                                     */
 /*  Eligibility is the single canonical rule in                        */
-/*  @/lib/certification/eligibility (rubric v2 gates: overall ≥ 98,    */
+/*  @/lib/certification/eligibility (rubric v3 gates: overall ≥ 98,    */
 /*  every pillar ≥ 97, confidence ≥ 95%, no critical/high findings,    */
 /*  no active ceiling, current rubric version). Re-exported here so    */
 /*  existing import sites keep working.                                */
@@ -859,12 +867,12 @@ function buildCertification(report: SeoAuditReport): string {
     kvRow("Website", text(report.domain)) +
     kvRow("Audit ID", text(report.id)) +
     kvRow("SEO / AEO / GEO", `${num(report.pillars?.seo?.score)} / ${num(report.pillars?.aeo?.score)} / ${num(report.pillars?.geo?.score)}`) +
-    kvRow("Rubric version", `v${text(report.scoreVersion ?? "2")}`) +
+    kvRow("Rubric version", rubricLabel(report.scoreVersion)) +
     kvRow("Verified on", text(report.formattedDate)) +
     kvRow("Issued by", "Rankly by Nyxen") +
     `</tbody></table>` +
     `<p class="cert-statement">${statement}</p>` +
-    `<p class="muted small">Certification gates (rubric v${text(report.scoreVersion ?? "2")}): overall ≥ 98 · every pillar ≥ 97 · audit confidence ≥ 95% · zero critical findings · zero high-severity findings · no active score ceiling. ` +
+    `<p class="muted small">Certification gates (rubric ${rubricLabel(report.scoreVersion)}): overall ≥ 98 · every pillar ≥ 97 · audit confidence ≥ 95% · zero critical findings · zero high-severity findings · no active score ceiling. ` +
     `Rankly certification reflects this audit's measured signals only. It does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.</p>` +
     `</div>`
   );
