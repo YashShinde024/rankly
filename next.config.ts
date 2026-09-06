@@ -10,6 +10,12 @@ const nextConfig: NextConfig = {
   // CommonJS/ESM interop and produces ERR_REQUIRE_ESM on Vercel.
   // undici powers the DNS-pinned SSRF dispatcher and is likewise externalized.
   serverExternalPackages: ["firebase-admin", "firebase", "jwks-rsa", "jose", "undici"],
+  // Trim server-startup module load + client bundles for the large icon and
+  // animation barrels used across landing/report components. Barrel imports
+  // otherwise evaluate hundreds of unused modules per serverless boot.
+  experimental: {
+    optimizePackageImports: ["lucide-react", "framer-motion"],
+  },
   async redirects() {
     return [
       // Legacy/direct legal URLs — keep them alive.
