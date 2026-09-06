@@ -23,7 +23,7 @@ import { SCORE_VERSION } from "@/lib/seo/scorer";
  *
  * Eligibility reads ONLY the authoritative persisted report. AI
  * recommendations can never influence it. Missing/unknown gate inputs fail
- * CLOSED (legacy reports without the v3 fields can never certify).
+ * CLOSED (legacy reports without the current rubric fields can never certify).
  * ==================================================================== */
 
 /** Minimum authoritative overall score (exact, no rounding). */
@@ -63,7 +63,7 @@ type EligibilityReport = Pick<
 
 /**
  * Evaluate every certification gate deterministically. Missing inputs fail
- * closed: a report that does not carry the v2 fields cannot certify.
+ * closed: a report that does not carry the current rubric fields cannot certify.
  */
 export function evaluateCertificationEligibility(
   report: Partial<EligibilityReport> | null | undefined
@@ -166,7 +166,7 @@ export function evaluateCertificationEligibility(
 
 /**
  * Whether this report earns the Rankly Certified distinction.
- * ALL v2 gates must pass on the final deterministic report — never rounded,
+ * ALL rubric gates must pass on the final deterministic report — never rounded,
  * never a pillar average, never AI-influenced. Missing inputs fail closed.
  */
 export function isRanklyCertified(

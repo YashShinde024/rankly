@@ -59,6 +59,8 @@ Copy `.env.example` to `.env.local`. The example file must contain **placeholder
 | `NEXT_PUBLIC_FIREBASE_API_KEY` / `_AUTH_DOMAIN` / `_PROJECT_ID` / `_STORAGE_BUCKET` / `_MESSAGING_SENDER_ID` / `_APP_ID` | Yes | Firebase client SDK config (public by design) |
 | `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | Yes (server) | Firebase Admin SDK service account. Keep literal `\n` sequences in the private key — `src/lib/firebase/admin.ts` converts them to newlines. Never prefix with `NEXT_PUBLIC_`. |
 | `GUEST_COOKIE_SECRET` | Yes (prod) | Secret used to sign httpOnly guest identity cookies. Generate: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `BADGE_SIGNING_SECRET` | Yes (prod) | Single source of truth for HMAC-signing live certification badges (min 32 chars). Missing/weak secret fails closed (neutral badge + 503). Never `NEXT_PUBLIC_`. |
+| `CRON_SECRET` | Yes (prod, if cleanup scheduled) | Bearer secret for `POST /api/cron/account-cleanup` (min 32 chars). Never `NEXT_PUBLIC_`. |
 | `RANKLY_COOLDOWN_BYPASS_DOMAINS` | Optional, server only | Comma-separated exact hostnames owned by Rankly that may start a new audit within the 7-day domain cooldown. Internal/testing use only; it must never use a `NEXT_PUBLIC_` prefix. An unset value means no bypass. This affects neither authentication, SSRF validation, guest limits, nor UID/IP/distributed rate limits. |
 | `GEMINI_API_KEY` | Optional | Enables AI recommendations; the engine falls back to deterministic output without it |
 | `BLOB_READ_WRITE_TOKEN` (+ `BLOB_STORE_ID`) | Required for profile photos | Server-only Vercel Blob credentials for Rankly's private avatar store. Configure the exact token name in every Vercel environment serving `/api/me/photo`; without it the endpoint returns `503 PHOTO_STORAGE_UNAVAILABLE`. Never expose either value with `NEXT_PUBLIC_`. |
@@ -178,7 +180,7 @@ Certification eligibility is a **multi-gate canonical policy** — not a bare sc
 - audit confidence (evidence coverage) **≥ 95%**
 - **zero critical findings** and **zero high-severity findings**
 - **no active score ceiling**
-- scored with the current rubric version (`scoreVersion: "2"`)
+- scored with the current rubric version (`scoreVersion: "3"`)
 
 Scores of 95–97 are "excellent but not certified"; only 98+ can certify, and even then only when every gate holds. AI recommendations cannot influence eligibility. Missing/unknown gate inputs fail closed — legacy reports can never certify.
 
@@ -190,14 +192,14 @@ Rankly issues a real certificate document, not just a badge:
 
 - **Verification page** (`/certificate/[audit-id-or-domain]`) — explains whether the certificate is currently valid and shows authoritative score data, certificate number, issuance date, versions, and embed code generator.
 - **Embedded Badge** (`/api/badge/[id].svg`) — live, server-generated SVG badge for certified websites (Compact, Standard, Detailed variants). Embeddable via clean HTML `<a href="..."><img src="..." /></a>` without client JavaScript.
-- **Certificate document** (`/certificate/[id]/print`) — the official "Certificate of Exceptional Web Visibility": framed, seal-stamped, A4/letter print-friendly, with certificate ID, audit ID, issue/verification dates, issuer signature area, and the disclaimer that Rankly certifies audit performance only.
+- **Certificate document** (`/certificate/[id]/print`) — the official "Certificate of Exceptional Web Visibility" as a premium institutional credential: A4 landscape, exactly one page, monochrome base with one restrained spectral hairline, technical grid, score medallion, SEO/AEO/GEO pillar bars, certificate ID, audit ID, issue/verification dates, rubric/verification versions, issuer ("Rankly by Nyxen"), prominent verification URL, and the disclaimer that Rankly certifies audit performance only. Fully escaped inert markup (no external fonts, assets, or scripts); scaled preview on small screens.
 - **Certificate IDs** are stable `RKL-CERT-XXXXXXXX` numbers, deterministically derived per audit, stored in Firestore, and immutable after issuance.
 - **API**: `GET /api/certificates/[id]` returns safe public fields (certificateId, scores, status, versions) or an indistinguishable 404.
-- **Badge Endpoint**: `GET /api/badge/[id].svg` (or `/api/badge/[id]`) returns a live, server-rendered SVG with bounded cache headers (`max-age=3600, s-maxage=3600, stale-while-revalidate=86400` when valid; `max-age=300` when invalid). Cryptographically backed by HMAC-SHA256 signature (`badgeVersion: "1"`).
+- **Badge Endpoint**: `GET /api/badge/[id].svg` (or `/api/badge/[id]`) returns a live, server-rendered SVG with bounded cache headers (`max-age=3600, s-maxage=3600, stale-while-revalidate=86400` when valid; `max-age=300` when invalid). Cryptographically backed by HMAC-SHA256 signature (`badgeVersion: "1"`); `BADGE_SIGNING_SECRET` is mandatory in production and verification is timing-safe.
 
-Certification state is persisted server-side (`certifications/{auditId}`, one canonical `leaderboard/{domain}` row per domain) from the authoritative stored audit only — clients can never submit a score. Every display revalidates: the audit must still exist, be unexpired and public, match stored scores, and still satisfy every gate. A newer public audit that no longer qualifies **supersedes** the old certificate and removes its leaderboard row; superseded records remain internally auditable but stop verifying. Browse current holders at `/leaderboard` (safe summary fields only — private reports never appear).
+Certification state is persisted server-side (`certifications/{auditId}`, one canonical `leaderboard/{domain}` row per domain) from the authoritative stored audit only — clients can never submit a score. Every display revalidates against the authoritative chain: record exists + certified, current `scoreVersion` (`"3"`) and `verificationVersion` (`"3"`) with no legacy fallbacks, deterministic certificate ID match, audit unexpired and public, stored domain/scores/confidence matching the authoritative audit, and the authoritative report still satisfying every gate. Leaderboard retrieval is starvation-safe (paginated revalidation until the requested valid count or exhaustion). A newer public audit that no longer qualifies **supersedes** the old certificate and removes its leaderboard row; superseded records remain internally auditable but stop verifying. Browse current holders at `/leaderboard` (safe summary fields only — private reports never appear).
 
-### Scoring rubric v2 (`scoreVersion: "2"`)
+### Scoring rubric v3 (`scoreVersion: "3"`)
 
 The rubric is materially stricter than v1. Key changes: quality-tiered title/description/heading/anchor/image checks (length bands alone no longer pass), content depth requires 300+ words with paragraph structure, internal links require 5+ for full credit, entity corroboration requires 2+ `sameAs` references, identity must actually be declared (no free points for silence), answer-coverage completeness is scored, and entity-graph depth is scored. High-severity findings cap the overall score at 82, critical findings at 72, and foundational failures (noindex, server errors, broken canonicals, insecure transport) retain their strict pillar ceilings. Every pillar still sums to exactly 100 raw points and the overall score remains the transparent weighted formula `round(SEO×0.5 + AEO×0.25 + GEO×0.25)`.
 
@@ -243,6 +245,10 @@ Library category. It is a first-party, client-readable preference cookie with
 contains no auth tokens, account identifiers, email addresses, photo URLs, or
 report IDs. It is separate from the signed, HttpOnly `rankly_guest` cookie.
 
+### Account deletion grace period
+
+`POST /api/account/delete` schedules a 30-day grace-period deletion — it destroys nothing inline. The account enters `deleting` (product APIs blocked, private reports inaccessible, cancellation available) with server timestamps `deletionRequestedAt` / `deletionScheduledFor`. `POST /api/account/cancel-deletion` restores `active` before the deadline; afterwards only the scheduled cleanup acts. `POST /api/cron/account-cleanup` (`CRON_SECRET` Bearer, bounded batches of 10, idempotent) permanently deletes the photo blob, owned audits plus their certification/leaderboard rows, the Firebase Auth identity, and the profile document. Deletion cleanup also purges certification rows tied to destroyed audits, so no orphaned valid-looking certification survives a legitimate account deletion.
+
 ## API reference
 
 All routes live under `src/app/api/`. Auth is enforced server-side against verified Firebase ID tokens.
@@ -262,7 +268,10 @@ All routes live under `src/app/api/`. Auth is enforced server-side against verif
 | POST | `/api/me/onboarding-complete` | Mark onboarding complete |
 | POST | `/api/account/deactivate` | Deactivate account |
 | POST | `/api/account/reactivate` | Reactivate account |
-| POST | `/api/account/delete` | Delete account (recent-login enforced) |
+| POST | `/api/account/delete` | Request 30-day grace-period deletion (returns the schedule; destroys nothing inline) |
+| POST | `/api/account/cancel-deletion` | Cancel pending deletion before the deadline |
+| GET | `/api/account/deletion-status` | Grace-period state for the signed-in user (reachable during grace) |
+| POST | `/api/cron/account-cleanup` | Scheduled permanent deletion of grace-elapsed accounts (`CRON_SECRET` Bearer; bounded + idempotent) |
 | POST | `/api/audits/link-guest` | Attach prior guest audits to the signed-in account |
 | POST | `/api/contact` | Contact form (Firestore + optional Resend email) |
 | GET | `/api/health` | Liveness check |

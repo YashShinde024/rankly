@@ -128,7 +128,7 @@ describe("E2E: certification + leaderboard + certificate lifecycle", () => {
     const verifyHtml = renderToStaticMarkup(await CertificatePage({ params: Promise.resolve({ id: GOOD_ID }) }));
     expect(verifyHtml).toContain("CURRENTLY CERTIFIED");
     expect(verifyHtml).toContain(certificateId);
-    expect(verifyHtml).toContain("View / Print Certificate Document");
+    expect(verifyHtml).toContain("Download / Print Certificate");
     const byDomainHtml = renderToStaticMarkup(await CertificatePage({ params: Promise.resolve({ id: DOMAIN }) }));
     expect(byDomainHtml).toContain("CURRENTLY CERTIFIED");
 
@@ -136,14 +136,14 @@ describe("E2E: certification + leaderboard + certificate lifecycle", () => {
     const docEl = await CertificatePrintPage({ params: Promise.resolve({ id: GOOD_ID }) });
     const docHtml = docEl.props.dangerouslySetInnerHTML.__html as string;
     for (const field of [
-      "Rankly Certificate",
+      "Rankly Certification",
       "Certificate of Exceptional Web Visibility",
       DOMAIN,
       "100",
       certificateId,
       GOOD_ID,
       "Rankly by Nyxen",
-      "Rubric Version",
+      "RUBRIC / VERIF.",
       "does not",
       "window.print",
     ]) {

@@ -76,6 +76,10 @@ export function HeroSection() {
     // Authentication only gates the SECOND analysis (403 → AuthGateModal).
     // Deactivated accounts are routed to the recovery state before anything
     // else (server-managed status — never a localStorage flag).
+    if (!profileLoading && user && profile && profile.accountStatus === "deleting") {
+      router.push("/account/deletion-pending");
+      return;
+    }
     if (!profileLoading && user && profile && profile.accountStatus === "deactivated") {
       router.push("/account/reactivate");
       return;

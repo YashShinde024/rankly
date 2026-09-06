@@ -158,7 +158,7 @@ export function AccountLifecycleSection() {
         body: JSON.stringify({ confirmation: confirmText }),
       });
       const data = (await res.json().catch(() => null)) as
-        | { success?: boolean; message?: string; error?: string }
+        | { success?: boolean; message?: string; error?: string; deletionScheduledFor?: string }
         | null;
       if (!res.ok || !data?.success) {
         setDeletePhase("failure");
@@ -167,19 +167,14 @@ export function AccountLifecycleSection() {
             ? "For security, please sign in again, then return here to finish deletion."
             : data?.error === "INVALID_CONFIRMATION"
               ? `Type "${DELETE_PHRASE}" exactly to confirm.`
-              : data?.message ?? "Couldn't complete deletion right now."
+              : data?.message ?? "Couldn't schedule deletion right now."
         );
         return;
       }
-      // Permanent deletion succeeded — clear all local traces, then leave.
-      try {
-        localStorage.removeItem("rankly_guest_audit_used");
-        localStorage.removeItem("rankly_prefill_url");
-        sessionStorage.clear();
-        sessionStorage.setItem("rankly_account_deleted", "1");
-      } catch {}
-      await signOutUser();
-      router.replace("/");
+      // Grace-period request accepted — nothing is destroyed yet. Stay signed
+      // in and land on the dedicated deletion state, which shows the scheduled
+      // date and offers cancellation.
+      router.replace("/account/deletion-pending");
     } catch {
       setDeletePhase("failure");
       setError("Network issue — please check your connection and try again.");
@@ -236,7 +231,7 @@ export function AccountLifecycleSection() {
         >
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>Delete account</span>
-          <span className="ml-auto font-mono text-[9px] uppercase tracking-wider text-rose-700/80">Permanent</span>
+          <span className="ml-auto font-mono text-[9px] uppercase tracking-wider text-rose-700/80">30-day grace</span>
         </button>
       </div>
 
@@ -276,19 +271,20 @@ export function AccountLifecycleSection() {
 
       {/* ------------------------ Delete confirmation ------------------------ */}
       {deletePhase !== "idle" && (
-        <LifecycleDialog title="Permanently delete your Rankly account?" labelledBy="dlg-delete-title" onClose={closeAll}>
+        <LifecycleDialog title="Schedule your Rankly account for deletion?" labelledBy="dlg-delete-title" onClose={closeAll}>
           <div id="dlg-delete-title-desc" className="space-y-2.5">
             <p className="text-xs text-[#66666E] leading-relaxed flex items-start gap-2">
               <AlertTriangle className="h-3.5 w-3.5 mt-0.5 text-rose-700 shrink-0" aria-hidden="true" />
               <span>
-                This permanently removes your account, your reports, and associated personal data.
-                This action cannot be undone.
+                This starts a <strong className="text-[#121214]">30-day grace period</strong> — nothing is
+                deleted today. Your workspace is locked immediately, and everything is permanently
+                removed after the grace period. You can cancel any time before then.
               </span>
             </p>
             <ul className="text-[11px] text-[#8C8C94] list-disc pl-6 space-y-1">
-              <li>All audit reports owned by you are deleted.</li>
-              <li>Your profile, bio, links, and photo are deleted.</li>
-              <li>Your sign-in credentials are removed.</li>
+              <li>Product access, audits, and private reports are locked during grace.</li>
+              <li>After 30 days: reports, profile, photo, and sign-in are permanently deleted.</li>
+              <li>Cancellation restores your workspace instantly, before the deadline.</li>
             </ul>
           </div>
 
@@ -332,7 +328,7 @@ export function AccountLifecycleSection() {
               className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 border border-rose-400 bg-rose-600 text-white text-xs font-medium hover:bg-rose-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {deletePhase === "processing" && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-              {deletePhase === "processing" ? "Deleting…" : deletePhase === "failure" ? "Retry deletion" : "Delete my account permanently"}
+              {deletePhase === "processing" ? "Scheduling…" : deletePhase === "failure" ? "Retry deletion request" : "Schedule deletion (30-day grace)"}
             </button>
           </div>
 

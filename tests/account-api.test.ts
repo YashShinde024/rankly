@@ -5,10 +5,10 @@ import { NextRequest } from "next/server";
  * Account lifecycle API regressions:
  *
  *   TEST 4   delete requires deliberate typed confirmation
- *   TEST 5   repeated delete is idempotent (auth user gone → token dies)
+ *   TEST 5   deletion request is idempotent (repeat returns the same schedule)
  *   TEST 6   unauthenticated destructive requests are rejected
  *   TEST 7   forged UID / status in the body are ignored (token UID only)
- *   TEST 8/9/11  deletion sequence: photo → audits → profile → Firebase Auth
+ *   TEST 8/9/11  deletion REQUEST schedules grace — destroys nothing inline
  *   TEST 12  destructive endpoints are distributed-rate-limited (fail-closed)
  *   plus: server-side recent-login enforcement via the token auth_time claim.
  */
@@ -35,7 +35,12 @@ vi.mock("@/lib/firebase/firestore-repo", () => ({
   consumeRateLimit: vi.fn(),
   deactivateAccount: vi.fn(),
   reactivateAccount: vi.fn(),
-  beginAccountDeletion: vi.fn(async () => ({ changed: true })),
+  requestAccountDeletion: vi.fn(async () => ({
+    deletionRequestedAt: new Date(NOW),
+    deletionScheduledFor: new Date(NOW + 30 * 24 * 60 * 60 * 1000),
+    alreadyPending: false,
+  })),
+  cancelAccountDeletion: vi.fn(async () => ({ cancelled: true })),
   getUserPhotoPath: vi.fn(),
   deleteOwnedAudits: vi.fn(),
   deleteUserProfile: vi.fn(),
@@ -51,16 +56,16 @@ vi.mock("@vercel/blob", () => ({
 import { POST as deactivatePOST } from "../src/app/api/account/deactivate/route";
 import { POST as reactivatePOST } from "../src/app/api/account/reactivate/route";
 import { POST as deletePOST } from "../src/app/api/account/delete/route";
+import { POST as cancelDeletePOST } from "../src/app/api/account/cancel-deletion/route";
 import { verifyAuthToken, deleteAuthAccount } from "@/lib/firebase/admin";
 import {
   consumeRateLimit,
   deactivateAccount,
   reactivateAccount,
-  beginAccountDeletion,
+  requestAccountDeletion,
   getUserPhotoPath,
   deleteOwnedAudits,
   deleteUserProfile,
-  recordCleanupTask,
 } from "@/lib/firebase/firestore-repo";
 
 function req(path: string, body: unknown, token = "Bearer fresh"): NextRequest {
@@ -103,6 +108,7 @@ describe("authentication & identity (TEST 6/7)", () => {
       ["/api/account/deactivate", deactivatePOST],
       ["/api/account/reactivate", reactivatePOST],
       ["/api/account/delete", deletePOST],
+      ["/api/account/cancel-deletion", cancelDeletePOST],
     ] as const) {
       const res = await handler(req(path, {}));
       expect(res.status, path).toBe(401);
@@ -165,12 +171,13 @@ describe("deactivation flow (TEST 1)", () => {
 });
 
 describe("permanent deletion flow (TEST 4/5/8/9/11)", () => {
-  it("TEST 4: wrong or missing confirmation is rejected BEFORE any destruction", async () => {
+  it("TEST 4: wrong or missing confirmation is rejected BEFORE scheduling anything", async () => {
     for (const confirmation of ["", "delete my account", "YES", "confirmed"]) {
       const res = await deletePOST(req("/api/account/delete", { confirmation }));
       expect(res.status).toBe(400);
       expect((await res.json()).error).toBe("INVALID_CONFIRMATION");
     }
+    expect(requestAccountDeletion).not.toHaveBeenCalled();
     expect(deleteOwnedAudits).not.toHaveBeenCalled();
     expect(deleteUserProfile).not.toHaveBeenCalled();
     expect(deleteAuthAccount).not.toHaveBeenCalled();
@@ -180,61 +187,45 @@ describe("permanent deletion flow (TEST 4/5/8/9/11)", () => {
     expect(res.status).toBe(400);
   });
 
-  it("happy path removes photo blob → owned audits → profile → Firebase Auth user", async () => {
-    vi.mocked(getUserPhotoPath).mockResolvedValue("avatars/user-real/123-abc.png");
-
+  it("TEST 8/9: deletion request schedules the 30-day grace period and destroys nothing inline", async () => {
     const res = await deletePOST(
       req("/api/account/delete", { confirmation: "DELETE MY ACCOUNT" })
     );
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.success).toBe(true);
-    expect(data.deleted).toBe(true);
+    expect(data.deletionRequested).toBe(true);
+    expect(data.accountStatus).toBe("deleting");
+    expect(typeof data.deletionScheduledFor).toBe("string");
 
-    // The server-controlled "deleting" state is entered BEFORE destruction.
-    expect(beginAccountDeletion).toHaveBeenCalledWith("user-real");
-
-    const { del } = await import("@vercel/blob");
-    expect(del).toHaveBeenCalledWith("avatars/user-real/123-abc.png", expect.anything()); // server-stored path
-    expect(deleteOwnedAudits).toHaveBeenCalledWith("user-real");
-    expect(deleteUserProfile).toHaveBeenCalledWith("user-real"); // TEST 9
-    expect(deleteAuthAccount).toHaveBeenCalledWith("user-real"); // TEST 8
+    // The server-controlled grace state is entered; destruction is deferred
+    // to the scheduled cleanup — never executed inside the request.
+    expect(requestAccountDeletion).toHaveBeenCalledWith("user-real");
+    expect(deleteOwnedAudits).not.toHaveBeenCalled(); // TEST 9
+    expect(deleteUserProfile).not.toHaveBeenCalled();
+    expect(deleteAuthAccount).not.toHaveBeenCalled(); // TEST 8
   });
 
-  it("TEST 5: a repeated delete after success cannot re-run destruction (token dead → 401)", async () => {
-    await deletePOST(req("/api/account/delete", { confirmation: "DELETE MY ACCOUNT" }));
-    expect(deleteAuthAccount).toHaveBeenCalledTimes(1);
-
-    // The Firebase Auth account no longer exists → every issued token fails
-    // verification, so a replayed request never reaches cleanup again.
-    vi.mocked(verifyAuthToken).mockResolvedValue(null);
-    const replay = await deletePOST(req("/api/account/delete", { confirmation: "DELETE MY ACCOUNT" }));
-    expect(replay.status).toBe(401);
-    expect(deleteAuthAccount).toHaveBeenCalledTimes(1); // still exactly once
-  });
-
-  it("an incomplete audit pass aborts BEFORE profile/auth removal (retryable)", async () => {
-    vi.mocked(deleteOwnedAudits).mockResolvedValueOnce({ deleted: 250, complete: false });
-
+  it("TEST 5: a repeated request is idempotent — same schedule, no duplicated work", async () => {
+    vi.mocked(requestAccountDeletion).mockResolvedValue({
+      deletionRequestedAt: new Date(NOW),
+      deletionScheduledFor: new Date(NOW + 30 * 24 * 60 * 60 * 1000),
+      alreadyPending: true,
+    });
     const res = await deletePOST(
       req("/api/account/delete", { confirmation: "DELETE MY ACCOUNT" })
     );
-    expect(res.status).toBe(503);
-    expect((await res.json()).error).toBe("DELETION_INCOMPLETE");
-    expect(deleteUserProfile).not.toHaveBeenCalled(); // safe retry point
+    expect(res.status).toBe(200);
+    expect((await res.json()).alreadyPending).toBe(true);
     expect(deleteAuthAccount).not.toHaveBeenCalled();
   });
 
-  it("TEST 11: failed blob cleanup is recorded as a recoverable task, never silent", async () => {
-    vi.mocked(getUserPhotoPath).mockRejectedValue(new Error("storage down"));
-    const res = await deletePOST(
-      req("/api/account/delete", { confirmation: "DELETE MY ACCOUNT" })
-    );
-    // Deletion still completes, but the orphan is tracked server-side for the
-    // recoverable cleanup pass — never silently dropped.
+  it("TEST 11: cancellation restores the workspace before the deadline", async () => {
+    const res = await cancelDeletePOST(req("/api/account/cancel-deletion", {}));
     expect(res.status).toBe(200);
-    expect((await res.json()).deleted).toBe(true);
-    expect(recordCleanupTask).toHaveBeenCalledWith("user-real", expect.objectContaining({ type: "photo-blob" }));
+    const data = await res.json();
+    expect(data.success).toBe(true);
+    expect(data.accountStatus).toBe("active");
   });
 });
 

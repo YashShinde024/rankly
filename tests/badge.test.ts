@@ -157,6 +157,78 @@ describe("Badge Cryptographic Signatures & Anti-Tampering", () => {
     expect(xmlEscape("foo & bar")).toBe("foo &amp; bar");
     expect(xmlEscape(null)).toBe("");
   });
+
+  it("verifies signatures with timing-safe comparison and accepts case/whitespace", () => {
+    const payload: CanonicalBadgePayload = {
+      certificateId: "RKL-CERT-12345678",
+      domain: "example.com",
+      overallScore: 99,
+      seoScore: 99,
+      aeoScore: 98,
+      geoScore: 100,
+      issuedAt: "2026-09-01T00:00:00.000Z",
+      scoreVersion: "3",
+      verificationVersion: "3",
+      badgeVersion: BADGE_VERSION,
+    };
+    const sig = signBadgePayload(payload);
+    expect(verifyBadgeSignature(payload, sig.toUpperCase())).toBe(true);
+    expect(verifyBadgeSignature(payload, `  ${sig}  `)).toBe(true);
+  });
+
+  it("never throws on malformed signatures — returns false", () => {
+    const payload: CanonicalBadgePayload = {
+      certificateId: "RKL-CERT-12345678",
+      domain: "example.com",
+      overallScore: 99,
+      seoScore: 99,
+      aeoScore: 98,
+      geoScore: 100,
+      issuedAt: "2026-09-01T00:00:00.000Z",
+      scoreVersion: "3",
+      verificationVersion: "3",
+      badgeVersion: BADGE_VERSION,
+    };
+    expect(verifyBadgeSignature(payload, "")).toBe(false);
+    expect(verifyBadgeSignature(payload, "short")).toBe(false);
+    expect(verifyBadgeSignature(payload, "0123456789abcdef00")).toBe(false); // too long
+    expect(verifyBadgeSignature(payload, "zzzzzzzzzzzzzzzz")).toBe(false); // non-hex
+    expect(verifyBadgeSignature(payload, "0000000000000000")).toBe(false); // wrong value
+    expect(verifyBadgeSignature(payload, null as unknown as string)).toBe(false);
+    expect(verifyBadgeSignature(payload, undefined as unknown as string)).toBe(false);
+    expect(verifyBadgeSignature(payload, 12345 as unknown as string)).toBe(false);
+  });
+
+  it("fails closed when the production signing secret is missing", async () => {
+    const env = process.env as Record<string, string | undefined>;
+    const prevNodeEnv = env.NODE_ENV;
+    const prevSecret = env.BADGE_SIGNING_SECRET;
+    env.NODE_ENV = "production";
+    delete env.BADGE_SIGNING_SECRET;
+    try {
+      const { signBadgePayload: prodSign, verifyBadgeSignature: prodVerify } =
+        await import("@/lib/certification/badge-signature");
+      const payload: CanonicalBadgePayload = {
+        certificateId: "RKL-CERT-12345678",
+        domain: "example.com",
+        overallScore: 99,
+        seoScore: 99,
+        aeoScore: 98,
+        geoScore: 100,
+        issuedAt: "2026-09-01T00:00:00.000Z",
+        scoreVersion: "3",
+        verificationVersion: "3",
+        badgeVersion: BADGE_VERSION,
+      };
+      // Must throw a typed error — never fall back to a known constant.
+      expect(() => prodSign(payload)).toThrowError("BADGE_SIGNING_UNAVAILABLE");
+      expect(prodVerify(payload, "0123456789abcdef")).toBe(false);
+    } finally {
+      if (prevNodeEnv !== undefined) env.NODE_ENV = prevNodeEnv;
+      else delete env.NODE_ENV;
+      if (prevSecret !== undefined) env.BADGE_SIGNING_SECRET = prevSecret;
+    }
+  });
 });
 
 describe("Badge SVG Rendering & Variants", () => {

@@ -3,24 +3,43 @@ import type { PublicCertificateView } from "@/lib/certification/records";
 
 /* ====================================================================
  * Rankly Certificate of Exceptional Web Visibility — the official
- * issued document (NOT a report page).
+ * issued document (NOT a report page, NOT the verification page).
  *
- * Design requirements (all deterministic from PublicCertificateView):
- *  - Professional typography, strong hierarchy, double border/frame.
- *  - Seal/emblem (inline SVG, grayscale-safe), certificate number,
- *    official issuer area, substantial whitespace.
- *  - Print-friendly + A4/Letter compatible (see /print route CSS).
- *  - Contains: certificate title, website, overall + SEO/AEO/GEO scores,
- *    certificate ID, audit ID, issue date, verification date, verification
- *    URL, issuer, verification statement, versions, disclaimer.
+ * Art direction: "modern digital institute / technology accreditation".
+ * Premium monochrome base (#121214 on white), one restrained spectral
+ * hairline, technical grid + ghost monogram at near-invisible opacity,
+ * precision hairlines, micro-labels, generous negative space, vector seal.
+ * No gradients-as-decoration, no clip-art, no gold foil, no shadows.
+ *
+ * Format: A4 LANDSCAPE, exactly one page (page-break-inside: avoid),
+ * acceptable on US Letter landscape and browser "Save as PDF" at 100%.
+ * Screen fallback: horizontally scrollable scaled preview preserving
+ * proportions — never reflowed into a dashboard.
+ *
+ * Security: every interpolated value is HTML-escaped; no external fonts,
+ * assets, or scripts. The document is inert markup + CSS.
  * ==================================================================== */
 
 const SITE_URL = "https://rankly.nyxen.in";
 
-function fmtDate(iso: string): string {
+/** Escape every interpolated scalar — this HTML is injected verbatim. */
+function esc(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function fmtDateLong(iso: string): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "—";
   return new Date(ms).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+}
+
+function fmtDateShort(d: Date): string {
+  return d.toLocaleDateString("en-US", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase();
 }
 
 /**
@@ -29,184 +48,214 @@ function fmtDate(iso: string): string {
  * future PDF pipeline render byte-identical markup.
  */
 export function renderCertificateDocumentHtml(cert: PublicCertificateView): string {
-  const issued = fmtDate(cert.certifiedAt);
+  const issued = fmtDateLong(cert.certifiedAt);
+  const verifiedOn = fmtDateShort(new Date());
   const verifiedUrl = `${SITE_URL}/certificate/${encodeURIComponent(cert.auditId)}`;
+  const overall = Number.isFinite(cert.overallScore) ? Math.round(cert.overallScore) : 0;
+  const seo = Number.isFinite(cert.seoScore) ? Math.round(cert.seoScore) : 0;
+  const aeo = Number.isFinite(cert.aeoScore) ? Math.round(cert.aeoScore) : 0;
+  const geo = Number.isFinite(cert.geoScore) ? Math.round(cert.geoScore) : 0;
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Rankly Certificate — ${cert.certificateId} — ${cert.domain}</title>
+<title>Rankly Certificate — ${esc(cert.certificateId)} — ${esc(cert.domain)}</title>
 <style>
-  @page { size: A4 portrait; margin: 10mm; }
+  @page { size: A4 landscape; margin: 9mm; }
   *, *::before, *::after { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: #F5F5F3; }
+  html, body { margin: 0; padding: 0; background: #EFEFEA; }
   body {
     font-family: Georgia, "Times New Roman", serif;
     color: #121214;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 100vh; padding: 28px 20px;
   }
-  .sheet { width: 100%; max-width: 820px; padding: 24px; }
-  .print-controls {
-    max-width: 820px; margin: 0 auto 14px auto;
-    display: flex; justify-content: space-between; align-items: center;
-    font-family: "Segoe UI", system-ui, sans-serif; font-size: 13px; color: #444;
+  .rkl-print-controls {
+    width: 100%; max-width: 1020px; margin: 0 auto 12px auto;
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    font-family: "Segoe UI", system-ui, sans-serif; font-size: 12.5px; color: #55555A;
   }
-  .print-controls a { color: #121214; }
-  .print-controls button {
-    font-family: inherit; font-size: 13px; padding: 8px 16px;
+  .rkl-print-controls button {
+    font-family: inherit; font-size: 12.5px; padding: 9px 18px;
     background: #121214; color: #fff; border: none; cursor: pointer;
   }
-  .cert-frame {
-    background: #FFFFFF;
-    border: 3px solid #121214;
-    outline: 1px solid #121214;
-    outline-offset: 6px;
-    padding: 52px 56px 44px 56px;
-    position: relative;
+  /* One ceremonial page: fixed landscape aspect on screen, natural flow in print. */
+  .rkl-sheet { width: 100%; max-width: 1020px; }
+  .rkl-cert {
+    position: relative; overflow: hidden; background: #FFFFFF;
+    border: 2px solid #121214; outline: 1px solid #121214; outline-offset: 5px;
+    aspect-ratio: 1.586; display: flex; flex-direction: column;
+    page-break-inside: avoid; break-inside: avoid;
   }
-  .cert-inner {
-    border: 1px solid #121214;
-    padding: 44px 40px 36px 40px;
-    text-align: center;
+  /* Near-invisible technical grid + ghost monogram. */
+  .rkl-cert::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(18,18,20,0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(18,18,20,0.045) 1px, transparent 1px);
+    background-size: 28px 28px;
   }
-  .kicker {
-    font-family: "Courier New", monospace;
-    font-size: 10px; letter-spacing: 0.35em; text-transform: uppercase;
-    color: #66666E; margin: 0 0 18px 0;
+  .rkl-ghost {
+    position: absolute; right: -2%; bottom: -14%; pointer-events: none;
+    font-family: Georgia, serif; font-size: 340px; line-height: 1; font-weight: 700;
+    color: transparent; -webkit-text-stroke: 1px rgba(18,18,20,0.07);
   }
-  .seal { margin: 0 auto 14px auto; display: block; }
-  h1 {
-    font-size: 34px; letter-spacing: 0.28em; font-weight: 700;
-    margin: 6px 0 4px 0; text-transform: uppercase;
+  .rkl-inner {
+    position: relative; flex: 1; margin: 26px; border: 1px solid #121214;
+    padding: 30px 44px 24px 44px; display: flex; flex-direction: column;
   }
-  .cert-of {
-    font-family: "Courier New", monospace;
-    font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase;
-    color: #66666E; margin: 0 0 26px 0;
-  }
-  .presented { font-size: 13px; color: #66666E; margin: 0 0 6px 0; font-style: italic; }
-  .domain { font-size: 30px; font-weight: 700; margin: 0 0 6px 0; word-break: break-all; }
-  .rule { width: 160px; height: 2px; background: #121214; margin: 18px auto; }
-  .scores { display: flex; justify-content: center; gap: 48px; margin: 10px 0 22px 0; }
-  .scores .big { font-family: "Courier New", monospace; font-size: 54px; font-weight: 700; line-height: 1; }
-  .scores .den { font-size: 18px; color: #8C8C94; font-weight: 400; }
-  .scores .lbl {
-    font-family: "Courier New", monospace; font-size: 10px; letter-spacing: 0.25em;
-    text-transform: uppercase; color: #8C8C94; margin-top: 6px;
-  }
-  .pillar-scores { display: flex; justify-content: center; gap: 40px; margin-bottom: 26px; }
-  .pillar-scores .p { min-width: 90px; }
-  .pillar-scores .pv { font-family: "Courier New", monospace; font-size: 26px; font-weight: 700; }
-  .pillar-scores .pl {
-    font-family: "Courier New", monospace; font-size: 9px; letter-spacing: 0.25em;
-    text-transform: uppercase; color: #8C8C94; margin-top: 3px;
-  }
-  .meta {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 8px 40px;
-    max-width: 560px; margin: 0 auto 24px auto; text-align: left;
-    font-family: "Courier New", monospace; font-size: 11px;
-  }
-  .meta .k { color: #8C8C94; letter-spacing: 0.12em; text-transform: uppercase; }
-  .meta .v { color: #121214; font-weight: 700; word-break: break-all; text-align: right; }
-  .statement { font-size: 13.5px; font-style: italic; color: #333; max-width: 560px; margin: 0 auto 8px auto; line-height: 1.6; }
-  .issuer {
-    margin-top: 26px; display: flex; justify-content: space-between; align-items: flex-end;
-    max-width: 560px; margin-left: auto; margin-right: auto; gap: 24px;
-  }
-  .issuer .brand { text-align: left; }
-  .issuer .brand .name { font-weight: 700; font-size: 15px; letter-spacing: 0.12em; text-transform: uppercase; }
-  .issuer .brand .sub { font-family: "Courier New", monospace; font-size: 10px; color: #8C8C94; margin-top: 2px; }
-  .issuer .sig {
-    font-family: "Courier New", monospace; font-style: italic; font-size: 16px;
-    border-top: 1px solid #121214; padding-top: 6px; min-width: 190px; text-align: center;
-  }
-  .issuer .sig .role { font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: #8C8C94; font-style: normal; display: block; margin-top: 3px; }
-  .foot {
-    margin-top: 24px; padding-top: 14px; border-top: 1px solid #EFEFEA;
-    font-family: "Courier New", monospace; font-size: 9.5px; color: #8C8C94;
-    line-height: 1.7;
-  }
-  .foot .url { color: #121214; font-weight: 700; word-break: break-all; }
-  .serial {
-    position: absolute; top: 18px; right: 22px;
-    font-family: "Courier New", monospace; font-size: 10px; letter-spacing: 0.15em;
-    color: #66666E;
+  .rkl-corner { position: absolute; width: 14px; height: 14px; border: 0 solid #121214; }
+  .rkl-corner.tl { top: -1px; left: -1px; border-top-width: 3px; border-left-width: 3px; }
+  .rkl-corner.tr { top: -1px; right: -1px; border-top-width: 3px; border-right-width: 3px; }
+  .rkl-corner.bl { bottom: -1px; left: -1px; border-bottom-width: 3px; border-left-width: 3px; }
+  .rkl-corner.br { bottom: -1px; right: -1px; border-bottom-width: 3px; border-right-width: 3px; }
+
+  .rkl-top { display: flex; justify-content: space-between; align-items: flex-start; }
+  .rkl-brand { display: flex; align-items: center; gap: 10px; }
+  .rkl-mark { width: 26px; height: 26px; }
+  .rkl-wordmark { font-family: "Courier New", monospace; font-size: 15px; font-weight: 700; letter-spacing: 0.42em; }
+  .rkl-org { font-family: "Courier New", monospace; font-size: 8.5px; letter-spacing: 0.3em; color: #8C8C94; margin-top: 3px; }
+  .rkl-certno { text-align: right; font-family: "Courier New", monospace; }
+  .rkl-certno .k { font-size: 8px; letter-spacing: 0.28em; color: #8C8C94; }
+  .rkl-certno .v { font-size: 12.5px; font-weight: 700; letter-spacing: 0.08em; margin-top: 3px; }
+
+  .rkl-title { text-align: center; margin-top: 14px; }
+  .rkl-kicker { font-family: "Courier New", monospace; font-size: 9.5px; letter-spacing: 0.5em; color: #66666E; margin: 0; }
+  .rkl-h1 { font-size: 30px; font-weight: 700; letter-spacing: 0.12em; margin: 8px 0 0 0; text-transform: uppercase; }
+  .rkl-spectral { width: 180px; height: 2px; margin: 10px auto 0 auto;
+    background: linear-gradient(90deg, #2563EB, #7C3AED, #DB2777); }
+  .rkl-certifies { font-style: italic; font-size: 12.5px; color: #66666E; margin: 10px 0 2px 0; }
+  .rkl-domain { font-size: 34px; font-weight: 700; margin: 0; word-break: break-all; line-height: 1.15; }
+
+  .rkl-mid { display: flex; align-items: center; gap: 34px; margin-top: 14px; }
+  .rkl-medal { position: relative; width: 118px; height: 118px; flex-shrink: 0; }
+  .rkl-medal svg { display: block; }
+  .rkl-medal .score { position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; font-family: "Courier New", monospace; }
+  .rkl-medal .score b { font-size: 30px; font-weight: 700; line-height: 1; }
+  .rkl-medal .score span { font-size: 8px; letter-spacing: 0.24em; color: #8C8C94; margin-top: 2px; }
+  .rkl-pillars { display: flex; gap: 30px; }
+  .rkl-pillar .pv { font-family: "Courier New", monospace; font-size: 27px; font-weight: 700; }
+  .rkl-pillar .pl { font-family: "Courier New", monospace; font-size: 8.5px; letter-spacing: 0.3em; color: #8C8C94; margin-top: 2px; }
+  .rkl-pillar .bar { width: 64px; height: 3px; background: #EFEFEA; margin-top: 6px; }
+  .rkl-pillar .bar i { display: block; height: 100%; background: #121214; }
+  .rkl-statement { font-size: 11.5px; font-style: italic; color: #3B3B40; line-height: 1.65; margin: 0; max-width: 560px; }
+
+  .rkl-rule { border: none; border-top: 1px solid #121214; margin: 14px 0 10px 0; }
+  .rkl-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-top: auto; }
+  .rkl-meta { display: grid; grid-template-columns: auto auto; gap: 3px 22px;
+    font-family: "Courier New", monospace; font-size: 9.5px; }
+  .rkl-meta .k { color: #8C8C94; letter-spacing: 0.14em; }
+  .rkl-meta .v { color: #121214; font-weight: 700; text-align: right; word-break: break-all; }
+  .rkl-verify { text-align: right; }
+  .rkl-verify .k { font-family: "Courier New", monospace; font-size: 8.5px; letter-spacing: 0.3em; color: #059669; font-weight: 700; }
+  .rkl-verify .url { font-family: "Courier New", monospace; font-size: 10px; font-weight: 700; margin-top: 4px; word-break: break-all; }
+  .rkl-verify .issuer { font-family: "Courier New", monospace; font-size: 9px; color: #8C8C94; margin-top: 4px; }
+  .rkl-disclaimer { font-family: "Courier New", monospace; font-size: 7.5px; line-height: 1.7;
+    color: #9E9EA4; margin: 10px 0 0 0; max-width: 100%; }
+
+  .rkl-scroll { overflow-x: auto; }
+  @media (max-width: 720px) {
+    .rkl-sheet { min-width: 640px; }
+    body { justify-content: flex-start; }
   }
   @media print {
     html, body { background: #FFFFFF; }
-    body { display: block; min-height: auto; }
-    .sheet { padding: 0; max-width: none; }
-    .print-controls { display: none !important; }
-    .cert-frame { outline-offset: 5px; }
+    body { display: block; min-height: auto; padding: 0; }
+    .rkl-print-controls { display: none !important; }
+    .rkl-sheet { max-width: none; }
+    .rkl-cert { aspect-ratio: auto; height: calc(100vh - 4px); outline-offset: 4px; }
+    .rkl-scroll { overflow: visible; }
   }
 </style>
 </head>
 <body>
-  <div class="print-controls">
-    <span>Official document — best printed at 100% scale</span>
-    <span><button onclick="window.print()">Print / Save as PDF</button></span>
+  <div style="width:100%;max-width:1020px;">
+  <div class="rkl-print-controls">
+    <span>Official document — print at 100% scale · A4 landscape</span>
+    <span><button type="button" onclick="window.print()">Print / Save as PDF</button></span>
   </div>
-  <div class="sheet">
-    <div class="cert-frame">
-      <span class="serial">${cert.certificateId}</span>
-      <div class="cert-inner">
-        <p class="kicker">Rankly Website Intelligence</p>
-        <svg class="seal" width="92" height="92" viewBox="0 0 120 120" role="img" aria-label="Rankly certification seal" xmlns="http://www.w3.org/2000/svg">
-          <circle cx="60" cy="60" r="56" fill="#FFFFFF" stroke="#121214" stroke-width="3"/>
-          <circle cx="60" cy="60" r="48" fill="none" stroke="#121214" stroke-width="1" stroke-dasharray="4 3"/>
-          <defs><path id="certseal" d="M60,60 m-39,0 a39,39 0 1,1 78,0 a39,39 0 1,1 -78,0" fill="none"/></defs>
-          <text font-family="monospace, monospace" font-size="10" font-weight="700" letter-spacing="2.2" fill="#121214"><textPath href="#certseal" startOffset="2">RANKLY CERTIFIED &#183; RANKLY CERTIFIED &#183;</textPath></text>
-          <path d="M44 61 l11 11 l21 -25" fill="none" stroke="#121214" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-          <text x="60" y="97" text-anchor="middle" font-family="monospace, monospace" font-size="13" font-weight="700" fill="#121214">${cert.overallScore}/100</text>
-        </svg>
-        <h1>Rankly Certificate</h1>
-        <p class="cert-of">Certificate of Exceptional Web Visibility</p>
-        <p class="presented">This certifies that the website</p>
-        <p class="domain">${cert.domain}</p>
-        <div class="rule"></div>
-        <div class="scores">
-          <div>
-            <div class="big">${cert.overallScore}<span class="den">/100</span></div>
-            <div class="lbl">Rankly Score</div>
+  <div class="rkl-scroll">
+  <div class="rkl-sheet">
+    <div class="rkl-cert" role="img" aria-label="Rankly Certificate of Exceptional Web Visibility issued to ${esc(cert.domain)}">
+      <span class="rkl-ghost" aria-hidden="true">R</span>
+      <div class="rkl-inner">
+        <span class="rkl-corner tl" aria-hidden="true"></span>
+        <span class="rkl-corner tr" aria-hidden="true"></span>
+        <span class="rkl-corner bl" aria-hidden="true"></span>
+        <span class="rkl-corner br" aria-hidden="true"></span>
+
+        <div class="rkl-top">
+          <div class="rkl-brand">
+            <svg class="rkl-mark" viewBox="0 0 24 24" role="img" aria-label="Rankly mark" xmlns="http://www.w3.org/2000/svg">
+              <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="6" fill="#121214"/>
+              <path d="M7 12.5L10.5 16L17 8.5" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <div>
+              <div class="rkl-wordmark">RANKLY</div>
+              <div class="rkl-org">WEBSITE INTELLIGENCE</div>
+            </div>
+          </div>
+          <div class="rkl-certno">
+            <div class="k">CERTIFICATE NO.</div>
+            <div class="v">${esc(cert.certificateId)}</div>
           </div>
         </div>
-        <div class="pillar-scores">
-          <div class="p"><div class="pv">${cert.seoScore}</div><div class="pl">SEO</div></div>
-          <div class="p"><div class="pv">${cert.aeoScore}</div><div class="pl">AEO</div></div>
-          <div class="p"><div class="pv">${cert.geoScore}</div><div class="pl">GEO</div></div>
+
+        <div class="rkl-title">
+          <p class="rkl-kicker">Rankly Certification</p>
+          <h1 class="rkl-h1">Certificate of Exceptional Web Visibility</h1>
+          <div class="rkl-spectral" aria-hidden="true"></div>
+          <p class="rkl-certifies">This certifies that</p>
+          <p class="rkl-domain">${esc(cert.domain)}</p>
         </div>
-        <div class="meta">
-          <span class="k">Certificate No.</span><span class="v">${cert.certificateId}</span>
-          <span class="k">Audit ID</span><span class="v">${cert.auditId}</span>
-          <span class="k">Issue Date</span><span class="v">${issued}</span>
-          <span class="k">Confidence</span><span class="v">${cert.confidencePercent ?? "—"}%</span>
-          <span class="k">Rubric Version</span><span class="v">v${cert.scoreVersion}</span>
-          <span class="k">Verification</span><span class="v">v${cert.verificationVersion}</span>
-        </div>
-        <p class="statement">has achieved a Rankly overall score of ${cert.overallScore} out of 100, with pillar scores of
-        ${cert.seoScore} (SEO), ${cert.aeoScore} (AEO) and ${cert.geoScore} (GEO), meeting every Rankly
-        certification quality gate under rubric v${cert.scoreVersion} on the issue date shown above.</p>
-        <div class="issuer">
-          <div class="brand">
-            <div class="name">Rankly by Nyxen</div>
-            <div class="sub">Issuer · rankly.nyxen.in</div>
+
+        <div class="rkl-mid">
+          <div class="rkl-medal" aria-hidden="true">
+            <svg width="118" height="118" viewBox="0 0 118 118" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="59" cy="59" r="55" fill="none" stroke="#121214" stroke-width="2.5"/>
+              <circle cx="59" cy="59" r="48" fill="none" stroke="#121214" stroke-width="1" stroke-dasharray="3 3"/>
+              <path d="M48 60 l8 8 l16 -19" fill="none" stroke="#059669" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <div class="score"><b>${overall}</b><span>/ 100</span></div>
           </div>
-          <div class="sig">Rankly Deterministic Engine<span class="role">Authorized Issuer</span></div>
+          <div style="flex:1;min-width:0;">
+            <div class="rkl-pillars">
+              <div class="rkl-pillar"><div class="pv">${seo}</div><div class="pl">SEO</div><div class="bar"><i style="width:${seo}%"></i></div></div>
+              <div class="rkl-pillar"><div class="pv">${aeo}</div><div class="pl">AEO</div><div class="bar"><i style="width:${aeo}%"></i></div></div>
+              <div class="rkl-pillar"><div class="pv">${geo}</div><div class="pl">GEO</div><div class="bar"><i style="width:${geo}%"></i></div></div>
+            </div>
+            <p class="rkl-statement" style="margin-top:10px;">has demonstrated exceptional measured web visibility —
+            overall ${overall}/100 (SEO ${seo} · AEO ${aeo} · GEO ${geo}), meeting every Rankly certification
+            quality gate under rubric v${esc(cert.scoreVersion)} on ${esc(issued)}.</p>
+          </div>
         </div>
-        <div class="foot">
-          <div>Verify this certificate at <span class="url">${verifiedUrl}</span></div>
-          <div>Verification date: ${issued}. Certificates remain verifiable only while the underlying audit
-          is public, unexpired, and still qualifies; superseded or expired certificates stop verifying automatically.</div>
-          <div>This certificate attests solely to Rankly audit performance under rubric v${cert.scoreVersion}. It does not
-          guarantee Google rankings, search placement, AI citations, traffic, or outcomes on any external platform.</div>
+
+        <hr class="rkl-rule">
+        <div class="rkl-bottom">
+          <div class="rkl-meta">
+            <span class="k">AUDIT ID</span><span class="v">${esc(cert.auditId)}</span>
+            <span class="k">ISSUE DATE</span><span class="v">${esc(issued)}</span>
+            <span class="k">VERIFIED</span><span class="v">${esc(verifiedOn)}</span>
+            <span class="k">RUBRIC / VERIF.</span><span class="v">v${esc(cert.scoreVersion)} / v${esc(cert.verificationVersion)}</span>
+            <span class="k">CONFIDENCE</span><span class="v">${cert.confidencePercent ?? "—"}%</span>
+          </div>
+          <div class="rkl-verify">
+            <div class="k">✓ VERIFY THIS CREDENTIAL</div>
+            <div class="url">${esc(verifiedUrl)}</div>
+            <div class="issuer">Issued by Rankly by Nyxen · rankly.nyxen.in</div>
+          </div>
         </div>
+        <p class="rkl-disclaimer">Certification reflects Rankly&apos;s measured website-intelligence assessment only and does not
+        guarantee search rankings, AI citations, traffic, conversions, or outcomes on any external platform. The official
+        verification page remains authoritative — this document is valid only while the credential verifies there.</p>
       </div>
     </div>
+  </div>
+  </div>
   </div>
 </body>
 </html>`;

@@ -1229,6 +1229,8 @@ export async function getUserProfileSubset(uid: string): Promise<{
   onboardingStep: number;
   onboarding: { websiteType: string | null; goals: string | null; website: string | null };
   accountStatus: AccountStatus;
+  /** Grace-period deadline (ms epoch) when accountStatus is deleting; else null. */
+  deletionScheduledForMs: number | null;
 } | null> {
   // Throws (never returns a fake "no profile") when Firestore is unavailable;
   // null strictly means the users/{uid} document genuinely does not exist.
@@ -1269,12 +1271,23 @@ export async function getUserProfileSubset(uid: string): Promise<{
           // a fourth status. Read them fail-closed as deleting until cleanup.
           ? "deleting"
           : "active",
+    deletionScheduledForMs: deletionMs(d.deletionScheduledFor),
   };
 }
 
 /* ------------------------------------------------------------------ */
 /*  Account lifecycle (server-controlled state machine)                */
 /* ------------------------------------------------------------------ */
+
+/** Grace period between a deletion request and permanent destruction. */
+export const ACCOUNT_DELETION_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function deletionMs(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (v instanceof Date) return v.getTime();
+  const ms = (v as { toMillis?: () => number } | null | undefined)?.toMillis?.();
+  return typeof ms === "number" ? ms : null;
+}
 
 /**
  * Reads the account lifecycle status. Returns null only when the users/{uid}
@@ -1290,6 +1303,150 @@ export async function getAccountStatus(uid: string): Promise<AccountStatus | nul
   // three-state everywhere else.
   if (status === "deleting" || status === "pending_deletion") return "deleting";
   return "active";
+}
+
+/**
+ * Request a 30-day grace-period deletion (active|deactivated → deleting).
+ *
+ * This schedules destruction — it destroys nothing. From this moment every
+ * normal product API rejects the account (see requireActiveUser) while
+ * cancellation stays available until deletionScheduledFor. Transactional and
+ * idempotent: repeating the request returns the existing schedule.
+ */
+export async function requestAccountDeletion(
+  uid: string,
+  opts?: { nowMs?: number }
+): Promise<{ deletionRequestedAt: Date; deletionScheduledFor: Date; alreadyPending: boolean }> {
+  const db = requireDb();
+  const ref = db.collection("users").doc(uid);
+  const nowMs = typeof opts?.nowMs === "number" ? opts.nowMs : Date.now();
+  let out: { deletionRequestedAt: Date; deletionScheduledFor: Date; alreadyPending: boolean } | null = null;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new Error("ACCOUNT_NOT_FOUND");
+    const data = (snap.data?.() ?? snap.data ?? {}) as Record<string, unknown>;
+    const current = data.accountStatus;
+    const existingScheduledMs = deletionMs(data.deletionScheduledFor);
+    const existingRequestedMs = deletionMs(data.deletionRequestedAt);
+    if (current === "deleting") {
+      // Idempotent repeat — backfill a schedule for legacy records that lack
+      // one so they can never linger unscheduled and un-cleanable.
+      const requested = existingRequestedMs !== null ? new Date(existingRequestedMs) : new Date(nowMs);
+      const scheduled =
+        existingScheduledMs !== null ? new Date(existingScheduledMs) : new Date(nowMs + ACCOUNT_DELETION_GRACE_MS);
+      if (existingScheduledMs === null || existingRequestedMs === null) {
+        tx.set(
+          ref,
+          { deletionRequestedAt: requested, deletionScheduledFor: scheduled, updatedAt: new Date(nowMs) },
+          { merge: true }
+        );
+      }
+      out = { deletionRequestedAt: requested, deletionScheduledFor: scheduled, alreadyPending: true };
+      return;
+    }
+    const requested = new Date(nowMs);
+    const scheduled = new Date(nowMs + ACCOUNT_DELETION_GRACE_MS);
+    tx.set(
+      ref,
+      {
+        accountStatus: "deleting",
+        deletionRequestedAt: requested,
+        deletionScheduledFor: scheduled,
+        updatedAt: new Date(nowMs),
+      },
+      { merge: true }
+    );
+    out = { deletionRequestedAt: requested, deletionScheduledFor: scheduled, alreadyPending: false };
+  });
+  if (!out) throw new Error("DELETION_REQUEST_FAILED");
+  return out;
+}
+
+/**
+ * Cancel a pending grace-period deletion (deleting → active).
+ *
+ * Allowed ONLY before deletionScheduledFor. Transactional: restores active,
+ * clears the pending schedule (fields nulled — never silently resurrected),
+ * and stamps deletionCancelledAt for history. After the deadline it throws
+ * DELETION_WINDOW_EXPIRED and the account stays deleting until the scheduled
+ * cleanup destroys it.
+ */
+export async function cancelAccountDeletion(
+  uid: string,
+  opts?: { nowMs?: number }
+): Promise<{ cancelled: boolean }> {
+  const db = requireDb();
+  const ref = db.collection("users").doc(uid);
+  const nowMs = typeof opts?.nowMs === "number" ? opts.nowMs : Date.now();
+  let cancelled = false;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new Error("ACCOUNT_NOT_FOUND");
+    const data = (snap.data?.() ?? snap.data ?? {}) as Record<string, unknown>;
+    if (data.accountStatus !== "deleting") throw new Error("ACCOUNT_NOT_DELETING");
+    const scheduledMs = deletionMs(data.deletionScheduledFor);
+    // A missing schedule is treated as immediately due — never as an open
+    // window for resurrection races.
+    if (scheduledMs === null || nowMs >= scheduledMs) throw new Error("DELETION_WINDOW_EXPIRED");
+    tx.set(
+      ref,
+      {
+        accountStatus: "active",
+        deletionRequestedAt: null,
+        deletionScheduledFor: null,
+        deletionCancelledAt: new Date(nowMs),
+        updatedAt: new Date(nowMs),
+      },
+      { merge: true }
+    );
+    cancelled = true;
+  });
+  return { cancelled };
+}
+
+/** Server-readable deletion schedule for the grace UI and the cleanup job. */
+export async function getDeletionSchedule(uid: string): Promise<{
+  accountStatus: AccountStatus | null;
+  deletionRequestedAtMs: number | null;
+  deletionScheduledForMs: number | null;
+} | null> {
+  const db = requireDb();
+  const snap = await db.collection("users").doc(uid).get();
+  if (!snap.exists) return null;
+  const data = (snap.data?.() ?? snap.data ?? {}) as Record<string, unknown>;
+  const status = data.accountStatus;
+  const accountStatus: AccountStatus | null =
+    status === "deactivated" ? "deactivated" : status === "deleting" || status === "pending_deletion" ? "deleting" : "active";
+  return {
+    accountStatus,
+    deletionRequestedAtMs: deletionMs(data.deletionRequestedAt),
+    deletionScheduledForMs: deletionMs(data.deletionScheduledFor),
+  };
+}
+
+/**
+ * UIDs whose grace period has fully elapsed (server-time comparison).
+ * Bounded per call; the scheduled cleanup paginates through repeats.
+ */
+export async function listAccountsDueForDeletion(opts?: {
+  limit?: number;
+  nowMs?: number;
+}): Promise<string[]> {
+  const db = requireDb();
+  const limit = Math.min(Math.max(opts?.limit ?? 10, 1), 100);
+  const nowMs = typeof opts?.nowMs === "number" ? opts.nowMs : Date.now();
+  const snap = await db.collection("users").where("accountStatus", "==", "deleting").limit(limit * 5).get();
+  const due: string[] = [];
+  snap.forEach((d) => {
+    if (due.length >= limit) return;
+    const data = (d.data?.() ?? d.data ?? {}) as Record<string, unknown>;
+    const scheduledMs = deletionMs(data.deletionScheduledFor);
+    // Records without a schedule are NOT swept here — the request endpoint
+    // backfills schedules, so an unscheduled record is unexpected state that
+    // must never be destroyed by a job guessing at intent.
+    if (scheduledMs !== null && scheduledMs <= nowMs) due.push(d.id);
+  });
+  return due;
 }
 
 /**
@@ -1385,10 +1542,15 @@ export async function reactivateAccount(uid: string): Promise<{ changed: boolean
  * (default 250 × 8 = 2000) and reports whether more remain. The delete
  * endpoint returns DELETION_INCOMPLETE and the client retries — every retry
  * RESUMES where the last one stopped instead of restarting destruction.
+ *
+ * opts.onDeletedAuditIds fires after each committed batch with that batch's
+ * audit IDs so callers (scheduled cleanup) can purge dependent certification
+ * and leaderboard rows incrementally — only for audits actually destroyed,
+ * never speculatively.
  */
 export async function deleteOwnedAudits(
   uid: string,
-  opts?: { batchSize?: number; maxBatches?: number }
+  opts?: { batchSize?: number; maxBatches?: number; onDeletedAuditIds?: (ids: string[]) => Promise<void> | void }
 ): Promise<{ deleted: number; complete: boolean }> {
   const db = requireDb();
   const batchSize = Math.min(Math.max(opts?.batchSize ?? 250, 10), 450);
@@ -1402,13 +1564,18 @@ export async function deleteOwnedAudits(
     if (snap.empty) return { deleted, complete: true };
 
     const batch = db.batch();
+    const ids: string[] = [];
     let n = 0;
     snap.forEach((doc) => {
       batch.delete(doc.ref);
+      ids.push(doc.id);
       n++;
     });
     await batch.commit();
     deleted += n;
+    if (opts?.onDeletedAuditIds && ids.length > 0) {
+      await opts.onDeletedAuditIds(ids);
+    }
     if (n < batchSize) return { deleted, complete: true };
   }
   console.error(`[firestore] deleteOwnedAudits hit the per-request batch cap for ${uid} — more batches remain`);

@@ -128,15 +128,18 @@ export default async function CertificatePage({ params }: PageProps) {
                   href={`/certificate/${encodeURIComponent(certificate.auditId)}/print`}
                   className="inline-flex items-center justify-center min-h-[44px] bg-[#121214] text-white px-6 py-3 text-xs font-medium hover:bg-black transition-colors"
                 >
-                  View / Print Certificate Document
+                  Download / Print Certificate
                 </Link>
                 <a
                   href="#badge"
                   className="inline-flex items-center justify-center min-h-[44px] border border-[#121214] bg-white text-[#121214] px-6 py-3 text-xs font-medium hover:bg-[#FBFBFA] transition-colors"
                 >
-                  Get Embedded Badge
+                  Display on your website
                 </a>
               </div>
+              <p className="font-mono text-[10px] text-[#8C8C94]">
+                The certificate is the official credential · the badge below is the website trust mark.
+              </p>
               <p className="text-xs italic text-[#66666E]">
                 “This website met every Rankly certification quality gate — overall ≥ 98, every pillar
                 ≥ 97, complete evidence, no critical or high-severity findings, and no score ceiling —
@@ -159,7 +162,7 @@ export default async function CertificatePage({ params }: PageProps) {
               <p className="text-sm text-[#66666E] leading-relaxed max-w-md mx-auto">
                 Rankly has no current certification for this identifier. Certificates are
                 issued only to public audits meeting every certification gate — overall ≥ 98,
-                all pillars ≥ 97, and complete, clean evidence under rubric v2 — and lapse when the
+                all pillars ≥ 97, and complete, clean evidence                 under rubric v3 — and lapse when the
                 underlying audit expires, is removed, or no longer qualifies.
               </p>
               <Link

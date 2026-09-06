@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHmac } from "crypto";
+import { createHmac, timingSafeEqual } from "crypto";
 
 export const BADGE_VERSION = "1";
 
@@ -17,16 +17,42 @@ export interface CanonicalBadgePayload {
   badgeVersion: string;
 }
 
+/** Thrown when the badge signing key is not configured. Never carries the key. */
+export class BadgeSigningUnavailableError extends Error {
+  constructor() {
+    super("BADGE_SIGNING_UNAVAILABLE");
+    this.name = "BadgeSigningUnavailableError";
+  }
+}
+
 /**
- * Server secret used for HMAC-SHA256 signature generation.
- * Falls back to private Firebase key or environment-specific secret.
+ * THE single source of truth for the badge signing key.
+ *
+ *   - Production: BADGE_SIGNING_SECRET is mandatory (min 32 chars).
+ *     A missing/weak secret fails CLOSED by throwing
+ *     BadgeSigningUnavailableError — callers must render a neutral badge,
+ *     never a signature derived from a known constant.
+ *   - Non-production (dev/test): an explicitly controlled, clearly labelled
+ *     test-only secret is used so unit tests stay deterministic without ever
+ *     depending on production key material.
+ *
+ * FIREBASE_PRIVATE_KEY is deliberately NOT a fallback: key separation matters
+ * (an auth-adjacent service-account key must not double as an HMAC badge key).
+ * This module is server-only — the secret never reaches client bundles.
  */
 function getBadgeSigningSecret(): string {
-  return (
-    process.env.BADGE_SIGNING_SECRET ||
-    process.env.FIREBASE_PRIVATE_KEY ||
-    "rankly-authoritative-badge-verification-secret"
-  );
+  const configured = process.env.BADGE_SIGNING_SECRET;
+  if (typeof configured === "string" && configured.length >= 32) return configured;
+
+  if (process.env.NODE_ENV === "production") {
+    // Safe log: states the misconfiguration, never the key.
+    console.error(
+      "[badge] BADGE_SIGNING_SECRET is missing or too short in production — refusing to sign (fail closed)."
+    );
+    throw new BadgeSigningUnavailableError();
+  }
+
+  return "rankly-badge-test-only-secret-not-for-production";
 }
 
 /**
@@ -51,6 +77,7 @@ export function serializeCanonicalBadgePayload(payload: CanonicalBadgePayload): 
 /**
  * Generate an HMAC-SHA256 signature for a certified badge payload.
  * Returns a 16-character hex token suitable for embedding in SVG metadata.
+ * Throws BadgeSigningUnavailableError when production key material is missing.
  */
 export function signBadgePayload(payload: CanonicalBadgePayload): string {
   const serialized = serializeCanonicalBadgePayload(payload);
@@ -59,10 +86,23 @@ export function signBadgePayload(payload: CanonicalBadgePayload): string {
 }
 
 /**
- * Verify that a signature matches the given badge payload.
+ * Timing-safe verification that a signature matches the given badge payload.
+ * Never throws on malformed user input — any invalid shape returns false.
  */
 export function verifyBadgeSignature(payload: CanonicalBadgePayload, signature: string): boolean {
   if (!signature || typeof signature !== "string") return false;
-  const expected = signBadgePayload(payload);
-  return expected.toLowerCase() === signature.trim().toLowerCase();
+  const candidate = signature.trim().toLowerCase();
+  // Signatures are fixed 16-char lowercase hex; reject anything else BEFORE
+  // any comparison so timingSafeEqual always sees equal-length buffers.
+  if (!/^[0-9a-f]{16}$/.test(candidate)) return false;
+  let expected: string;
+  try {
+    expected = signBadgePayload(payload);
+  } catch {
+    return false;
+  }
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(candidate, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
 }

@@ -347,7 +347,7 @@ describe("Rankly certification eligibility", () => {
     expect(html).toContain("Rankly Certification");
   });
 
-  it("certifies a report scoring 99 when all v2 gates pass", () => {
+  it("certifies a report scoring 99 when all rubric gates pass", () => {
     const report = { ...FULL_REPORT, overallScore: 99 };
     expect(isRanklyCertified(report)).toBe(true);
     const html = generateAuditPdfHtml(report);
@@ -357,7 +357,7 @@ describe("Rankly certification eligibility", () => {
     expect(html).not.toContain("perfect 100/100");
   });
 
-  it("certifies a report scoring 99.9 when all v2 gates pass (no rounding)", () => {
+  it("certifies a report scoring 99.9 when all rubric gates pass (no rounding)", () => {
     const report = { ...FULL_REPORT, overallScore: 99.9 };
     expect(isRanklyCertified(report)).toBe(true);
     expect(generateAuditPdfHtml(report)).toContain("RANKLY CERTIFIED");
@@ -381,7 +381,7 @@ describe("Rankly certification eligibility", () => {
     expect(generateAuditPdfHtml(report)).not.toContain("RANKLY CERTIFIED");
   });
 
-  it("does NOT certify legacy reports missing the v2 fields (fail closed)", () => {
+  it("does NOT certify legacy reports missing the current rubric fields (fail closed)", () => {
     const legacy = { ...FULL_REPORT, overallScore: 100 } as Record<string, unknown>;
     delete legacy.scoreVersion;
     expect(isRanklyCertified(legacy as unknown as SeoAuditReport)).toBe(false);
