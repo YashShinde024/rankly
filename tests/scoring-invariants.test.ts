@@ -322,7 +322,7 @@ describe("certification consumes canonical values", () => {
     };
     const evalResult = evaluateCertificationEligibility(report as never);
     expect(evalResult.eligible).toBe(false);
-    expect(evalResult.overallOk).toBe(false); // 82 < 98 on the canonical overall
+    expect(evalResult.overallOk).toBe(false); // 82 < 97 on the canonical overall
     expect(evalResult.noHighSeverityFindings).toBe(false);
   });
 });

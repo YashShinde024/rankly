@@ -175,14 +175,14 @@ Authorization mirrors report viewing exactly: public reports export per visibili
 
 Certification eligibility is a **multi-gate canonical policy** — not a bare score threshold. A report is certified **only when ALL gates pass**, evaluated by the single helper in   `src/lib/certification/eligibility.ts` and shared by the web badge, the PDF, persistence, the verified-sites directory, and certificate verification:
 
-- overall score **≥ 98** (exact comparison, no rounding)
+- overall score **≥ 97** (exact comparison, no rounding)
 - every pillar — **SEO, AEO, and GEO — ≥ 97**
 - audit confidence (evidence coverage) **≥ 95%**
 - **zero critical findings** and **zero high-severity findings**
 - **no active score ceiling**
 - scored with the current rubric version (`scoreVersion: "3"`)
 
-Scores of 95–97 are "excellent but not certified"; only 98+ can certify, and even then only when every gate holds. AI recommendations cannot influence eligibility. Missing/unknown gate inputs fail closed — legacy reports can never certify.
+Scores below 97 cannot certify; only 97+ can certify, and even then only when every gate holds. AI recommendations cannot influence eligibility. Missing/unknown gate inputs fail closed — legacy reports can never certify.
 
 Certified reports show a **RANKLY CERTIFIED** badge in the report header (linking to public verification) and carry a seal mark plus a dedicated certification section in the PDF listing every gate. Certification means the website met every gate under the measured deterministic rubric — it does not guarantee rankings, citations, traffic, or external-platform outcomes.
 
