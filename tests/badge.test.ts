@@ -433,7 +433,7 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
     expect(text).toContain("CERTIFICATION UNAVAILABLE");
   });
 
-  it("returns HTTP 503 with neutral badge and logs BADGE_SIGNING_UNAVAILABLE when production secret is missing", async () => {
+  it("returns HTTP 503 with neutral badge and logs SIGNING_SECRET_MISSING when production secret is missing", async () => {
     seedAudit(ID1, { createdAtMs: NOW });
     await reconcileCertificationForAudit(ID1);
 
@@ -454,7 +454,7 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
       expect(res.headers.get("cache-control")).toContain("no-store");
       const text = await res.text();
       expect(text).toContain("CERTIFICATION UNAVAILABLE");
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("BADGE_SIGNING_UNAVAILABLE"));
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("SIGNING_SECRET_MISSING"));
     } finally {
       errorSpy.mockRestore();
       if (prevNodeEnv !== undefined) env.NODE_ENV = prevNodeEnv;
@@ -464,7 +464,7 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
   });
 
   it("logs diagnostic code for nonexistent certificate ID", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
     try {
       const req = new NextRequest("https://rankly.nyxen.in/api/badge/RKL-CERT-NONEXIST0.svg");
       const res = await GET(req, {
@@ -472,8 +472,9 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
       });
       expect(res.status).toBe(200);
       expect(await res.text()).toContain("CERTIFICATION UNAVAILABLE");
+      expect(infoSpy).toHaveBeenCalledWith(expect.stringContaining("CERTIFICATE_NOT_FOUND"));
     } finally {
-      warnSpy.mockRestore();
+      infoSpy.mockRestore();
     }
   });
 });

@@ -29,7 +29,7 @@ function formatAnalyzedLabel(iso: string): string {
   );
 }
 
-export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded = false, analyzedAt }: AuditHeaderProps) {
+export function AuditHeader({ report, activeTab = "overview", analyzedAt }: AuditHeaderProps) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [downloadState, setDownloadState] = useState<"idle" | "preparing" | "downloaded">("idle");
@@ -316,22 +316,25 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
 
         {/* Certification status — distinguishes score threshold passed vs certification eligibility passed */}
         {isRanklyCertified(report) ? (
-          <div className="border border-[#121214] bg-white px-5 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-            <span
-              className="inline-flex items-center gap-1.5 bg-[#121214] text-white font-mono text-[11px] font-semibold tracking-widest uppercase px-2.5 py-1"
-              aria-label={`Rankly Certified — score ${report.overallScore} out of 100`}
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Rankly Certified</span>
-            </span>
-            <span className="font-mono text-xs text-[#66666E]">
-              Certified for Exceptional Web Visibility · Rankly Score {report.overallScore}/100
-            </span>
+          <div className="border border-[#121214] bg-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <span
+                className="inline-flex items-center gap-1.5 bg-[#121214] text-white font-mono text-[11px] font-semibold tracking-widest uppercase px-2.5 py-1"
+                aria-label={`Rankly Certified — score ${report.overallScore} out of 100`}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                <span>Rankly Certified</span>
+              </span>
+              <span className="font-mono text-xs text-[#66666E]">
+                Certified for Exceptional Web Visibility · Rankly Score {report.overallScore}/100
+              </span>
+            </div>
             <Link
               href={`/certificate/${encodeURIComponent(report.id)}`}
-              className="font-mono text-xs text-[#121214] font-medium underline underline-offset-4 decoration-[#D4D4D0] hover:decoration-[#121214] transition-colors"
+              className="inline-flex items-center gap-1.5 bg-[#121214] text-white px-3.5 py-1.5 font-mono text-xs font-medium hover:bg-black transition-colors"
             >
-              Verify certificate
+              <span>View &amp; Verify Certificate</span>
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
           </div>
         ) : report.overallScore >= 97 ? (

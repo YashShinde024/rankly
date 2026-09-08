@@ -53,7 +53,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     cleanId.includes("\\") ||
     cleanId.includes("..")
   ) {
-    console.warn(`[badge:diagnostic] code=BADGE_CERTIFICATE_NOT_FOUND target="${cleanId.slice(0, 32)}"`);
+    console.warn(`[badge:diagnostic] code=CERTIFICATE_NOT_FOUND target="${cleanId.slice(0, 32)}"`);
     const fallbackSvg = renderInactiveBadgeSvg({ state: "unavailable", variant });
     return new NextResponse(fallbackSvg, {
       status: 200,
@@ -69,13 +69,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
   if (result.status !== "valid") {
     // Structured server-side diagnostics (never exposed to public SVG)
-    if (result.status === "superseded") {
-      console.info(`[badge:diagnostic] code=BADGE_CERTIFICATE_SUPERSEDED target="${cleanId}"`);
-    } else if (result.status === "expired") {
-      console.info(`[badge:diagnostic] code=BADGE_AUDIT_EXPIRED target="${cleanId}"`);
-    } else {
-      console.info(`[badge:diagnostic] code=BADGE_AUDIT_UNAVAILABLE target="${cleanId}"`);
-    }
+    console.info(`[badge:diagnostic] code=${result.diagnostic} target="${cleanId}"`);
 
     const fallbackSvg = renderInactiveBadgeSvg({ state: result.status, variant });
     return new NextResponse(fallbackSvg, {
@@ -112,7 +106,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   try {
     signature = signBadgePayload(canonicalPayload);
   } catch {
-    console.error(`[badge:diagnostic] code=BADGE_SIGNING_UNAVAILABLE cert="${cert.certificateId}"`);
+    console.error(`[badge:diagnostic] code=SIGNING_SECRET_MISSING cert="${cert.certificateId}"`);
     const fallbackSvg = renderInactiveBadgeSvg({ state: "unavailable", variant });
     return new NextResponse(fallbackSvg, {
       status: 503,
@@ -132,7 +126,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       variant,
     });
   } catch {
-    console.error(`[badge:diagnostic] code=BADGE_RENDER_FAILURE cert="${cert.certificateId}"`);
+    console.error(`[badge:diagnostic] code=RENDER_FAILED cert="${cert.certificateId}"`);
     const fallbackSvg = renderInactiveBadgeSvg({ state: "unavailable", variant });
     return new NextResponse(fallbackSvg, {
       status: 500,

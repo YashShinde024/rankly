@@ -602,11 +602,15 @@ Website owners can embed a live, server-verified Rankly certification badge on t
    - `unavailable`: Private, missing, or non-qualifying. Displays neutral "CERTIFICATION UNAVAILABLE" with no error leaks.
 4. **Anti-Tampering HMAC Signature** (`BADGE_SIGNING_SECRET` — mandatory in production, single source of truth, never `FIREBASE_PRIVATE_KEY`, never client-exposed):
    The server generates an HMAC-SHA256 signature across the canonical payload:
-   `certificateId:domain:overallScore:seoScore:aeoScore:geoScore:issuedAt:scoreVersion:verificationVersion:badgeVersion`. The truncated signature identifier is embedded inside the server-rendered SVG metadata. Verification uses `crypto.timingSafeEqual` with fixed-length buffers (malformed inputs rejected before comparison, never throwing). A missing production secret fails closed: no certified badge renders (neutral SVG + retryable 503) and a safe server-side error is logged.
-5. **Caching & Revalidation Policy**:
+   `certificateId:domain:overallScore:seoScore:aeoScore:geoScore:issuedAt:scoreVersion:verificationVersion:badgeVersion`. The truncated signature identifier is embedded inside the server-rendered SVG metadata. Verification uses `crypto.timingSafeEqual` with fixed-length buffers (malformed inputs rejected before comparison, never throwing). A missing production secret fails closed: no certified badge renders (neutral SVG + retryable 503) and a safe server-side error is logged with diagnostic code `SIGNING_SECRET_MISSING`.
+5. **Internal Diagnostic Contract**:
+   Badge generation traces lifecycle states via the internal contract `BadgeResolutionDiagnostic`:
+   `VALID`, `CERTIFICATE_NOT_FOUND`, `CERTIFICATE_SUPERSEDED`, `AUDIT_MISSING`, `AUDIT_EXPIRED`, `AUDIT_PRIVATE`, `SCORE_MISMATCH`, `ELIGIBILITY_FAILED`, `VERSION_MISMATCH`, `SIGNING_SECRET_MISSING`, `RENDER_FAILED`.
+   Public responses remain completely safe and generic without exposing Firestore internals.
+6. **Caching & Revalidation Policy**:
    - Valid badges: `Cache-Control: public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400`
-   - Expired/superseded/unavailable badges: `Cache-Control: public, max-age=300, s-maxage=300`
-   - Transitions from valid to revoked/superseded take effect reliably across CDNs within the bounded cache window.
-6. **SVG Security & Accessibility**:
+   - Expired/superseded/unavailable badges: `Cache-Control: public, max-age=60, s-maxage=60, stale-while-revalidate=300`
+   - Bounded caching ensures newly certified badges propagate promptly while protecting infrastructure against request amplification.
+7. **SVG Security & Accessibility**:
    - Strict XML escaping for all injected fields prevents SVG/XML injection and XSS.
    - Includes `<title>`, `<desc>`, `role="img"`, and aria labels for full screen-reader accessibility.

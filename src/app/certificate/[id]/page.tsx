@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { getVerifiedCertification } from "@/lib/certification/records";
-import { normalizeAuditIdParam } from "@/lib/api/validate";
+import { normalizeCertificateOrAuditIdParam } from "@/lib/api/validate";
 import { BadgeEmbedSection } from "@/components/certificate/badge-embed-section";
 
 export const dynamic = "force-dynamic";
@@ -36,11 +36,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
  */
 import { RanklyLogo } from "@/components/ui/rankly-logo";
 import { renderOfficialCertificationSeal } from "@/lib/branding/assets";
-import { CheckCircle2, ShieldCheck, ExternalLink, Printer } from "lucide-react";
+import { CheckCircle2, ShieldCheck, ExternalLink, Printer, Download } from "lucide-react";
 
 export default async function CertificatePage({ params }: PageProps) {
   const { id } = await params;
-  const normalizedId = normalizeAuditIdParam(id);
+  const normalizedId = normalizeCertificateOrAuditIdParam(id);
   const lookup = normalizedId === "demo" ? "" : (normalizedId ?? id);
   const certificate =
     lookup && lookup.length <= 253 ? await getVerifiedCertification(lookup).catch(() => null) : null;
@@ -61,13 +61,13 @@ export default async function CertificatePage({ params }: PageProps) {
                 aria-label="Rankly certificate verification"
                 className="border-2 border-[#121214] bg-white p-6 sm:p-10 text-left space-y-6 shadow-xs relative overflow-hidden"
               >
-                {/* Header Lockup */}
+                {/* Header Lockup: Single Rankly Logo + Rankly by Nyxen + CURRENTLY CERTIFIED */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#EFEFEA] pb-6">
                   <div className="flex items-center gap-3">
                     <RanklyLogo height={24} />
                     <span className="text-[#D4D4D0]">|</span>
                     <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-wider">
-                      Official Credential Verification
+                      Rankly by Nyxen
                     </span>
                   </div>
                   <div className="inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-xs font-semibold px-3 py-1 self-start sm:self-auto">
@@ -201,21 +201,28 @@ export default async function CertificatePage({ params }: PageProps) {
                     href={`/certificate/${encodeURIComponent(certificate.auditId)}/print`}
                     className="inline-flex items-center justify-center gap-2 min-h-[44px] bg-[#121214] text-white px-6 py-3 text-xs font-medium hover:bg-black transition-colors"
                   >
+                    <Download className="h-4 w-4" />
+                    <span>Download Certificate</span>
+                  </Link>
+                  <Link
+                    href={`/certificate/${encodeURIComponent(certificate.auditId)}/print`}
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] border border-[#121214] bg-white text-[#121214] px-6 py-3 text-xs font-medium hover:bg-[#FBFBFA] transition-colors"
+                  >
                     <Printer className="h-4 w-4" />
-                    <span>Download / Print Certificate</span>
+                    <span>Print Certificate</span>
                   </Link>
                   <a
                     href="#badge"
-                    className="inline-flex items-center justify-center gap-2 min-h-[44px] border border-[#121214] bg-white text-[#121214] px-6 py-3 text-xs font-medium hover:bg-[#FBFBFA] transition-colors"
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] border border-[#EFEFEA] bg-white text-[#66666E] hover:text-[#121214] hover:border-[#121214] px-6 py-3 text-xs font-medium transition-colors"
                   >
                     <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                    <span>Get Verified Website Badge</span>
+                    <span>Get Website Badge</span>
                   </a>
                   <Link
                     href={`/audit/${encodeURIComponent(certificate.auditId)}`}
                     className="inline-flex items-center justify-center gap-1.5 min-h-[44px] text-[#66666E] hover:text-[#121214] px-4 py-3 text-xs font-medium transition-colors"
                   >
-                    <span>View Public Audit</span>
+                    <span>Open Public Audit</span>
                     <ExternalLink className="h-3.5 w-3.5" />
                   </Link>
                 </div>

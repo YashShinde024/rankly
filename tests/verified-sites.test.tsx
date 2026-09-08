@@ -279,10 +279,14 @@ describe("verified-sites page states", () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
     const id = seedAudit(nextId(), "page.test", 99);
     await reconcileCertificationForAudit(id);
+    const certId = certificateIdForAudit(id);
     const html = renderToStaticMarkup((await VerifiedPage()) as never);
     expect(html).toContain("Verified Sites");
     expect(html).toContain("page.test");
-    expect(html).toContain(`href="/certificate/${id}"`);
+    expect(html).toContain(`/certificate/${certId}`);
+    expect(html).toContain(`/certificate/${id}/print`);
+    expect(html).toContain("View Certificate");
+    expect(html).toContain("Download");
     expect(html).toContain("SEO 100");
     // No ranking surface: no rank numbers, podium, or leaderboard wording.
     expect(html).not.toMatch(/Rank #?\d/i);

@@ -194,3 +194,36 @@ export function normalizeAuditIdParam(rawId: string): string | null {
   if (/^[0-9a-f]{6}$/i.test(id)) return `RKL-${id.toUpperCase()}`;
   return null;
 }
+
+/**
+ * Parameter gate for certificate verification and print routes.
+ * Accepts:
+ *   - "demo"
+ *   - RKL-CERT-XXXXXXXX (deterministic certificate ID)
+ *   - RKL-XXXXXXXXXXXX (12-hex audit ID)
+ *   - bare 6-hex audit refs (normalized to RKL-…)
+ *   - valid canonical domain name (e.g. example.com)
+ */
+export function normalizeCertificateOrAuditIdParam(rawId: string): string | null {
+  if (typeof rawId !== "string") return null;
+  let id: string;
+  try {
+    id = decodeURIComponent(rawId).trim();
+  } catch {
+    return null;
+  }
+  if (!id || id.length > 253) return null;
+  if (id.includes("/") || id.includes("\\") || id.includes("..")) return null;
+
+  if (id.toLowerCase() === "demo") return "demo";
+  if (/^rkl-cert-[0-9a-f]{8}$/i.test(id)) return id.toUpperCase();
+  if (/^rkl-[0-9a-f]{12}$/i.test(id)) return id.toUpperCase();
+  if (/^[0-9a-f]{6}$/i.test(id)) return `RKL-${id.toUpperCase()}`;
+
+  // Allow domain lookup if it looks like a valid hostname
+  if (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(id)) {
+    return id.toLowerCase();
+  }
+  return null;
+}
+
