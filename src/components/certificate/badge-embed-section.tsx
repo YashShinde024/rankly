@@ -43,9 +43,15 @@ export function BadgeEmbedSection({
   const [copiedHtml, setCopiedHtml] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
+  type PreviewState = "loading" | "ready" | "unavailable" | "retrying";
+  const [previewState, setPreviewState] = useState<PreviewState>("loading");
+  const [retryNonce, setRetryNonce] = useState(0);
+
   const activeMeta = VARIANTS.find((v) => v.id === selectedVariant) || VARIANTS[0];
 
-  const previewBadgeUrl = `/api/badge/${certificate.certificateId}.svg?variant=${selectedVariant}`;
+  const previewBadgeUrl = `/api/badge/${certificate.certificateId}.svg?variant=${selectedVariant}${
+    retryNonce > 0 ? `&_r=${retryNonce}` : ""
+  }`;
   const badgeUrl = `${siteUrl}/api/badge/${certificate.certificateId}.svg?variant=${selectedVariant}`;
   const verifyUrl = `${siteUrl}/certificate/${certificate.certificateId}`;
 
@@ -53,6 +59,11 @@ export function BadgeEmbedSection({
 
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+
+  const handleRetryPreview = () => {
+    setPreviewState("retrying");
+    setRetryNonce((n) => n + 1);
+  };
 
   const copyToClipboard = async (text: string, isHtml: boolean) => {
     try {
@@ -163,9 +174,20 @@ export function BadgeEmbedSection({
       {/* Live Badge Preview Area */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-mono uppercase tracking-wider text-[#8C8C94]">
-            Live Preview
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#8C8C94]">
+              Live Preview
+            </span>
+            {previewState === "loading" || previewState === "retrying" ? (
+              <span className="font-mono text-[10px] text-[#8C8C94] animate-pulse">
+                {previewState === "retrying" ? "Retrying…" : "Loading badge…"}
+              </span>
+            ) : previewState === "ready" ? (
+              <span className="font-mono text-[10px] text-emerald-700 font-medium">
+                Badge ready
+              </span>
+            ) : null}
+          </div>
           <a
             href={previewBadgeUrl}
             target="_blank"
@@ -176,14 +198,33 @@ export function BadgeEmbedSection({
             <ExternalLink className="h-3 w-3" />
           </a>
         </div>
-        <div className="p-8 border border-dashed border-[#D4D4D0] bg-[#FBFBFA] flex items-center justify-center min-h-[160px] overflow-x-auto">
+
+        {previewState === "unavailable" && (
+          <div className="mb-2 p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs font-mono flex items-center justify-between gap-3">
+            <span>Unable to generate the live badge right now.</span>
+            <button
+              type="button"
+              onClick={handleRetryPreview}
+              className="underline font-semibold hover:text-amber-950 cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        <div className="p-8 border border-dashed border-[#D4D4D0] bg-[#FBFBFA] flex items-center justify-center min-h-[160px] overflow-x-auto relative">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
+            key={previewBadgeUrl}
             src={previewBadgeUrl}
             alt={`Rankly Certified — ${certificate.domain}`}
             width={activeMeta.width}
             height={activeMeta.height}
-            className="select-none shadow-xs max-w-full h-auto"
+            onLoad={() => setPreviewState("ready")}
+            onError={() => setPreviewState("unavailable")}
+            className={`select-none shadow-xs max-w-full h-auto transition-opacity duration-200 ${
+              previewState === "loading" || previewState === "retrying" ? "opacity-40" : "opacity-100"
+            }`}
           />
         </div>
       </div>

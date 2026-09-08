@@ -35,8 +35,9 @@ export const metadata: Metadata = {
  * never appear.
  */
 function VerifiedEntry({ entry }: { entry: PublicCertificateView }) {
+  const certLookup = entry.certificateId || entry.auditId;
   return (
-    <li className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 px-5 py-4">
+    <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 px-5 py-4">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="truncate text-sm font-medium">{entry.domain}</p>
@@ -52,12 +53,18 @@ function VerifiedEntry({ entry }: { entry: PublicCertificateView }) {
           Certified {entry.certifiedAt.slice(0, 10)} · {entry.certificateId}
         </p>
       </div>
-      <div className="shrink-0">
+      <div className="shrink-0 flex items-center gap-2">
         <Link
-          href={`/certificate/${encodeURIComponent(entry.auditId)}`}
+          href={`/certificate/${encodeURIComponent(certLookup)}`}
           className="font-mono text-[11px] uppercase tracking-wider border border-[#EFEFEA] px-2.5 py-1.5 text-[#66666E] hover:text-[#121214] hover:border-[#121214] transition-colors"
         >
-          Verify
+          View Certificate
+        </Link>
+        <Link
+          href={`/certificate/${encodeURIComponent(entry.auditId)}/print`}
+          className="font-mono text-[11px] uppercase tracking-wider bg-[#121214] text-white px-2.5 py-1.5 hover:bg-black transition-colors"
+        >
+          Download
         </Link>
       </div>
     </li>

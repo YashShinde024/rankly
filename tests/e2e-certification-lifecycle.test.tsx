@@ -121,14 +121,16 @@ describe("E2E: certification + verified-sites + certificate lifecycle", () => {
     /* 4. /verified renders WITHOUT authentication. */
     const lbHtml = renderToStaticMarkup(await VerifiedPage());
     expect(lbHtml).toContain(DOMAIN);
-    expect(lbHtml).toContain('href="/certificate/RKL-AAAAAAAAAAAA"');
+    expect(lbHtml).toContain(`href="/certificate/${certificateId}"`);
+    expect(lbHtml).toContain(`href="/certificate/RKL-AAAAAAAAAAAA/print"`);
     expect(lbHtml).not.toContain("Sign in to view");
 
     /* 5. Certificate verification page resolves (audit ID and domain). */
     const verifyHtml = renderToStaticMarkup(await CertificatePage({ params: Promise.resolve({ id: GOOD_ID }) }));
     expect(verifyHtml).toContain("CURRENTLY CERTIFIED");
     expect(verifyHtml).toContain(certificateId);
-    expect(verifyHtml).toContain("Download / Print Certificate");
+    expect(verifyHtml).toContain("Download Certificate");
+    expect(verifyHtml).toContain("Print Certificate");
     const byDomainHtml = renderToStaticMarkup(await CertificatePage({ params: Promise.resolve({ id: DOMAIN }) }));
     expect(byDomainHtml).toContain("CURRENTLY CERTIFIED");
 
