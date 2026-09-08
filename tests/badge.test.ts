@@ -432,4 +432,48 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
     const text = await res.text();
     expect(text).toContain("CERTIFICATION UNAVAILABLE");
   });
+
+  it("returns HTTP 503 with neutral badge and logs BADGE_SIGNING_UNAVAILABLE when production secret is missing", async () => {
+    seedAudit(ID1, { createdAtMs: NOW });
+    await reconcileCertificationForAudit(ID1);
+
+    const env = process.env as Record<string, string | undefined>;
+    const prevNodeEnv = env.NODE_ENV;
+    const prevSecret = env.BADGE_SIGNING_SECRET;
+    env.NODE_ENV = "production";
+    delete env.BADGE_SIGNING_SECRET;
+
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const certId = certificateIdForAudit(ID1);
+      const req = new NextRequest(`https://rankly.nyxen.in/api/badge/${certId}.svg`);
+      const res = await GET(req, { params: Promise.resolve({ id: `${certId}.svg` }) });
+
+      expect(res.status).toBe(503);
+      expect(res.headers.get("cache-control")).toContain("no-store");
+      const text = await res.text();
+      expect(text).toContain("CERTIFICATION UNAVAILABLE");
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("BADGE_SIGNING_UNAVAILABLE"));
+    } finally {
+      errorSpy.mockRestore();
+      if (prevNodeEnv !== undefined) env.NODE_ENV = prevNodeEnv;
+      else delete env.NODE_ENV;
+      if (prevSecret !== undefined) env.BADGE_SIGNING_SECRET = prevSecret;
+    }
+  });
+
+  it("logs diagnostic code for nonexistent certificate ID", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const req = new NextRequest("https://rankly.nyxen.in/api/badge/RKL-CERT-NONEXIST0.svg");
+      const res = await GET(req, {
+        params: Promise.resolve({ id: "RKL-CERT-NONEXIST0.svg" }),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("CERTIFICATION UNAVAILABLE");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });

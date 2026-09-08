@@ -53,12 +53,13 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     cleanId.includes("\\") ||
     cleanId.includes("..")
   ) {
+    console.warn(`[badge:diagnostic] code=BADGE_CERTIFICATE_NOT_FOUND target="${cleanId.slice(0, 32)}"`);
     const fallbackSvg = renderInactiveBadgeSvg({ state: "unavailable", variant });
     return new NextResponse(fallbackSvg, {
       status: 200,
       headers: {
         "Content-Type": "image/svg+xml; charset=utf-8",
-        "Cache-Control": "public, max-age=300, s-maxage=300",
+        "Cache-Control": "public, max-age=60, s-maxage=60",
         "X-Content-Type-Options": "nosniff",
       },
     });
@@ -67,13 +68,22 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   const result = await resolveCertificationState(cleanId);
 
   if (result.status !== "valid") {
+    // Structured server-side diagnostics (never exposed to public SVG)
+    if (result.status === "superseded") {
+      console.info(`[badge:diagnostic] code=BADGE_CERTIFICATE_SUPERSEDED target="${cleanId}"`);
+    } else if (result.status === "expired") {
+      console.info(`[badge:diagnostic] code=BADGE_AUDIT_EXPIRED target="${cleanId}"`);
+    } else {
+      console.info(`[badge:diagnostic] code=BADGE_AUDIT_UNAVAILABLE target="${cleanId}"`);
+    }
+
     const fallbackSvg = renderInactiveBadgeSvg({ state: result.status, variant });
     return new NextResponse(fallbackSvg, {
       status: 200,
       headers: {
         "Content-Type": "image/svg+xml; charset=utf-8",
-        // Bounded caching for expired/superseded/unavailable badges so updates propagate promptly
-        "Cache-Control": "public, max-age=300, s-maxage=300",
+        // Bounded caching for expired/superseded/unavailable badges so newly issued certifications propagate promptly
+        "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
         "X-Content-Type-Options": "nosniff",
       },
     });
@@ -102,22 +112,37 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   try {
     signature = signBadgePayload(canonicalPayload);
   } catch {
+    console.error(`[badge:diagnostic] code=BADGE_SIGNING_UNAVAILABLE cert="${cert.certificateId}"`);
     const fallbackSvg = renderInactiveBadgeSvg({ state: "unavailable", variant });
     return new NextResponse(fallbackSvg, {
       status: 503,
       headers: {
         "Content-Type": "image/svg+xml; charset=utf-8",
-        "Cache-Control": "public, max-age=60, s-maxage=60",
+        "Cache-Control": "no-store, no-cache, must-revalidate",
         "X-Content-Type-Options": "nosniff",
       },
     });
   }
 
-  const svg = renderCertifiedBadgeSvg({
-    cert,
-    signature,
-    variant,
-  });
+  let svg: string;
+  try {
+    svg = renderCertifiedBadgeSvg({
+      cert,
+      signature,
+      variant,
+    });
+  } catch {
+    console.error(`[badge:diagnostic] code=BADGE_RENDER_FAILURE cert="${cert.certificateId}"`);
+    const fallbackSvg = renderInactiveBadgeSvg({ state: "unavailable", variant });
+    return new NextResponse(fallbackSvg, {
+      status: 500,
+      headers: {
+        "Content-Type": "image/svg+xml; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
 
   return new NextResponse(svg, {
     status: 200,

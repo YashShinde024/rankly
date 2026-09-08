@@ -63,6 +63,19 @@ export function getOfficialNyxenLogoDataUri(): string {
 }
 
 /**
+ * Generic canonical brand asset data URL resolver.
+ * Reads directly from public/branding/<filename> server-side and returns
+ * an inline data URI without exposing filesystem paths.
+ */
+export function getBrandAssetDataUrl(filename: string): string | null {
+  const base64 = readAssetBase64(filename);
+  if (!base64) return null;
+  const ext = path.extname(filename).toLowerCase();
+  const mimeType = ext === ".svg" ? "image/svg+xml" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/png";
+  return `data:${mimeType};base64,${base64}`;
+}
+
+/**
  * Official Founder Signature integration point.
  *
  * Founder: Yash Shinde, Founder, Nyxen
@@ -77,13 +90,26 @@ export function getOfficialNyxenLogoDataUri(): string {
 export function getFounderSignatureDataUri(): string | null {
   if (!signatureAssetChecked) {
     cachedSignatureBase64 = readAssetBase64("yash-shinde-signature.png");
+    if (!cachedSignatureBase64) {
+      // Also check underscore alias if present
+      cachedSignatureBase64 = readAssetBase64("yash_shinde_signature.png");
+    }
     signatureAssetChecked = true;
+    if (!cachedSignatureBase64 && process.env.NODE_ENV !== "test") {
+      console.warn("[branding] yash-shinde-signature.png missing in public/branding — certificate will render dignified typographic fallback.");
+    }
   }
   return cachedSignatureBase64 ? `data:image/png;base64,${cachedSignatureBase64}` : null;
 }
 
 export function isFounderSignatureConfigured(): boolean {
   return getFounderSignatureDataUri() !== null;
+}
+
+/** Test/diagnostic helper to simulate missing or reloaded signature asset. */
+export function _setCachedSignatureForTesting(value: string | null): void {
+  cachedSignatureBase64 = value;
+  signatureAssetChecked = true;
 }
 
 /**
@@ -126,6 +152,53 @@ export function renderOfficialCertificationSeal(sizePx = 120, score: number = 10
   <text x="60" y="81" text-anchor="middle" font-family="monospace, 'Courier New', sans-serif" font-size="9" font-weight="700" fill="#121214">
     ${scoreLabel}/100
   </text>
+</svg>
+`.trim();
+}
+
+/**
+ * Official Nyxen Product Issuer Seal (SVG string).
+ *
+ * Distinct authority element certifying: "Rankly is issued by Nyxen".
+ * Pure vector accreditation seal, print-safe, monochrome-compatible.
+ *
+ * @param sizePx Diameter in pixels (default 96)
+ */
+export function renderOfficialNyxenIssuerSeal(sizePx = 96): string {
+  const s = Math.max(32, Math.min(360, Math.floor(sizePx)));
+  const nyxenLogoUri = getOfficialNyxenLogoDataUri();
+
+  return `
+<svg width="${s}" height="${s}" viewBox="0 0 100 100" role="img" aria-label="Nyxen Product Issuer Official Seal — Issued by Nyxen" xmlns="http://www.w3.org/2000/svg">
+  <title>Nyxen Product Issuer Official Seal</title>
+  <desc>Authentic Product Issuer Seal — Rankly issued by Nyxen</desc>
+  <!-- Outer precision ring -->
+  <circle cx="50" cy="50" r="47" fill="#FFFFFF" stroke="#121214" stroke-width="2"/>
+  <circle cx="50" cy="50" r="42" fill="none" stroke="#121214" stroke-width="0.75" stroke-dasharray="2 1.5"/>
+
+  <!-- Circular text path for Issuer Attribution -->
+  <defs>
+    <path id="nyxen-issuer-arc" d="M50,50 m-34,0 a34,34 0 1,1 68,0 a34,34 0 1,1 -68,0" fill="none"/>
+  </defs>
+
+  <text font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace, sans-serif" font-size="7" font-weight="800" letter-spacing="2.1" fill="#121214">
+    <textPath href="#nyxen-issuer-arc" startOffset="2">
+      NYXEN &#x2022; PRODUCT ISSUER &#x2022; RANKLY &#x2022;
+    </textPath>
+  </text>
+
+  <!-- Inner medallion -->
+  <circle cx="50" cy="50" r="25" fill="#FBFBFA" stroke="#121214" stroke-width="1.25"/>
+
+  ${
+    nyxenLogoUri
+      ? `<image href="${nyxenLogoUri}" x="30" y="38" width="40" height="24" preserveAspectRatio="xMidYMid meet" />`
+      : `
+    <!-- Center geometric mark fallback -->
+    <polygon points="50,33 63,55 37,55" fill="none" stroke="#121214" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="50" cy="48" r="3" fill="#121214"/>
+  `
+  }
 </svg>
 `.trim();
 }

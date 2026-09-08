@@ -82,7 +82,7 @@ User / API Input (URL)
 6. Cheerio DOM Parser ─────────► Extract metadata, headings, images, links, JSON-LD schema
    │
    ▼
-7. Deterministic Check Rules ──► 36 distinct check IDs across SEO, AEO, and GEO
+7. Deterministic Check Rules ──► 40 deterministic checks across SEO, AEO, and GEO
    │
    ▼
 8. Scorer & AI Remediation ────► Deterministic pillar weights + Gemini recommendations
@@ -552,10 +552,22 @@ A score of 100 therefore means: every scored signal passed, every applicable qua
 
 Certification means the website met every gate under the measured deterministic rubric. It does not guarantee Google rankings, search rankings, AI citations, traffic, or outcomes on any external platform.
 
-### 14.4 Certificate document
+### 14.4 Certificate Document & Official Brand Assets
 
 - **Verification page** (`/certificate/[id]`) — factual and interactive: current status, authoritative scores, certificate number, issuance date, rubric/verification versions, Download/Print CTA, and badge installation. Distinct from the ceremonial document.
 - **Certificate document** (`/certificate/[id]/print`) — "Certificate of Exceptional Web Visibility" as a premium institutional credential: A4 landscape, exactly one page, monochrome base with one restrained spectral hairline, technical grid + ghost monogram, precision frame with corner ticks, score medallion, SEO/AEO/GEO pillar bars, certificate/audit IDs, issue + verification dates, rubric/verification versions, issuer ("Rankly by Nyxen"), prominent VERIFY THIS CREDENTIAL block with the official verification URL, and the no-guarantees disclaimer. Fully escaped inert markup (no external fonts/assets/scripts); small screens get a scaled scrollable preview preserving proportions. Rendered from the same verified record; any non-current state is an indistinguishable not-found. The verification page — never a copied PDF/image — remains authoritative.
+- **Canonical Flow**:
+  `audit → persisted authoritative report → certification eligibility → certification record → verification → certificate → badge`
+  Certification is strictly determined by deterministic server-side evaluation of the persisted audit. It is NEVER determined by frontend state, client-submitted scores, AI output, or badge markup.
+- **Official Certificate Branding Assets**:
+  - `Rankly logo` / `Rankly mark` (`public/branding/rankly-logo.png`, `public/branding/rankly-mark.png`): Exactly one official Rankly logo header on the certificate document. No duplicate logo treatments.
+  - `Rankly by Nyxen` (`public/branding/rankly-by-nyxen.png`): Used in navigation headers and studio attribution.
+  - `Rankly Certification Seal` (`renderOfficialCertificationSeal` in `src/lib/branding/assets.ts`): Institutional vector seal embedded directly into printable certificates and reports.
+  - `Nyxen Issuer Seal` (`renderOfficialNyxenIssuerSeal` in `src/lib/branding/assets.ts`): Dedicated vector issuer seal signifying "Issued by Nyxen" as a product credential (without implying external institutional or governmental accreditation).
+  - `Yash Shinde Founder Signature` (`public/branding/yash-shinde-signature.png`): Authentic digitized founder signature rendered with title "Yash Shinde / Founder, Nyxen" (never fake handwritten CSS/script fonts).
+- **Public Launch & Platforms**:
+  - Rankly Public Launch Date: **September 7, 2026**
+  - Product Hunt: `https://www.producthunt.com/products/rankly`
 
 ### 14.5 Live Embedded Certification Badges (`badgeVersion: "1"`)
 
