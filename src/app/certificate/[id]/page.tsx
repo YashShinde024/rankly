@@ -34,6 +34,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
  * report contents, and an indistinguishable "not certified" state for
  * missing, private, expired, superseded, or score-mismatched records.
  */
+import { RanklyLogo, RanklyByNyxenLogo } from "@/components/ui/rankly-logo";
+import { renderOfficialCertificationSeal } from "@/lib/branding/assets";
+import { CheckCircle2, ShieldCheck, ArrowRight, ExternalLink, Printer } from "lucide-react";
+
 export default async function CertificatePage({ params }: PageProps) {
   const { id } = await params;
   const normalizedId = normalizeAuditIdParam(id);
@@ -41,121 +45,193 @@ export default async function CertificatePage({ params }: PageProps) {
   const certificate =
     lookup && lookup.length <= 253 ? await getVerifiedCertification(lookup).catch(() => null) : null;
 
+  const sealSvg = certificate
+    ? renderOfficialCertificationSeal(96, certificate.overallScore)
+    : "";
+
   return (
     <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col justify-between">
       <div>
         <Navbar />
-        <main className="mx-auto max-w-2xl px-6 py-16">
+        <main className="mx-auto max-w-3xl px-6 py-12 sm:py-16">
           {certificate ? (
             <>
+              {/* Official Credential Verification Card */}
               <section
                 aria-label="Rankly certificate verification"
-                className="border-2 border-[#121214] bg-white p-8 sm:p-10 text-center space-y-4"
+                className="border-2 border-[#121214] bg-white p-6 sm:p-10 text-left space-y-6 shadow-xs relative overflow-hidden"
               >
-              <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#66666E]">
-                Rankly Certificate Verification
-              </p>
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[0.15em]">
-                CURRENTLY CERTIFIED
-              </h1>
-              <p className="text-sm text-[#66666E]">Certificate of Exceptional Web Visibility</p>
-              <p className="font-mono text-xs text-[#8C8C94]">
-                Certificate No. {certificate.certificateId}
-              </p>
-              <p className="font-mono text-5xl font-light tabular-nums">
-                {certificate.overallScore}
-                <span className="text-lg text-[#8C8C94]"> / 100</span>
-              </p>
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#66666E]">
-                Rankly Score
-              </p>
-              <dl className="grid grid-cols-3 gap-4 border-y border-[#EFEFEA] py-4 font-mono text-sm">
-                <div>
-                  <dd className="text-xl tabular-nums">{certificate.seoScore}</dd>
-                  <dt className="mt-0.5 text-[10px] uppercase tracking-wider text-[#8C8C94]">SEO</dt>
+                {/* Header Lockup */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#EFEFEA] pb-6">
+                  <div className="flex items-center gap-3">
+                    <RanklyLogo height={24} />
+                    <span className="text-[#D4D4D0]">|</span>
+                    <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-wider">
+                      Official Credential Verification
+                    </span>
+                  </div>
+                  <div className="inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-xs font-semibold px-3 py-1 self-start sm:self-auto">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>CURRENTLY CERTIFIED</span>
+                  </div>
                 </div>
-                <div>
-                  <dd className="text-xl tabular-nums">{certificate.aeoScore}</dd>
-                  <dt className="mt-0.5 text-[10px] uppercase tracking-wider text-[#8C8C94]">AEO</dt>
+
+                {/* Hero Domain & Seal Row */}
+                <div className="flex flex-col-reverse md:flex-row md:items-center justify-between gap-6 pt-2">
+                  <div className="space-y-2 flex-1">
+                    <p className="font-mono text-xs uppercase tracking-widest text-[#8C8C94]">
+                      Issued to website
+                    </p>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#121214] break-all">
+                      {certificate.domain}
+                    </h1>
+                    <p className="text-xs text-[#66666E]">
+                      Rankly Certificate of Exceptional Web Visibility · Certificate No.{" "}
+                      <span className="font-mono font-semibold text-[#121214]">
+                        {certificate.certificateId}
+                      </span>
+                    </p>
+                  </div>
+
+                  <div
+                    className="shrink-0 flex items-center justify-center"
+                    dangerouslySetInnerHTML={{ __html: sealSvg }}
+                    aria-hidden="true"
+                  />
                 </div>
-                <div>
-                  <dd className="text-xl tabular-nums">{certificate.geoScore}</dd>
-                  <dt className="mt-0.5 text-[10px] uppercase tracking-wider text-[#8C8C94]">GEO</dt>
+
+                {/* Score & Pillar Dashboard */}
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 p-5 bg-[#FBFBFA] border border-[#EFEFEA]">
+                  <div className="sm:border-r border-[#EFEFEA] sm:pr-4">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#8C8C94] block">
+                      Rankly Score
+                    </span>
+                    <div className="font-mono text-4xl font-light text-[#121214] mt-1 tabular-nums">
+                      {certificate.overallScore}
+                      <span className="text-xs text-[#8C8C94]">/100</span>
+                    </div>
+                    <span className="font-mono text-[10px] text-emerald-700 font-medium">
+                      &#x2713; Pass (≥ 97)
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#8C8C94] block">
+                      SEO Pillar
+                    </span>
+                    <div className="font-mono text-2xl font-light text-[#121214] mt-1 tabular-nums">
+                      {certificate.seoScore}
+                    </div>
+                    <span className="font-mono text-[10px] text-emerald-700 font-medium">
+                      &#x2713; Pass (≥ 97)
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#8C8C94] block">
+                      AEO Pillar
+                    </span>
+                    <div className="font-mono text-2xl font-light text-[#121214] mt-1 tabular-nums">
+                      {certificate.aeoScore}
+                    </div>
+                    <span className="font-mono text-[10px] text-emerald-700 font-medium">
+                      &#x2713; Pass (≥ 97)
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#8C8C94] block">
+                      GEO Pillar
+                    </span>
+                    <div className="font-mono text-2xl font-light text-[#121214] mt-1 tabular-nums">
+                      {certificate.geoScore}
+                    </div>
+                    <span className="font-mono text-[10px] text-emerald-700 font-medium">
+                      &#x2713; Pass (≥ 97)
+                    </span>
+                  </div>
                 </div>
-              </dl>
-              <dl className="text-left font-mono text-xs space-y-2 text-[#66666E]">
-                <div className="flex justify-between gap-4">
-                  <dt>Website</dt>
-                  <dd className="text-[#121214] font-medium break-all">{certificate.domain}</dd>
+
+                {/* Audit & Issuance Metadata */}
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2.5 font-mono text-xs border-y border-[#EFEFEA] py-4 text-[#66666E]">
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[#8C8C94]">Domain</dt>
+                    <dd className="text-[#121214] font-medium break-all">{certificate.domain}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[#8C8C94]">Certificate No.</dt>
+                    <dd className="text-[#121214] font-medium">{certificate.certificateId}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[#8C8C94]">Audit ID</dt>
+                    <dd className="text-[#121214] font-medium">{certificate.auditId}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[#8C8C94]">Evidence Confidence</dt>
+                    <dd className="text-[#121214] font-medium tabular-nums">
+                      {certificate.confidencePercent ?? "—"}% (≥ 95%)
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[#8C8C94]">Certified Date</dt>
+                    <dd className="text-[#121214] font-medium">{certificate.certifiedAt.slice(0, 10)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[#8C8C94]">Rubric / Verification</dt>
+                    <dd className="text-[#121214] font-medium">
+                      v{certificate.scoreVersion} / v{certificate.verificationVersion}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[#8C8C94]">Verification State</dt>
+                    <dd className="text-emerald-700 font-medium uppercase">Active · Live Verified</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-[#8C8C94]">Issuer</dt>
+                    <dd className="text-[#121214] font-medium">Rankly by Nyxen</dd>
+                  </div>
+                </dl>
+
+                {/* Primary Action Buttons */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+                  <Link
+                    href={`/certificate/${encodeURIComponent(certificate.auditId)}/print`}
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] bg-[#121214] text-white px-6 py-3 text-xs font-medium hover:bg-black transition-colors"
+                  >
+                    <Printer className="h-4 w-4" />
+                    <span>Download / Print Certificate</span>
+                  </Link>
+                  <a
+                    href="#badge"
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] border border-[#121214] bg-white text-[#121214] px-6 py-3 text-xs font-medium hover:bg-[#FBFBFA] transition-colors"
+                  >
+                    <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                    <span>Get Verified Website Badge</span>
+                  </a>
+                  <Link
+                    href={`/audit/${encodeURIComponent(certificate.auditId)}`}
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] text-[#66666E] hover:text-[#121214] px-4 py-3 text-xs font-medium transition-colors"
+                  >
+                    <span>View Public Audit</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </Link>
                 </div>
-                <div className="flex justify-between gap-4">
-                  <dt>Certificate No.</dt>
-                  <dd className="text-[#121214] font-medium">{certificate.certificateId}</dd>
+
+                <div className="border-t border-[#EFEFEA] pt-4 text-[11px] text-[#8C8C94] space-y-1">
+                  <p>
+                    This official credential verifies that the domain met every Rankly certification
+                    gate under rubric v{certificate.scoreVersion}. Authoritative records are checked
+                    live upon every request.
+                  </p>
+                  <p>
+                    Rankly certification reflects measured website intelligence standards only and
+                    does not guarantee search rankings, traffic, or outcomes on external platforms.
+                  </p>
                 </div>
-                <div className="flex justify-between gap-4">
-                  <dt>Audit ID</dt>
-                  <dd className="text-[#121214] font-medium">{certificate.auditId}</dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt>Rankly Score</dt>
-                  <dd className="text-[#121214] font-medium tabular-nums">
-                    {certificate.overallScore}/100
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt>Confidence</dt>
-                  <dd className="text-[#121214] font-medium tabular-nums">
-                    {certificate.confidencePercent ?? "—"}%
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt>Issued on</dt>
-                  <dd className="text-[#121214] font-medium">{certificate.certifiedAt.slice(0, 10)}</dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt>Rubric / Verification</dt>
-                  <dd className="text-[#121214] font-medium">
-                    v{certificate.scoreVersion} / v{certificate.verificationVersion}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt>Status</dt>
-                  <dd className="text-[#121214] font-medium uppercase">Valid · Current</dd>
-                </div>
-              </dl>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-2">
-                <Link
-                  href={`/certificate/${encodeURIComponent(certificate.auditId)}/print`}
-                  className="inline-flex items-center justify-center min-h-[44px] bg-[#121214] text-white px-6 py-3 text-xs font-medium hover:bg-black transition-colors"
-                >
-                  Download / Print Certificate
-                </Link>
-                <a
-                  href="#badge"
-                  className="inline-flex items-center justify-center min-h-[44px] border border-[#121214] bg-white text-[#121214] px-6 py-3 text-xs font-medium hover:bg-[#FBFBFA] transition-colors"
-                >
-                  Display on your website
-                </a>
-              </div>
-              <p className="font-mono text-[10px] text-[#8C8C94]">
-                The certificate is the official credential · the badge below is the website trust mark.
-              </p>
-              <p className="text-xs italic text-[#66666E]">
-                “This website met every Rankly certification quality gate — overall ≥ 97, every pillar
-                ≥ 97, complete evidence, no critical or high-severity findings, and no score ceiling —
-                under Rankly&apos;s measured visibility rubric v{certificate.scoreVersion}.”
-              </p>
-              <p className="font-mono text-[10px] text-[#8C8C94]">
-                Verified by Rankly · Rankly by Nyxen
-              </p>
-              <p className="text-[11px] text-[#8C8C94]">
-                Certification reflects the measured Rankly evaluation only. It does not
-                guarantee Google rankings, search rankings, AI citations, traffic, or
-                outcomes on any external platform.
-              </p>
-            </section>
-            <BadgeEmbedSection certificate={certificate} />
-          </>
+              </section>
+
+              <BadgeEmbedSection certificate={certificate} />
+            </>
           ) : (
             <section aria-label="No certificate" className="text-center space-y-4 py-12">
               <h1 className="text-xl sm:text-2xl font-light tracking-tight">Not currently certified.</h1>

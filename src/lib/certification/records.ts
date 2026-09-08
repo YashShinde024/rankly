@@ -5,6 +5,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { getAuditFromFirestore } from "@/lib/firebase/firestore-repo";
 import {
   CERTIFICATION_VERIFICATION_VERSION,
+  evaluateCertificationEligibility,
   isRanklyCertified,
 } from "@/lib/certification/eligibility";
 import { SCORE_VERSION } from "@/lib/seo/scorer";
@@ -190,32 +191,47 @@ interface StoredAuditBits {
  */
 export async function reconcileCertificationForAudit(
   auditId: string
-): Promise<{ action: ReconcileAction; domain?: string }> {
+): Promise<{ action: ReconcileAction; domain?: string; certificateId?: string; reason?: string }> {
   const db = getAdminDb();
-  if (!db) return { action: "skipped-no-db" };
-  if (typeof auditId !== "string" || !auditId) return { action: "skipped-missing" };
+  if (!db) {
+    console.info(`[certification:reconcile] auditId=${auditId} status=skipped-no-db reason="Database unconfigured"`);
+    return { action: "skipped-no-db", reason: "Database unconfigured" };
+  }
+  if (typeof auditId !== "string" || !auditId) {
+    console.info(`[certification:reconcile] auditId=${auditId} status=skipped-missing reason="Invalid auditId parameter"`);
+    return { action: "skipped-missing", reason: "Invalid auditId parameter" };
+  }
 
-  const record = await getAuditFromFirestore(auditId).catch(() => null);
+  const record = await getAuditFromFirestore(auditId).catch((err) => {
+    console.error(`[certification:reconcile] auditId=${auditId} fetch error:`, err instanceof Error ? err.message : "unknown");
+    return null;
+  });
   if (!record) {
     await cleanupDanglingReferences(auditId).catch((err) =>
-      console.error(`[certification] dangling cleanup failed for ${auditId}:`, err)
+      console.error(`[certification] dangling cleanup failed for ${auditId}:`, err instanceof Error ? err.message : "unknown")
     );
-    return { action: "skipped-missing" };
+    console.info(`[certification:reconcile] auditId=${auditId} status=skipped-missing reason="Audit document not found"`);
+    return { action: "skipped-missing", reason: "Audit document not found" };
   }
 
   const domain = extractCanonicalHostname(record.report?.domain || "");
   const docId = verifiedSiteDocIdForDomain(domain);
-  if (!docId) return { action: "skipped-missing", domain };
+  if (!docId) {
+    console.info(`[certification:reconcile] auditId=${auditId} domain=${domain} status=skipped-missing reason="Invalid domain format"`);
+    return { action: "skipped-missing", domain, reason: "Invalid domain format" };
+  }
 
   // Private audits never participate — neither creation nor invalidation —
   // so index state can never leak private-report existence or timing.
   if (record.visibility !== "public") {
-    return { action: "skipped-private", domain };
+    console.info(`[certification:reconcile] auditId=${auditId} domain=${domain} status=skipped-private reason="Private audit"`);
+    return { action: "skipped-private", domain, reason: "Private audit" };
   }
 
   const r = record.report;
+  const certId = certificateIdForAudit(auditId);
   const bits: StoredAuditBits = {
-    certificateId: certificateIdForAudit(auditId),
+    certificateId: certId,
     domain,
     overallScore: r.overallScore,
     seoScore: r.pillars?.seo?.score ?? 0,
@@ -229,9 +245,14 @@ export async function reconcileCertificationForAudit(
     auditExpiresAtMs: record.expiresAtMs,
   };
 
-  if (!isRanklyCertified(r)) {
+  const gateReport = evaluateCertificationEligibility(r);
+  if (!gateReport.eligible) {
     const invalidated = await invalidateIfCurrent(docId, bits.createdAtMs);
-    return { action: invalidated ? "invalidated" : "left-unchanged", domain };
+    const action: ReconcileAction = invalidated ? "invalidated" : "left-unchanged";
+    console.info(
+      `[certification:reconcile] auditId=${auditId} domain=${domain} status=${action} eligible=false failures=[${gateReport.failures.join("; ")}]`
+    );
+    return { action, domain, certificateId: certId, reason: gateReport.failures.join("; ") };
   }
 
   const now = new Date();

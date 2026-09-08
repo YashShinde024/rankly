@@ -25,6 +25,22 @@ export class BadgeSigningUnavailableError extends Error {
   }
 }
 
+/** Diagnostic check for operators and tests to verify if signing is ready without exposing secrets. */
+export function checkBadgeSigningDiagnostics(): {
+  status: "configured" | "missing_or_too_short" | "test_fallback";
+  isProduction: boolean;
+} {
+  const configured = process.env.BADGE_SIGNING_SECRET;
+  const isProduction = process.env.NODE_ENV === "production";
+  if (typeof configured === "string" && configured.length >= 32) {
+    return { status: "configured", isProduction };
+  }
+  if (isProduction) {
+    return { status: "missing_or_too_short", isProduction: true };
+  }
+  return { status: "test_fallback", isProduction: false };
+}
+
 /**
  * THE single source of truth for the badge signing key.
  *

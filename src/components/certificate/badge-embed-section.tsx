@@ -50,6 +50,9 @@ export function BadgeEmbedSection({
 
   const embedSnippet = `<a href="${verifyUrl}" target="_blank" rel="noopener noreferrer" aria-label="Rankly Certified">\n  <img src="${badgeUrl}" alt="Rankly Certified — Exceptional Web Visibility" width="${activeMeta.width}" height="${activeMeta.height}" />\n</a>`;
 
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
+
   const copyToClipboard = async (text: string, isHtml: boolean) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -61,25 +64,43 @@ export function BadgeEmbedSection({
         setTimeout(() => setCopiedUrl(false), 2000);
       }
     } catch {
-      // ignore clipboard error
+      // Fallback for clipboard failure
+      alert("Unable to copy to clipboard automatically. Please copy the code manually.");
     }
   };
 
   const handleDownloadSvg = async () => {
+    setDownloadError(null);
+    setDownloading(true);
+    let objectUrl: string | null = null;
     try {
       const res = await fetch(badgeUrl);
+      if (!res.ok) {
+        if (res.status === 503) {
+          throw new Error("Badge signing service is temporarily unavailable (503). Please retry shortly.");
+        }
+        throw new Error(`Failed to download badge (HTTP ${res.status}).`);
+      }
       const svgText = await res.text();
+      if (!svgText.trim().startsWith("<svg") && !svgText.trim().startsWith("<?xml")) {
+        throw new Error("Received invalid SVG payload from server.");
+      }
       const blob = new Blob([svgText], { type: "image/svg+xml;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
+      objectUrl = URL.createObjectURL(blob);
+      const safeDomain = certificate.domain.replace(/[^a-z0-9.-]/gi, "_");
       const a = document.createElement("a");
-      a.href = url;
-      a.download = `rankly-certified-${certificate.domain}-${selectedVariant}.svg`;
+      a.href = objectUrl;
+      a.download = `rankly-certified-${safeDomain}-${selectedVariant}.svg`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch {
-      window.open(badgeUrl, "_blank");
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : "Failed to download SVG badge.");
+    } finally {
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+      setDownloading(false);
     }
   };
 
@@ -196,13 +217,28 @@ export function BadgeEmbedSection({
             <button
               type="button"
               onClick={handleDownloadSvg}
-              className="inline-flex items-center gap-1 text-xs font-mono text-[#66666E] hover:text-[#121214] px-2 py-1 border border-[#EFEFEA] bg-white transition-colors cursor-pointer"
+              disabled={downloading}
+              className="inline-flex items-center gap-1 text-xs font-mono text-[#66666E] hover:text-[#121214] px-2 py-1 border border-[#EFEFEA] bg-white transition-colors cursor-pointer disabled:opacity-50"
             >
               <Download className="h-3 w-3" />
-              <span>Download SVG</span>
+              <span>{downloading ? "Downloading..." : "Download SVG"}</span>
             </button>
           </div>
         </div>
+
+        {downloadError && (
+          <div className="mb-2 p-2.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-mono flex items-center justify-between gap-2">
+            <span>{downloadError}</span>
+            <button
+              type="button"
+              onClick={handleDownloadSvg}
+              className="underline font-semibold hover:text-rose-900 cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         <div className="relative">
           <textarea
             id="badge-embed-code"

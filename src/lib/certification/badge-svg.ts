@@ -15,15 +15,7 @@ export function xmlEscape(str: unknown): string {
     .replace(/'/g, "&apos;");
 }
 
-/**
- * Clean SVG inline Rankly mark (Diamond shield mark with internal check).
- */
-const RANKLY_MARK_SVG = `
-<g transform="translate(0, 0)">
-  <rect x="0" y="0" width="24" height="24" rx="6" fill="#121214"/>
-  <path d="M7 12.5L10.5 16L17 8.5" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-`;
+import { renderOfficialBadgeMarkSvg } from "@/lib/branding/assets";
 
 /**
  * Inactive / Fallback badge renderer.
@@ -114,7 +106,7 @@ export function renderCertifiedBadgeSvg({
   <desc>Certified by Rankly with an overall visibility score of ${score}/100</desc>
   <rect width="170" height="44" rx="6" fill="#FFFFFF" stroke="#121214" stroke-width="1.5"/>
   <g transform="translate(10, 10)">
-    ${RANKLY_MARK_SVG}
+    ${renderOfficialBadgeMarkSvg(24)}
   </g>
   <g transform="translate(42, 16)">
     <text x="0" y="0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="8" font-weight="800" letter-spacing="1.2" fill="#121214">RANKLY CERTIFIED</text>
@@ -138,7 +130,7 @@ export function renderCertifiedBadgeSvg({
   
   <!-- Header cluster -->
   <g transform="translate(18, 18)">
-    ${RANKLY_MARK_SVG}
+    ${renderOfficialBadgeMarkSvg(24)}
     <text x="32" y="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9" font-weight="800" letter-spacing="1.5" fill="#121214">RANKLY CERTIFIED</text>
     <text x="32" y="22" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="7.5" font-weight="500" letter-spacing="0.2" fill="#66666E">Exceptional Web Visibility</text>
   </g>
@@ -183,7 +175,7 @@ export function renderCertifiedBadgeSvg({
 
   <!-- Brand header -->
   <g transform="translate(16, 15)">
-    ${RANKLY_MARK_SVG}
+    ${renderOfficialBadgeMarkSvg(24)}
     <text x="32" y="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9" font-weight="800" letter-spacing="1.4" fill="#121214">RANKLY CERTIFIED</text>
     <text x="32" y="21" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="7" font-weight="500" fill="#66666E">Exceptional Web Visibility</text>
   </g>
