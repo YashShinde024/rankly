@@ -45,6 +45,7 @@ export function BadgeEmbedSection({
 
   const activeMeta = VARIANTS.find((v) => v.id === selectedVariant) || VARIANTS[0];
 
+  const previewBadgeUrl = `/api/badge/${certificate.certificateId}.svg?variant=${selectedVariant}`;
   const badgeUrl = `${siteUrl}/api/badge/${certificate.certificateId}.svg?variant=${selectedVariant}`;
   const verifyUrl = `${siteUrl}/certificate/${certificate.certificateId}`;
 
@@ -166,7 +167,7 @@ export function BadgeEmbedSection({
             Live Preview
           </span>
           <a
-            href={badgeUrl}
+            href={previewBadgeUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-[11px] font-mono text-[#66666E] hover:text-[#121214]"
@@ -178,7 +179,7 @@ export function BadgeEmbedSection({
         <div className="p-8 border border-dashed border-[#D4D4D0] bg-[#FBFBFA] flex items-center justify-center min-h-[160px] overflow-x-auto">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={badgeUrl}
+            src={previewBadgeUrl}
             alt={`Rankly Certified — ${certificate.domain}`}
             width={activeMeta.width}
             height={activeMeta.height}

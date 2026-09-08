@@ -875,7 +875,7 @@ export async function POST(req: NextRequest) {
         viewport: parsedDoc.viewport,
         robotsMeta: parsedDoc.robotsMeta || "index, follow",
       },
-      /* v2 report intelligence */
+      /* v3 report intelligence */
       rawPillarScores,
       scoreCeilings,
       pillarBreakdown,

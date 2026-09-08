@@ -502,19 +502,20 @@ function Founder() {
             Yash Shinde
           </h2>
           <p className="mt-2 font-mono text-xs text-[#66666E]">
-            Founder / Builder at Nyxen
+            Founder, Nyxen
           </p>
           <blockquote className="mt-8 border-l-2 border-[#EFEFEA] pl-6 text-base sm:text-lg text-[#3B3B40] leading-relaxed">
-            I build products around problems I keep running into. Rankly started
-            when AI answers began replacing the search results I&apos;d spent years
+            We build products around problems we keep running into. Rankly started
+            when AI answers began replacing the search results we had spent years
             optimizing for — and nothing existed to measure that shift honestly.
-            The rules are simple: read only what is public, explain every score,
+            Our rules are simple: read only what is public, explain every score,
             and never fake a number.
           </blockquote>
           <p className="mt-6 text-sm text-[#66666E] leading-relaxed max-w-xl">
-            Rankly is independent — built under Nyxen, an independent product
-            studio. No committees, no roadmap theater. Just a tool that does one
-            job properly.
+            Rankly is built by Nyxen, an independent product studio, with its public
+            launch on September 7, 2026. No committees, no roadmap theater. Just a
+            rigorous tool engineered to measure website intelligence across SEO, AEO,
+            and GEO.
           </p>
         </div>
       </div>
@@ -648,6 +649,16 @@ function OfficialLinks() {
             {label.replace("Nyxen on ", "")}
           </a>
         ))}
+        <a
+          href="https://www.producthunt.com/products/rankly"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Rankly on Product Hunt"
+          className="inline-flex items-center gap-2 text-xs font-mono text-[#66666E] hover:text-[#121214] transition-colors min-h-[44px]"
+        >
+          <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+          Product Hunt
+        </a>
         <a
           href="https://nyxen.in"
           target="_blank"

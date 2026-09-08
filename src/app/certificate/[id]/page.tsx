@@ -34,9 +34,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
  * report contents, and an indistinguishable "not certified" state for
  * missing, private, expired, superseded, or score-mismatched records.
  */
-import { RanklyLogo, RanklyByNyxenLogo } from "@/components/ui/rankly-logo";
+import { RanklyLogo } from "@/components/ui/rankly-logo";
 import { renderOfficialCertificationSeal } from "@/lib/branding/assets";
-import { CheckCircle2, ShieldCheck, ArrowRight, ExternalLink, Printer } from "lucide-react";
+import { CheckCircle2, ShieldCheck, ExternalLink, Printer } from "lucide-react";
 
 export default async function CertificatePage({ params }: PageProps) {
   const { id } = await params;
@@ -188,7 +188,10 @@ export default async function CertificatePage({ params }: PageProps) {
                   </div>
                   <div className="flex justify-between gap-4">
                     <dt className="text-[#8C8C94]">Issuer</dt>
-                    <dd className="text-[#121214] font-medium">Rankly by Nyxen</dd>
+                    <dd className="text-[#121214] font-medium text-right">
+                      Rankly by Nyxen
+                      <span className="block text-[#8C8C94] font-normal text-[11px] mt-0.5">Yash Shinde · Founder, Nyxen</span>
+                    </dd>
                   </div>
                 </dl>
 

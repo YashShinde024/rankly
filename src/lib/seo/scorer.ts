@@ -186,7 +186,7 @@ export function calculateIntelligenceScores(
     rationale: string;
     area: PillarArea;
   }>;
-  /* v2 report intelligence */
+  /* v3 report intelligence */
   rawPillarScores: { seo: number; aeo: number; geo: number };
   scoreCeilings: ScoreCeiling[];
   pillarBreakdown: PillarScoreBreakdown;
@@ -196,7 +196,7 @@ export function calculateIntelligenceScores(
   couldntVerify: UnverifiedItem[];
   quickWins: RemediationItem[];
   deepFixes: RemediationItem[];
-  /* v2 scoring model */
+  /* v3 scoring model */
   scoreVersion: string;
   milestones: ScoreMilestone[];
 } {

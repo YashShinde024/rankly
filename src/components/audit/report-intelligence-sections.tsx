@@ -15,7 +15,7 @@ import type {
 } from "@/types/audit";
 
 /**
- * Targeted report-intelligence sections (v2 scoring model).
+ * Targeted report-intelligence sections (v3 scoring model).
  *
  * Every component renders NOTHING when its data is absent — legacy reports
  * saved before this model keep rendering exactly as before. All values shown
