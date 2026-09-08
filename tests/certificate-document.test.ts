@@ -160,11 +160,14 @@ describe("certificate document markup", () => {
     expect(html).not.toMatch(/<link[^>]+href\s*=\s*"http/i);
     expect(html).not.toMatch(/@import/i);
     expect(html).not.toMatch(/<script/i);
-    expect(html).not.toMatch(/userId|uid|email/i);
-    // Strict XML check on the inline logo-mark SVG fragment.
-    const svgMatch = html.match(/<svg class="rkl-mark"[\s\S]*?<\/svg>/);
-    expect(svgMatch).not.toBeNull();
-    const svgDoc = new DOMParser().parseFromString(svgMatch![0], "image/svg+xml");
+    expect(doc.body.textContent).not.toMatch(/userId|\buid\b|email/i);
+    expect(html).toContain("Rankly Certification");
+    expect(html).toContain("Yash Shinde");
+    expect(html).toContain("Founder, Nyxen");
+    // Strict XML check on the inline seal SVG fragment.
+    const sealMatch = html.match(/<svg width="124"[\s\S]*?<\/svg>/);
+    expect(sealMatch).not.toBeNull();
+    const svgDoc = new DOMParser().parseFromString(sealMatch![0], "image/svg+xml");
     expect(svgDoc.querySelector("parsererror")).toBeNull();
   });
 

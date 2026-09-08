@@ -89,26 +89,13 @@ function getRanklyLogoBase64(): string {
 
 export { isRanklyCertified };
 
+import { renderOfficialCertificationSeal } from "@/lib/branding/assets";
+
 /**
- * Reusable Rankly certification seal (inline SVG, no remote assets).
- * Monochrome-safe: dark strokes on white print cleanly in grayscale
- * as well as in color. The rendered score is the report's own overall
- * score — never rounded, never hardcoded.
+ * Reusable Rankly certification seal. Re-exported from canonical branding assets.
  */
 export function renderCertificationSeal(sizePx = 120, score: number = 100): string {
-  const s = Math.max(32, Math.min(320, Math.floor(sizePx)));
-  const label = typeof score === "number" && Number.isFinite(score) ? String(score) : "100";
-  return (
-    `<svg width="${s}" height="${s}" viewBox="0 0 120 120" role="img" aria-label="Rankly Certified seal" xmlns="http://www.w3.org/2000/svg">` +
-    `<circle cx="60" cy="60" r="56" fill="#FFFFFF" stroke="#121214" stroke-width="3"/>` +
-    `<circle cx="60" cy="60" r="48" fill="none" stroke="#121214" stroke-width="1" stroke-dasharray="4 3"/>` +
-    `<defs><path id="rkl-seal-arc" d="M60,60 m-39,0 a39,39 0 1,1 78,0 a39,39 0 1,1 -78,0" fill="none"/></defs>` +
-    `<text font-family="monospace, monospace" font-size="10" font-weight="700" letter-spacing="2.2" fill="#121214">` +
-    `<textPath href="#rkl-seal-arc" startOffset="2">RANKLY CERTIFIED &#183; RANKLY CERTIFIED &#183;</textPath></text>` +
-    `<path d="M44 61 l11 11 l21 -25" fill="none" stroke="#121214" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` +
-    `<text x="60" y="97" text-anchor="middle" font-family="monospace, monospace" font-size="13" font-weight="700" fill="#121214">${escapeHtml(label)}/100</text>` +
-    `</svg>`
-  );
+  return renderOfficialCertificationSeal(sizePx, score);
 }
 
 /* ------------------------------------------------------------------ */

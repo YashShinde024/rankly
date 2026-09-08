@@ -2,9 +2,9 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ExternalLink, Download, Link2, Check, ArrowUpRight, AlertCircle, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, Download, Link2, Check, ArrowUpRight, AlertCircle, CheckCircle2, ShieldAlert } from "lucide-react";
 import { SeoAuditReport } from "@/types/audit";
-import { isRanklyCertified } from "@/lib/certification/eligibility";
+import { isRanklyCertified, evaluateCertificationEligibility } from "@/lib/certification/eligibility";
 import { useAuth } from "@/components/auth/auth-provider";
 
 interface AuditHeaderProps {
@@ -314,10 +314,8 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
           </dl>
         </div>
 
-        {/* Certification badge — shown ONLY when the canonical rubric
-            gates (overall ≥ 97, pillars ≥ 97, no critical/high findings,
-            no ceiling) all hold. Links to public verification. */}
-        {isRanklyCertified(report) && (
+        {/* Certification status — distinguishes score threshold passed vs certification eligibility passed */}
+        {isRanklyCertified(report) ? (
           <div className="border border-[#121214] bg-white px-5 py-3.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
             <span
               className="inline-flex items-center gap-1.5 bg-[#121214] text-white font-mono text-[11px] font-semibold tracking-widest uppercase px-2.5 py-1"
@@ -336,7 +334,32 @@ export function AuditHeader({ report, activeTab = "overview", isNewlyOnboarded =
               Verify certificate
             </Link>
           </div>
-        )}
+        ) : report.overallScore >= 97 ? (
+          (() => {
+            const gateReport = evaluateCertificationEligibility(report);
+            return (
+              <div className="border border-amber-300 bg-amber-50 px-5 py-3.5 flex flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="inline-flex items-center gap-1.5 bg-amber-900 text-white font-mono text-[11px] font-semibold tracking-widest uppercase px-2 py-0.5">
+                    <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Score Threshold Met (≥ 97) · Not Certified</span>
+                  </span>
+                  <span className="font-mono text-xs text-amber-950 font-medium">
+                    A score of 97 alone is insufficient for Rankly Certification.
+                  </span>
+                </div>
+                <div className="text-xs text-amber-900 leading-relaxed">
+                  <p className="font-medium text-amber-950">Active certification blockers:</p>
+                  <ul className="list-disc list-inside mt-1 space-y-0.5 font-mono text-[11px]">
+                    {gateReport.failures.map((f, idx) => (
+                      <li key={idx}>{f}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            );
+          })()
+        ) : null}
 
         {/* Lower-level diagnostics stay BELOW the score — never a metadata wall
             before it on small screens. */}

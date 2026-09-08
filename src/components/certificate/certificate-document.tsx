@@ -47,6 +47,13 @@ function fmtDateShort(d: Date): string {
  * Shared verbatim by the /certificate/[id]/print route so the page and any
  * future PDF pipeline render byte-identical markup.
  */
+import {
+  getOfficialLogoDataUri,
+  getOfficialByNyxenDataUri,
+  renderOfficialCertificationSeal,
+  getFounderSignatureDataUri,
+} from "@/lib/branding/assets";
+
 export function renderCertificateDocumentHtml(cert: PublicCertificateView): string {
   const issued = fmtDateLong(cert.certifiedAt);
   const verifiedOn = fmtDateShort(new Date());
@@ -55,6 +62,11 @@ export function renderCertificateDocumentHtml(cert: PublicCertificateView): stri
   const seo = Number.isFinite(cert.seoScore) ? Math.round(cert.seoScore) : 0;
   const aeo = Number.isFinite(cert.aeoScore) ? Math.round(cert.aeoScore) : 0;
   const geo = Number.isFinite(cert.geoScore) ? Math.round(cert.geoScore) : 0;
+
+  const logoUri = getOfficialLogoDataUri();
+  const byNyxenUri = getOfficialByNyxenDataUri();
+  const sealSvg = renderOfficialCertificationSeal(124, overall);
+  const signatureUri = getFounderSignatureDataUri();
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -105,7 +117,7 @@ export function renderCertificateDocumentHtml(cert: PublicCertificateView): stri
   }
   .rkl-inner {
     position: relative; flex: 1; margin: 26px; border: 1px solid #121214;
-    padding: 30px 44px 24px 44px; display: flex; flex-direction: column;
+    padding: 26px 40px 20px 40px; display: flex; flex-direction: column;
   }
   .rkl-corner { position: absolute; width: 14px; height: 14px; border: 0 solid #121214; }
   .rkl-corner.tl { top: -1px; left: -1px; border-top-width: 3px; border-left-width: 3px; }
@@ -113,49 +125,53 @@ export function renderCertificateDocumentHtml(cert: PublicCertificateView): stri
   .rkl-corner.bl { bottom: -1px; left: -1px; border-bottom-width: 3px; border-left-width: 3px; }
   .rkl-corner.br { bottom: -1px; right: -1px; border-bottom-width: 3px; border-right-width: 3px; }
 
-  .rkl-top { display: flex; justify-content: space-between; align-items: flex-start; }
-  .rkl-brand { display: flex; align-items: center; gap: 10px; }
-  .rkl-mark { width: 26px; height: 26px; }
-  .rkl-wordmark { font-family: "Courier New", monospace; font-size: 15px; font-weight: 700; letter-spacing: 0.42em; }
-  .rkl-org { font-family: "Courier New", monospace; font-size: 8.5px; letter-spacing: 0.3em; color: #8C8C94; margin-top: 3px; }
+  .rkl-top { display: flex; justify-content: space-between; align-items: center; }
+  .rkl-brand { display: flex; align-items: center; gap: 14px; }
+  .rkl-brand-logo { height: 28px; width: auto; display: block; }
+  .rkl-brand-sub { height: 16px; width: auto; opacity: 0.85; }
   .rkl-certno { text-align: right; font-family: "Courier New", monospace; }
   .rkl-certno .k { font-size: 8px; letter-spacing: 0.28em; color: #8C8C94; }
-  .rkl-certno .v { font-size: 12.5px; font-weight: 700; letter-spacing: 0.08em; margin-top: 3px; }
+  .rkl-certno .v { font-size: 12.5px; font-weight: 700; letter-spacing: 0.08em; margin-top: 2px; }
+  .rkl-certno .status-tag { display: inline-block; font-size: 7.5px; font-weight: 700; letter-spacing: 0.15em; color: #059669; margin-top: 2px; }
 
-  .rkl-title { text-align: center; margin-top: 14px; }
-  .rkl-kicker { font-family: "Courier New", monospace; font-size: 9.5px; letter-spacing: 0.5em; color: #66666E; margin: 0; }
-  .rkl-h1 { font-size: 30px; font-weight: 700; letter-spacing: 0.12em; margin: 8px 0 0 0; text-transform: uppercase; }
-  .rkl-spectral { width: 180px; height: 2px; margin: 10px auto 0 auto;
+  .rkl-title { text-align: center; margin-top: 8px; }
+  .rkl-kicker { font-family: "Courier New", monospace; font-size: 9px; letter-spacing: 0.5em; color: #66666E; margin: 0; text-transform: uppercase; }
+  .rkl-h1 { font-size: 26px; font-weight: 700; letter-spacing: 0.14em; margin: 6px 0 0 0; text-transform: uppercase; }
+  .rkl-spectral { width: 160px; height: 2px; margin: 8px auto 0 auto;
     background: linear-gradient(90deg, #2563EB, #7C3AED, #DB2777); }
-  .rkl-certifies { font-style: italic; font-size: 12.5px; color: #66666E; margin: 10px 0 2px 0; }
-  .rkl-domain { font-size: 34px; font-weight: 700; margin: 0; word-break: break-all; line-height: 1.15; }
+  .rkl-certifies { font-style: italic; font-size: 12px; color: #66666E; margin: 8px 0 2px 0; }
+  .rkl-domain { font-size: 32px; font-weight: 700; margin: 0; word-break: break-all; line-height: 1.15; }
 
-  .rkl-mid { display: flex; align-items: center; gap: 34px; margin-top: 14px; }
-  .rkl-medal { position: relative; width: 118px; height: 118px; flex-shrink: 0; }
-  .rkl-medal svg { display: block; }
-  .rkl-medal .score { position: absolute; inset: 0; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; font-family: "Courier New", monospace; }
-  .rkl-medal .score b { font-size: 30px; font-weight: 700; line-height: 1; }
-  .rkl-medal .score span { font-size: 8px; letter-spacing: 0.24em; color: #8C8C94; margin-top: 2px; }
-  .rkl-pillars { display: flex; gap: 30px; }
-  .rkl-pillar .pv { font-family: "Courier New", monospace; font-size: 27px; font-weight: 700; }
-  .rkl-pillar .pl { font-family: "Courier New", monospace; font-size: 8.5px; letter-spacing: 0.3em; color: #8C8C94; margin-top: 2px; }
-  .rkl-pillar .bar { width: 64px; height: 3px; background: #EFEFEA; margin-top: 6px; }
+  .rkl-mid { display: flex; align-items: center; gap: 32px; margin-top: 12px; }
+  .rkl-seal-wrapper { flex-shrink: 0; }
+  .rkl-pillars { display: flex; gap: 26px; }
+  .rkl-pillar .pv { font-family: "Courier New", monospace; font-size: 25px; font-weight: 700; }
+  .rkl-pillar .pl { font-family: "Courier New", monospace; font-size: 8px; letter-spacing: 0.3em; color: #8C8C94; margin-top: 2px; }
+  .rkl-pillar .bar { width: 56px; height: 3px; background: #EFEFEA; margin-top: 4px; }
   .rkl-pillar .bar i { display: block; height: 100%; background: #121214; }
-  .rkl-statement { font-size: 11.5px; font-style: italic; color: #3B3B40; line-height: 1.65; margin: 0; max-width: 560px; }
+  .rkl-statement { font-size: 11px; font-style: italic; color: #3B3B40; line-height: 1.6; margin: 0; max-width: 540px; }
 
-  .rkl-rule { border: none; border-top: 1px solid #121214; margin: 14px 0 10px 0; }
-  .rkl-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-top: auto; }
-  .rkl-meta { display: grid; grid-template-columns: auto auto; gap: 3px 22px;
-    font-family: "Courier New", monospace; font-size: 9.5px; }
-  .rkl-meta .k { color: #8C8C94; letter-spacing: 0.14em; }
+  .rkl-rule { border: none; border-top: 1px solid #121214; margin: 12px 0 10px 0; }
+  .rkl-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; margin-top: auto; }
+  .rkl-meta { display: grid; grid-template-columns: auto auto; gap: 2px 18px;
+    font-family: "Courier New", monospace; font-size: 9px; }
+  .rkl-meta .k { color: #8C8C94; letter-spacing: 0.12em; }
   .rkl-meta .v { color: #121214; font-weight: 700; text-align: right; word-break: break-all; }
+
+  /* Founder signature block */
+  .rkl-sig-block { text-align: center; width: 190px; }
+  .rkl-sig-img { max-height: 38px; max-width: 160px; margin: 0 auto 4px auto; display: block; }
+  .rkl-sig-fallback { height: 32px; border-bottom: 1px solid #D4D4D0; margin: 0 auto 4px auto; width: 140px; }
+  .rkl-sig-line { border-top: 1px solid #121214; padding-top: 4px; }
+  .rkl-sig-name { font-family: "Courier New", monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: #121214; }
+  .rkl-sig-title { font-family: "Courier New", monospace; font-size: 8px; letter-spacing: 0.14em; color: #8C8C94; margin-top: 1px; }
+
   .rkl-verify { text-align: right; }
-  .rkl-verify .k { font-family: "Courier New", monospace; font-size: 8.5px; letter-spacing: 0.3em; color: #059669; font-weight: 700; }
-  .rkl-verify .url { font-family: "Courier New", monospace; font-size: 10px; font-weight: 700; margin-top: 4px; word-break: break-all; }
-  .rkl-verify .issuer { font-family: "Courier New", monospace; font-size: 9px; color: #8C8C94; margin-top: 4px; }
-  .rkl-disclaimer { font-family: "Courier New", monospace; font-size: 7.5px; line-height: 1.7;
-    color: #9E9EA4; margin: 10px 0 0 0; max-width: 100%; }
+  .rkl-verify .k { font-family: "Courier New", monospace; font-size: 8px; letter-spacing: 0.28em; color: #059669; font-weight: 700; }
+  .rkl-verify .url { font-family: "Courier New", monospace; font-size: 9.5px; font-weight: 700; margin-top: 3px; word-break: break-all; }
+  .rkl-verify .issuer { font-family: "Courier New", monospace; font-size: 8.5px; color: #8C8C94; margin-top: 3px; }
+  .rkl-disclaimer { font-family: "Courier New", monospace; font-size: 7px; line-height: 1.6;
+    color: #9E9EA4; margin: 8px 0 0 0; max-width: 100%; }
 
   .rkl-scroll { overflow-x: auto; }
   @media (max-width: 720px) {
@@ -188,23 +204,24 @@ export function renderCertificateDocumentHtml(cert: PublicCertificateView): stri
         <span class="rkl-corner bl" aria-hidden="true"></span>
         <span class="rkl-corner br" aria-hidden="true"></span>
 
+        <!-- TOP: Official Rankly Logo + Nyxen + Certificate No. + Status -->
         <div class="rkl-top">
           <div class="rkl-brand">
-            <svg class="rkl-mark" viewBox="0 0 24 24" role="img" aria-label="Rankly mark" xmlns="http://www.w3.org/2000/svg">
-              <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="6" fill="#121214"/>
-              <path d="M7 12.5L10.5 16L17 8.5" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            <div>
-              <div class="rkl-wordmark">RANKLY</div>
-              <div class="rkl-org">WEBSITE INTELLIGENCE</div>
-            </div>
+            ${
+              logoUri
+                ? `<img src="${logoUri}" alt="Rankly" class="rkl-brand-logo" />`
+                : `<div class="rkl-wordmark" style="font-family:'Courier New',monospace;font-size:16px;font-weight:800;letter-spacing:0.3em;">RANKLY</div>`
+            }
+            ${byNyxenUri ? `<img src="${byNyxenUri}" alt="by Nyxen" class="rkl-brand-sub" />` : `<div style="font-family:'Courier New',monospace;font-size:9px;color:#8C8C94;">BY NYXEN</div>`}
           </div>
           <div class="rkl-certno">
             <div class="k">CERTIFICATE NO.</div>
             <div class="v">${esc(cert.certificateId)}</div>
+            <div class="status-tag">&#x2713; CURRENTLY CERTIFIED</div>
           </div>
         </div>
 
+        <!-- CENTER: Main Credential Statements -->
         <div class="rkl-title">
           <p class="rkl-kicker">Rankly Certification</p>
           <h1 class="rkl-h1">Certificate of Exceptional Web Visibility</h1>
@@ -213,14 +230,10 @@ export function renderCertificateDocumentHtml(cert: PublicCertificateView): stri
           <p class="rkl-domain">${esc(cert.domain)}</p>
         </div>
 
+        <!-- MID: Official Certification Seal + Score Metrics -->
         <div class="rkl-mid">
-          <div class="rkl-medal" aria-hidden="true">
-            <svg width="118" height="118" viewBox="0 0 118 118" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="59" cy="59" r="55" fill="none" stroke="#121214" stroke-width="2.5"/>
-              <circle cx="59" cy="59" r="48" fill="none" stroke="#121214" stroke-width="1" stroke-dasharray="3 3"/>
-              <path d="M48 60 l8 8 l16 -19" fill="none" stroke="#059669" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            <div class="score"><b>${overall}</b><span>/ 100</span></div>
+          <div class="rkl-seal-wrapper" aria-hidden="true">
+            ${sealSvg}
           </div>
           <div style="flex:1;min-width:0;">
             <div class="rkl-pillars">
@@ -235,6 +248,8 @@ export function renderCertificateDocumentHtml(cert: PublicCertificateView): stri
         </div>
 
         <hr class="rkl-rule">
+
+        <!-- BOTTOM: Metadata + Founder Signature + Verification Link -->
         <div class="rkl-bottom">
           <div class="rkl-meta">
             <span class="k">AUDIT ID</span><span class="v">${esc(cert.auditId)}</span>
@@ -243,12 +258,27 @@ export function renderCertificateDocumentHtml(cert: PublicCertificateView): stri
             <span class="k">RUBRIC / VERIF.</span><span class="v">v${esc(cert.scoreVersion)} / v${esc(cert.verificationVersion)}</span>
             <span class="k">CONFIDENCE</span><span class="v">${cert.confidencePercent ?? "—"}%</span>
           </div>
+
+          <!-- Official Founder Signature Block -->
+          <div class="rkl-sig-block">
+            ${
+              signatureUri
+                ? `<img src="${signatureUri}" alt="Yash Shinde — Founder, Nyxen" class="rkl-sig-img" />`
+                : `<div class="rkl-sig-fallback" aria-hidden="true"></div>`
+            }
+            <div class="rkl-sig-line">
+              <div class="rkl-sig-name">Yash Shinde</div>
+              <div class="rkl-sig-title">Founder, Nyxen</div>
+            </div>
+          </div>
+
           <div class="rkl-verify">
-            <div class="k">✓ VERIFY THIS CREDENTIAL</div>
+            <div class="k">&#x2713; VERIFY THIS CREDENTIAL</div>
             <div class="url">${esc(verifiedUrl)}</div>
             <div class="issuer">Issued by Rankly by Nyxen · rankly.nyxen.in</div>
           </div>
         </div>
+
         <p class="rkl-disclaimer">Certification reflects Rankly&apos;s measured website-intelligence assessment only and does not
         guarantee search rankings, AI citations, traffic, conversions, or outcomes on any external platform. The official
         verification page remains authoritative — this document is valid only while the credential verifies there.</p>

@@ -131,6 +131,11 @@ export function ScoreCeilingBanner({
                 {c.ceiling} · Final: {canonicalFinal(c.pillar) ?? "—"}
               </p>
             )}
+            {c.ceiling <= 97 && (
+              <p className="font-mono text-[11px] text-amber-900 font-medium">
+                &#x26A0; Certification impact: An active score ceiling blocks Rankly Certification regardless of final score.
+              </p>
+            )}
           </li>
         ))}
       </ul>

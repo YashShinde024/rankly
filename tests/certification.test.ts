@@ -534,4 +534,105 @@ describe("certificate verification integrity", () => {
     (doc.data!.reportData as Record<string, unknown>).overallScore = 90;
     expect(await getVerifiedCertification(ID1)).toBeNull();
   });
+
+  it("Test A: 97 overall, 97 SEO, 100 AEO, 100 GEO, 95+ confidence, zero warnings/errors -> CERTIFIED", () => {
+    const report = storedReport({
+      overallScore: 97,
+      pillars: {
+        seo: { ...DEMO_AUDIT.pillars.seo, score: 97 },
+        aeo: { ...DEMO_AUDIT.pillars.aeo, score: 100 },
+        geo: { ...DEMO_AUDIT.pillars.geo, score: 100 },
+      },
+      auditConfidence: { percent: 96, htmlFetched: true, robotsChecked: true, sitemapChecked: true, structuredDataParsed: true, notes: [] },
+      scoreCeilings: [],
+      scoreVersion: "3",
+      checks: CLEAN_CHECKS,
+    });
+    const gate = evaluateCertificationEligibility(report);
+    expect(gate.eligible).toBe(true);
+    expect(isRanklyCertified(report)).toBe(true);
+  });
+
+  it("Test B: 97 overall with active gate-nonpassed-ceiling -> NOT CERTIFIED", () => {
+    const report = storedReport({
+      overallScore: 97,
+      pillars: {
+        seo: { ...DEMO_AUDIT.pillars.seo, score: 97 },
+        aeo: { ...DEMO_AUDIT.pillars.aeo, score: 100 },
+        geo: { ...DEMO_AUDIT.pillars.geo, score: 100 },
+      },
+      auditConfidence: { percent: 96, htmlFetched: true, robotsChecked: true, sitemapChecked: true, structuredDataParsed: true, notes: [] },
+      scoreCeilings: [
+        {
+          pillar: "Overall",
+          ceiling: 97,
+          reason: "1 unresolved check(s) with warnings or errors prevent reaching certification tier.",
+          code: "gate-nonpassed-ceiling",
+        },
+      ],
+      scoreVersion: "3",
+      checks: [
+        ...CLEAN_CHECKS.slice(1),
+        { id: "warn-check", category: "technical", title: "Non-critical warning", description: "", status: "warning", severity: "low", impact: "low" },
+      ],
+    });
+    const gate = evaluateCertificationEligibility(report);
+    expect(gate.noActiveCeiling).toBe(false);
+    expect(gate.eligible).toBe(false);
+    expect(isRanklyCertified(report)).toBe(false);
+    expect(gate.failures.some((f) => f.includes("gate-nonpassed-ceiling"))).toBe(true);
+  });
+
+  it("Test C: 97 overall but one pillar at 96 -> NOT CERTIFIED", () => {
+    const report = storedReport({
+      overallScore: 97,
+      pillars: {
+        seo: { ...DEMO_AUDIT.pillars.seo, score: 96 },
+        aeo: { ...DEMO_AUDIT.pillars.aeo, score: 98 },
+        geo: { ...DEMO_AUDIT.pillars.geo, score: 98 },
+      },
+    });
+    expect(isRanklyCertified(report)).toBe(false);
+  });
+
+  it("Test D: 97 overall but confidence at 94% -> NOT CERTIFIED", () => {
+    const report = storedReport({
+      overallScore: 97,
+      auditConfidence: { percent: 94, htmlFetched: true, robotsChecked: true, sitemapChecked: true, structuredDataParsed: true, notes: [] },
+    });
+    expect(isRanklyCertified(report)).toBe(false);
+  });
+
+  it("Test E: 97 overall but legacy scoreVersion -> NOT CERTIFIED", () => {
+    const report = storedReport({
+      overallScore: 99,
+      scoreVersion: "2",
+    });
+    expect(isRanklyCertified(report)).toBe(false);
+  });
+
+  it("Test H: modified stored score in certification doc fails verification", async () => {
+    seedAudit(ID1, { createdAtMs: NOW });
+    await reconcileCertificationForAudit(ID1);
+    const cert = db._store.get(`certifications/${ID1}`)!;
+    cert.data!.overallScore = 100; // Altered stored score
+    expect(await getVerifiedCertification(ID1)).toBeNull();
+  });
+
+  it("Test I: modified certificate ID in stored record fails verification", async () => {
+    seedAudit(ID1, { createdAtMs: NOW });
+    await reconcileCertificationForAudit(ID1);
+    const cert = db._store.get(`certifications/${ID1}`)!;
+    cert.data!.certificateId = "RKL-CERT-FORGED12";
+    expect(await getVerifiedCertification(ID1)).toBeNull();
+  });
+
+  it("Test L: repeated reconciliation of same audit produces zero duplicate records and identical data", async () => {
+    seedAudit(ID1, { createdAtMs: NOW });
+    const res1 = await reconcileCertificationForAudit(ID1);
+    const res2 = await reconcileCertificationForAudit(ID1);
+    expect(res1.action).toBe("certified");
+    expect(res2.action).toBe("certified");
+    expect(res1.certificateId).toBe(res2.certificateId);
+  });
 });
