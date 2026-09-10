@@ -366,14 +366,18 @@ describe("no ranking surface remains", () => {
   });
 
   it("navbar and footer expose Verified Sites, never Leaderboard", async () => {
-    const { render } = await import("@testing-library/react");
+    // Static SSR render (not a jsdom interactive mount): the assertions only
+    // inspect links/text, which are static JSX. This avoids mounting Navbar's
+    // scroll/resize effects, framer-motion timelines, and window listeners —
+    // which previously made this test exceed the 5s budget under full-suite
+    // parallel load — and needs no cleanup (no leaked timers/listeners).
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { Navbar } = await import("@/components/navbar/navbar");
     const { Footer } = await import("@/components/footer/footer");
-    const { container } = render(<Navbar />);
-    expect(container.querySelector('a[href="/verified"]')).not.toBeNull();
-    expect(container.querySelector('a[href="/leaderboard"]')).toBeNull();
-    expect(container.textContent).not.toMatch(/Leaderboard/);
+    const navHtml = renderToStaticMarkup(<Navbar />);
+    expect(navHtml).toContain('href="/verified"');
+    expect(navHtml).not.toContain("/leaderboard");
+    expect(navHtml).not.toMatch(/Leaderboard/);
     const footerHtml = renderToStaticMarkup(<Footer />);
     expect(footerHtml).toContain('href="/verified"');
     expect(footerHtml).not.toContain("/leaderboard");

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveCertificationState } from "@/lib/certification/records";
+import { resolveVerifiedCertificate } from "@/lib/certification/resolver";
 import {
   BADGE_VERSION,
   CanonicalBadgePayload,
@@ -21,23 +21,35 @@ interface RouteParams {
  * Public, live-verifying SVG badge endpoint.
  * GET /api/badge/[id] (or /api/badge/[id].svg)
  *
- * Query parameters:
- *  - variant: 'compact' | 'standard' | 'detailed' (default: standard)
+ * Accepts a certificate ID (RKL-CERT-XXXXXXXX), audit ID (RKL-…), or
+ * canonical domain — all resolved through the ONE canonical resolver
+ * (resolveVerifiedCertificate), the same pipeline as /certificate/[id].
+ *
+ * Explicit response state machine (no 200-masquerading):
+ *   valid      → 200 certified SVG (bounded cache + revalidation)
+ *   expired    → 410 expired SVG fallback (very short cache)
+ *   superseded → 409 superseded SVG fallback (very short cache)
+ *   not found / private / mismatch / ineligible / bad version → 404 + fallback
+ *   signing misconfigured → 503 + neutral fallback, no-store
+ *   render failure → 500 + neutral fallback, no-store
+ *
+ * Error bodies remain valid SVGs so <img> embeds render a neutral state,
+ * but the HTTP status is explicit so fetch-based callers (preview,
+ * download) can distinguish VALID from failure.
  *
  * Security & Integrity Guarantees:
- *  1. No client-supplied parameters (scores, domain, certified claims) are accepted.
- *  2. Server authoritatively resolves the identifier against Firestore certifications & audit records.
- *  3. Live eligibility checks re-run on every request (same as certificate verification page).
- *  4. Returns SVG with strict Content-Type and bounded Cache-Control headers.
+ *  1. No client-supplied parameters (scores, domain, certified claims) accepted.
+ *  2. Server authoritatively resolves via resolveVerifiedCertificate.
+ *  3. Live eligibility re-runs on every request (canonical policy only).
+ *  4. HMAC signing fails closed in production without BADGE_SIGNING_SECRET.
  */
 export async function GET(req: NextRequest, { params }: RouteParams) {
   const { id: rawId } = await params;
 
-  // Strip .svg extension if provided
-  let cleanId = typeof rawId === "string" ? rawId.trim() : "";
-  if (cleanId.toLowerCase().endsWith(".svg")) {
-    cleanId = cleanId.slice(0, -4);
-  }
+  // Canonical normalization (handles .svg suffix, case, domains with
+  // protocol/trailing slash) lives in the resolver — the route only
+  // pre-screens transport-level garbage before delegating.
+  const cleanId = typeof rawId === "string" ? rawId.trim() : "";
 
   // Variant parameter
   const searchParams = req.nextUrl.searchParams;
@@ -45,18 +57,19 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   const variant: BadgeVariant =
     variantParam === "compact" || variantParam === "detailed" ? variantParam : "standard";
 
-  // Strict identifier length & character gate (allow RKL-CERT-..., RKL-..., or domain)
+  // Strict transport gate: length + traversal only. Identifier SHAPE
+  // validation (cert/audit/domain) is the resolver's job so the route and
+  // the certificate page can never diverge.
   if (
     !cleanId ||
     cleanId.length > 253 ||
-    cleanId.includes("/") ||
     cleanId.includes("\\") ||
     cleanId.includes("..")
   ) {
-    console.warn(`[badge:diagnostic] code=CERTIFICATE_NOT_FOUND target="${cleanId.slice(0, 32)}"`);
+    console.warn(`[badge:diagnostic] code=CERTIFICATE_NOT_FOUND cert="${cleanId.slice(0, 32)}"`);
     const fallbackSvg = renderInactiveBadgeSvg({ state: "unavailable", variant });
     return new NextResponse(fallbackSvg, {
-      status: 200,
+      status: 404,
       headers: {
         "Content-Type": "image/svg+xml; charset=utf-8",
         "Cache-Control": "public, max-age=60, s-maxage=60",
@@ -65,19 +78,21 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     });
   }
 
-  const result = await resolveCertificationState(cleanId);
+  const result = await resolveVerifiedCertificate(cleanId);
 
   if (result.status !== "valid") {
-    // Structured server-side diagnostics (never exposed to public SVG)
-    console.info(`[badge:diagnostic] code=${result.diagnostic} target="${cleanId}"`);
-
-    const fallbackSvg = renderInactiveBadgeSvg({ state: result.status, variant });
+    // Structured server-side diagnostics (never exposed in the public SVG).
+    console.info(`[badge:diagnostic] code=${result.diagnostic} cert="${cleanId}"`);
+    const fallbackSvg = renderInactiveBadgeSvg({ state: result.badgeState, variant });
+    const cacheControl =
+      result.httpStatus === 410 || result.httpStatus === 409
+        ? "public, max-age=60, s-maxage=60"
+        : "public, max-age=30, s-maxage=30";
     return new NextResponse(fallbackSvg, {
-      status: 200,
+      status: result.httpStatus,
       headers: {
         "Content-Type": "image/svg+xml; charset=utf-8",
-        // Bounded caching for expired/superseded/unavailable badges so newly issued certifications propagate promptly
-        "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
+        "Cache-Control": cacheControl,
         "X-Content-Type-Options": "nosniff",
       },
     });
@@ -99,9 +114,9 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     badgeVersion: BADGE_VERSION,
   };
 
-  // Build canonical payload for cryptographic signing. A missing production
-  // signing secret fails CLOSED: no certified badge is ever rendered without
-  // a real signature — callers get a neutral badge and a retryable 503.
+  // A missing production signing secret fails CLOSED: no certified badge is
+  // ever rendered without a real signature — callers get a neutral badge
+  // with an explicit retryable 503 (never a 200 masquerading as valid).
   let signature: string;
   try {
     signature = signBadgePayload(canonicalPayload);
@@ -126,7 +141,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       variant,
     });
   } catch {
-    console.error(`[badge:diagnostic] code=RENDER_FAILED cert="${cert.certificateId}"`);
+    console.error(`[badge:diagnostic] code=BADGE_RENDER_FAILED cert="${cert.certificateId}"`);
     const fallbackSvg = renderInactiveBadgeSvg({ state: "unavailable", variant });
     return new NextResponse(fallbackSvg, {
       status: 500,
@@ -142,7 +157,9 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     status: 200,
     headers: {
       "Content-Type": "image/svg+xml; charset=utf-8",
-      // Certified badges cached for 1 hour with 24-hour stale-while-revalidate window
+      // Certified badges: short bounded cache + revalidation so a newly
+      // invalidated certificate stops rendering certified promptly, while
+      // still caching the hot path.
       "Cache-Control": "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400",
       "X-Content-Type-Options": "nosniff",
     },

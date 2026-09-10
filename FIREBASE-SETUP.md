@@ -116,6 +116,30 @@ firebase deploy --only firestore:indexes
 (or create it manually: collection `audits`, fields `userId` ASC + `createdAt`
 DESC.)
 
+### Single-field index (certificate-ID badge lookup)
+
+The badge/certificate resolver looks up `certifications` by certificate ID
+with a bounded indexed query (`where("certificateId", "==", …).limit(1)` —
+one indexed read, never a collection scan) to map `RKL-CERT-XXXXXXXX` →
+`certifications/{auditId}`. Declared in `firestore.indexes.json`
+(collection `certifications`, field `certificateId` ASC) and deployed with:
+
+```bash
+firebase deploy --only firestore:indexes
+```
+
+### Badge signing + operator health
+
+`BADGE_SIGNING_SECRET` (min 32 chars, server-only, never `NEXT_PUBLIC_`)
+is mandatory in production for HMAC-signing live badges — a missing/short
+secret fails closed (neutral badge + HTTP 503, `SIGNING_SECRET_MISSING`).
+Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
+
+Operator badge diagnostics: `GET /api/admin/badge-health?id=<certificate|audit|domain>`
+requires `Authorization: Bearer <CRON_SECRET>` and reports the first failing
+pipeline stage (Firebase Admin → certificate lookup → audit lookup →
+eligibility → signing → SVG renderer) without exposing certificate internals.
+
 ## 5. Deploy security rules
 
 ```bash

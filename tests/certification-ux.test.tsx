@@ -214,7 +214,7 @@ describe("Rankly Comprehensive End-to-End Certification Tests (17 Requirements)"
     expect(html).toContain("Yash Shinde");
     expect(html).toContain("Founder, Nyxen");
     expect(html).toContain("Yash Shinde — Founder, Nyxen");
-    expect(html).toContain(`https://rankly.nyxen.in/certificate/${ID1}`);
+    expect(html).toContain(`https://rankly.nyxen.in/certificate/${cert!.certificateId}`);
   });
 
   // 7. Only one Rankly primary logo is rendered
@@ -249,12 +249,12 @@ describe("Rankly Comprehensive End-to-End Certification Tests (17 Requirements)"
     expect(svg).toContain("&#x2713; VERIFIED BY RANKLY");
   });
 
-  // 9. Invalid certificate → inactive badge
+  // 9. Invalid certificate → explicit 404 + inactive fallback
   it("9. Invalid certificate renders inactive badge", async () => {
     const req = new NextRequest("https://rankly.nyxen.in/api/badge/RKL-CERT-00000000.svg");
     const res = await getBadge(req, { params: Promise.resolve({ id: "RKL-CERT-00000000.svg" }) });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(404);
     const svg = await res.text();
     expect(svg).toContain("CERTIFICATION UNAVAILABLE");
     expect(svg).not.toContain("&#x2713; VERIFIED BY RANKLY");
@@ -302,7 +302,7 @@ describe("Rankly Comprehensive End-to-End Certification Tests (17 Requirements)"
     const req = new NextRequest(`https://rankly.nyxen.in/api/badge/${certId}.svg`);
     const res = await getBadge(req, { params: Promise.resolve({ id: `${certId}.svg` }) });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(404);
     const svg = await res.text();
     expect(svg).toContain("CERTIFICATION UNAVAILABLE");
   });
@@ -320,7 +320,7 @@ describe("Rankly Comprehensive End-to-End Certification Tests (17 Requirements)"
     const req = new NextRequest(`https://rankly.nyxen.in/api/badge/${certId}.svg`);
     const res = await getBadge(req, { params: Promise.resolve({ id: `${certId}.svg` }) });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(404);
     const svg = await res.text();
     expect(svg).toContain("CERTIFICATION UNAVAILABLE");
   });
@@ -338,7 +338,7 @@ describe("Rankly Comprehensive End-to-End Certification Tests (17 Requirements)"
     const req = new NextRequest(`https://rankly.nyxen.in/api/badge/${oldCertId}.svg`);
     const res = await getBadge(req, { params: Promise.resolve({ id: `${oldCertId}.svg` }) });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(409);
     const svg = await res.text();
     expect(svg).toContain("CERTIFICATION NO LONGER VALID");
   });
@@ -356,7 +356,7 @@ describe("Rankly Comprehensive End-to-End Certification Tests (17 Requirements)"
     const req = new NextRequest(`https://rankly.nyxen.in/api/badge/${certId}.svg`);
     const res = await getBadge(req, { params: Promise.resolve({ id: `${certId}.svg` }) });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(410);
     const svg = await res.text();
     expect(svg).toContain("CERTIFICATION EXPIRED");
   });

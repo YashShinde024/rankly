@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Check, Copy, Download, ExternalLink, ShieldCheck } from "lucide-react";
 import type { PublicCertificateView } from "@/lib/certification/records";
 
@@ -43,17 +43,70 @@ export function BadgeEmbedSection({
   const [copiedHtml, setCopiedHtml] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
-  type PreviewState = "loading" | "ready" | "unavailable" | "retrying";
+  // Preview lifecycle: loading → valid | temporarily_unavailable | invalid.
+  // Driven by a fetch probe (response.ok + SVG content-type + certified
+  // marker), NOT by <img> onLoad alone — a valid certificate must never be
+  // labelled "unavailable" merely because the endpoint returned non-200.
+  type PreviewState = "loading" | "valid" | "temporarily_unavailable" | "invalid" | "retrying";
   const [previewState, setPreviewState] = useState<PreviewState>("loading");
+  const [previewDetail, setPreviewDetail] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
 
   const activeMeta = VARIANTS.find((v) => v.id === selectedVariant) || VARIANTS[0];
 
+  // Cache-busting nonce applies ONLY to the preview probe — never to the
+  // canonical public embed URL below.
   const previewBadgeUrl = `/api/badge/${certificate.certificateId}.svg?variant=${selectedVariant}${
     retryNonce > 0 ? `&_r=${retryNonce}` : ""
   }`;
   const badgeUrl = `${siteUrl}/api/badge/${certificate.certificateId}.svg?variant=${selectedVariant}`;
   const verifyUrl = `${siteUrl}/certificate/${certificate.certificateId}`;
+
+  useEffect(() => {
+    let cancelled = false;
+    // Preview state transitions happen only in async continuations below
+    // (and in the retry handler above) — never synchronously in the effect.
+    fetch(previewBadgeUrl, { cache: "no-store" })
+      .then(async (res) => {
+        if (cancelled) return;
+        const ct = res.headers.get("content-type") ?? "";
+        const text = await res.text().catch(() => "");
+        if (!res.ok) {
+          // 5xx / signing misconfiguration → temporarily unavailable (retryable).
+          // 4xx (410 expired, 409 superseded, 404 not found) → invalid.
+          if (res.status === 503 || res.status === 500 || res.status === 502) {
+            setPreviewState("temporarily_unavailable");
+            setPreviewDetail(`Badge service temporarily unavailable (HTTP ${res.status}).`);
+          } else {
+            setPreviewState("invalid");
+            setPreviewDetail(
+              res.status === 410
+                ? "This certificate has expired."
+                : res.status === 409
+                  ? "This certificate has been superseded by a newer audit."
+                  : "This certificate is not currently valid."
+            );
+          }
+          return;
+        }
+        if (!ct.includes("image/svg+xml") || !text.includes("RANKLY CERTIFIED")) {
+          setPreviewState("temporarily_unavailable");
+          setPreviewDetail("Badge payload was not a certified badge. Please retry.");
+          return;
+        }
+        setPreviewState("valid");
+        setPreviewDetail(null);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPreviewState("temporarily_unavailable");
+          setPreviewDetail("Network error while loading the badge.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewBadgeUrl, retryNonce]);
 
   const embedSnippet = `<a href="${verifyUrl}" target="_blank" rel="noopener noreferrer" aria-label="Rankly Certified">\n  <img src="${badgeUrl}" alt="Rankly Certified — Exceptional Web Visibility" width="${activeMeta.width}" height="${activeMeta.height}" />\n</a>`;
 
@@ -62,6 +115,7 @@ export function BadgeEmbedSection({
 
   const handleRetryPreview = () => {
     setPreviewState("retrying");
+    setPreviewDetail(null);
     setRetryNonce((n) => n + 1);
   };
 
@@ -91,11 +145,24 @@ export function BadgeEmbedSection({
         if (res.status === 503) {
           throw new Error("Badge signing service is temporarily unavailable (503). Please retry shortly.");
         }
-        throw new Error(`Failed to download badge (HTTP ${res.status}).`);
+        if (res.status === 410) throw new Error("Certificate expired — badge is no longer issued.");
+        if (res.status === 409) throw new Error("Certificate superseded — a newer audit replaced it.");
+        throw new Error(`Badge unavailable (HTTP ${res.status}). Only valid certified badges can be downloaded.`);
+      }
+      const contentType = res.headers.get("content-type") ?? "";
+      if (!contentType.includes("image/svg+xml")) {
+        throw new Error("Server did not return an SVG badge (unexpected content type).");
       }
       const svgText = await res.text();
       if (!svgText.trim().startsWith("<svg") && !svgText.trim().startsWith("<?xml")) {
         throw new Error("Received invalid SVG payload from server.");
+      }
+      // Never silently download an inactive/error SVG named as certified.
+      if (!svgText.includes("RANKLY CERTIFIED")) {
+        throw new Error("Badge is not currently certified — download blocked.");
+      }
+      if (/CERTIFICATION (UNAVAILABLE|EXPIRED|NO LONGER VALID)/.test(svgText)) {
+        throw new Error("Badge is not currently certified — download blocked.");
       }
       const blob = new Blob([svgText], { type: "image/svg+xml;charset=utf-8" });
       objectUrl = URL.createObjectURL(blob);
@@ -151,7 +218,11 @@ export function BadgeEmbedSection({
               <button
                 key={v.id}
                 type="button"
-                onClick={() => setSelectedVariant(v.id)}
+                onClick={() => {
+                  setSelectedVariant(v.id);
+                  setPreviewState("loading");
+                  setPreviewDetail(null);
+                }}
                 className={`p-3 text-left border transition-all cursor-pointer ${
                   isSelected
                     ? "border-[#121214] bg-[#FBFBFA] shadow-xs"
@@ -182,9 +253,17 @@ export function BadgeEmbedSection({
               <span className="font-mono text-[10px] text-[#8C8C94] animate-pulse">
                 {previewState === "retrying" ? "Retrying…" : "Loading badge…"}
               </span>
-            ) : previewState === "ready" ? (
+            ) : previewState === "valid" ? (
               <span className="font-mono text-[10px] text-emerald-700 font-medium">
-                Badge ready
+                Valid certified badge
+              </span>
+            ) : previewState === "temporarily_unavailable" ? (
+              <span className="font-mono text-[10px] text-amber-700 font-medium">
+                Temporarily unavailable
+              </span>
+            ) : previewState === "invalid" ? (
+              <span className="font-mono text-[10px] text-rose-700 font-medium">
+                Certificate invalid
               </span>
             ) : null}
           </div>
@@ -199,9 +278,9 @@ export function BadgeEmbedSection({
           </a>
         </div>
 
-        {previewState === "unavailable" && (
+        {(previewState === "temporarily_unavailable" || previewState === "invalid") && (
           <div className="mb-2 p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs font-mono flex items-center justify-between gap-3">
-            <span>Unable to generate the live badge right now.</span>
+            <span>{previewDetail ?? "Unable to generate the live badge right now."}</span>
             <button
               type="button"
               onClick={handleRetryPreview}
@@ -220,8 +299,6 @@ export function BadgeEmbedSection({
             alt={`Rankly Certified — ${certificate.domain}`}
             width={activeMeta.width}
             height={activeMeta.height}
-            onLoad={() => setPreviewState("ready")}
-            onError={() => setPreviewState("unavailable")}
             className={`select-none shadow-xs max-w-full h-auto transition-opacity duration-200 ${
               previewState === "loading" || previewState === "retrying" ? "opacity-40" : "opacity-100"
             }`}

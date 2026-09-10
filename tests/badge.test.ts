@@ -361,13 +361,13 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
     expect(text).not.toContain("attacker.com");
   });
 
-  it("returns neutral unavailable badge for invalid or nonexistent certificate ID", async () => {
+  it("returns explicit 404 with neutral fallback for invalid or nonexistent certificate ID", async () => {
     const req = new NextRequest("https://rankly.nyxen.in/api/badge/RKL-CERT-UNKNOWN0.svg");
     const res = await GET(req, {
       params: Promise.resolve({ id: "RKL-CERT-UNKNOWN0.svg" }),
     });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(404);
     const text = await res.text();
     expect(text).toContain("CERTIFICATION UNAVAILABLE");
     expect(text).not.toContain("✓ VERIFIED BY RANKLY");
@@ -379,7 +379,7 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
       params: Promise.resolve({ id: "../../etc/passwd.svg" }),
     });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(404);
     const text = await res.text();
     expect(text).toContain("CERTIFICATION UNAVAILABLE");
   });
@@ -398,6 +398,7 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
     const req = new NextRequest(`https://rankly.nyxen.in/api/badge/${certId}.svg`);
     const res = await GET(req, { params: Promise.resolve({ id: `${certId}.svg` }) });
 
+    expect(res.status).toBe(410);
     const text = await res.text();
     expect(text).toContain("CERTIFICATION EXPIRED");
   });
@@ -413,6 +414,7 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
     const req = new NextRequest(`https://rankly.nyxen.in/api/badge/${oldCertId}.svg`);
     const res = await GET(req, { params: Promise.resolve({ id: `${oldCertId}.svg` }) });
 
+    expect(res.status).toBe(409);
     const text = await res.text();
     expect(text).toContain("CERTIFICATION NO LONGER VALID");
   });
@@ -429,6 +431,8 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
     const req = new NextRequest(`https://rankly.nyxen.in/api/badge/${certId}.svg`);
     const res = await GET(req, { params: Promise.resolve({ id: `${certId}.svg` }) });
 
+    // Private audits never leak existence — explicit 404 with neutral fallback.
+    expect(res.status).toBe(404);
     const text = await res.text();
     expect(text).toContain("CERTIFICATION UNAVAILABLE");
   });
@@ -470,7 +474,7 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
       const res = await GET(req, {
         params: Promise.resolve({ id: "RKL-CERT-NONEXIST0.svg" }),
       });
-      expect(res.status).toBe(200);
+      expect(res.status).toBe(404);
       expect(await res.text()).toContain("CERTIFICATION UNAVAILABLE");
       expect(infoSpy).toHaveBeenCalledWith(expect.stringContaining("CERTIFICATE_NOT_FOUND"));
     } finally {
