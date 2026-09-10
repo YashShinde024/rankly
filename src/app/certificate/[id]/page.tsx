@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
-import { getVerifiedCertification } from "@/lib/certification/records";
-import { normalizeCertificateOrAuditIdParam } from "@/lib/api/validate";
+import { resolveVerifiedCertificate } from "@/lib/certification/resolver";
 import { BadgeEmbedSection } from "@/components/certificate/badge-embed-section";
 
 export const dynamic = "force-dynamic";
@@ -40,10 +39,15 @@ import { CheckCircle2, ShieldCheck, ExternalLink, Printer, Download } from "luci
 
 export default async function CertificatePage({ params }: PageProps) {
   const { id } = await params;
-  const normalizedId = normalizeCertificateOrAuditIdParam(id);
-  const lookup = normalizedId === "demo" ? "" : (normalizedId ?? id);
-  const certificate =
-    lookup && lookup.length <= 253 ? await getVerifiedCertification(lookup).catch(() => null) : null;
+  // Single canonical pipeline shared with /api/badge/[id]: certificate ID,
+  // audit ID, or domain all resolve through resolveVerifiedCertificate.
+  let certificate = null;
+  try {
+    const resolved = await resolveVerifiedCertificate(id);
+    certificate = resolved.status === "valid" ? resolved.view : null;
+  } catch {
+    certificate = null;
+  }
 
   const sealSvg = certificate
     ? renderOfficialCertificationSeal(96, certificate.overallScore)

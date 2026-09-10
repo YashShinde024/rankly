@@ -557,8 +557,8 @@ Certification means the website met every gate under the measured deterministic 
 - **Verification page** (`/certificate/[id]`) — factual and interactive: current status, authoritative scores, certificate number, issuance date, rubric/verification versions, Download/Print CTA, and badge installation. Distinct from the ceremonial document.
 - **Certificate document** (`/certificate/[id]/print`) — "Certificate of Exceptional Web Visibility" as a premium institutional credential: A4 landscape, exactly one page, monochrome base with one restrained spectral hairline, technical grid + ghost monogram, precision frame with corner ticks, score medallion, SEO/AEO/GEO pillar bars, certificate/audit IDs, issue + verification dates, rubric/verification versions, issuer ("Rankly by Nyxen"), prominent VERIFY THIS CREDENTIAL block with the official verification URL, and the no-guarantees disclaimer. Fully escaped inert markup (no external fonts/assets/scripts); small screens get a scaled scrollable preview preserving proportions. Rendered from the same verified record; any non-current state is an indistinguishable not-found. The verification page — never a copied PDF/image — remains authoritative.
 - **Canonical Flow**:
-  `audit → persisted authoritative report → certification eligibility → certification record → verification → certificate → badge`
-  Certification is strictly determined by deterministic server-side evaluation of the persisted audit. It is NEVER determined by frontend state, client-submitted scores, AI output, or badge markup.
+  `audit → persisted authoritative audit → certification eligibility (evaluateCertificationEligibility, the ONLY policy) → certification record (certifications/{auditId}) → canonical certificate resolver (resolveVerifiedCertificate) → certificate verification → certificate document → badge signing → badge SVG`
+  Certification is strictly determined by deterministic server-side evaluation of the persisted audit. It is NEVER determined by frontend state, client-submitted scores, AI output, or badge markup. The certificate page, print document, and badge endpoint all resolve through `resolveVerifiedCertificate()` — no separate eligibility or lookup implementations exist.
 - **Official Certificate Branding Assets**:
   - `Rankly logo` / `Rankly mark` (`public/branding/rankly-logo.png`, `public/branding/rankly-mark.png`): Exactly one official Rankly logo header on the certificate document. No duplicate logo treatments.
   - `Rankly by Nyxen` (`public/branding/rankly-by-nyxen.png`): Used in navigation headers and studio attribution.
@@ -595,22 +595,28 @@ Website owners can embed a live, server-verified Rankly certification badge on t
    - `compact`: (170×44px) Score-only inline badge: Rankly mark, score, verified pill.
    - `standard`: (280×92px) Primary recommended badge: Rankly mark, certified domain, score, verification statement.
    - `detailed`: (320×150px) Full pillar breakdown: Overall, SEO, AEO, GEO scores with certificate number.
-3. **Live State Resolution**:
-   - `valid`: Website meets all certification gates (`overall ≥ 97`, pillars `≥ 97`, confidence `≥ 95%`, zero critical/high errors, unexpired, public).
-   - `expired`: Underlying audit has passed its TTL. Displays neutral "CERTIFICATION EXPIRED".
-   - `superseded`: Newer public audit superseded certification. Displays neutral "CERTIFICATION NO LONGER VALID".
-   - `unavailable`: Private, missing, or non-qualifying. Displays neutral "CERTIFICATION UNAVAILABLE" with no error leaks.
+3. **Canonical Resolver** (`resolveVerifiedCertificate(identifier)` in `src/lib/certification/records.ts`, re-exported from `src/lib/certification/resolver.ts`): the ONE authoritative pipeline for certificate ID (`RKL-CERT-XXXXXXXX`), audit ID (`RKL-…`), and canonical domain (`example.com`). Identifier normalization (`normalizeCertificateIdentifier`) strips `.svg`, safe-decodes, and canonicalizes domains with `extractCanonicalHostname` so `Example.com`, `example.com/`, and `EXAMPLE.COM` resolve identically. Lookup is bounded (≤3 reads, never a collection scan): certificate ID → indexed `certifications.certificateId ==` query (limit 1, index in `firestore.indexes.json`) → `certifications/{auditId}`; audit ID → direct `certifications/{auditId}`; domain → canonical `leaderboard/{domain}` → `certifications/{auditId}`. All ten validation gates re-run against the authoritative audit on every request.
+4. **Live State Resolution** (explicit HTTP state machine — error bodies stay valid SVGs so `<img>` embeds render neutrally, but statuses are explicit):
+   - `valid` → HTTP 200 certified SVG.
+   - `expired` → HTTP 410 + "CERTIFICATION EXPIRED" fallback.
+   - `superseded` → HTTP 409 + "CERTIFICATION NO LONGER VALID" fallback.
+   - not found / private / score mismatch / ineligible / version-stale → HTTP 404 + "CERTIFICATION UNAVAILABLE" fallback (private existence never leaks).
+   - signing misconfigured → HTTP 503 + neutral fallback, `no-store`.
+   - render failure → HTTP 500 + neutral fallback, `no-store`.
 4. **Anti-Tampering HMAC Signature** (`BADGE_SIGNING_SECRET` — mandatory in production, single source of truth, never `FIREBASE_PRIVATE_KEY`, never client-exposed):
    The server generates an HMAC-SHA256 signature across the canonical payload:
    `certificateId:domain:overallScore:seoScore:aeoScore:geoScore:issuedAt:scoreVersion:verificationVersion:badgeVersion`. The truncated signature identifier is embedded inside the server-rendered SVG metadata. Verification uses `crypto.timingSafeEqual` with fixed-length buffers (malformed inputs rejected before comparison, never throwing). A missing production secret fails closed: no certified badge renders (neutral SVG + retryable 503) and a safe server-side error is logged with diagnostic code `SIGNING_SECRET_MISSING`.
-5. **Internal Diagnostic Contract**:
-   Badge generation traces lifecycle states via the internal contract `BadgeResolutionDiagnostic`:
-   `VALID`, `CERTIFICATE_NOT_FOUND`, `CERTIFICATE_SUPERSEDED`, `AUDIT_MISSING`, `AUDIT_EXPIRED`, `AUDIT_PRIVATE`, `SCORE_MISMATCH`, `ELIGIBILITY_FAILED`, `VERSION_MISMATCH`, `SIGNING_SECRET_MISSING`, `RENDER_FAILED`.
-   Public responses remain completely safe and generic without exposing Firestore internals.
-6. **Caching & Revalidation Policy**:
-   - Valid badges: `Cache-Control: public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400`
-   - Expired/superseded/unavailable badges: `Cache-Control: public, max-age=60, s-maxage=60, stale-while-revalidate=300`
+5. **Supported Badge Identifiers**: certificate ID (`/api/badge/RKL-CERT-XXXXXXXX.svg`), audit ID (`/api/badge/RKL-….svg`), canonical domain (`/api/badge/example.com.svg`) — all resolving to the same authoritative certificate. Embed code always uses the certificate ID for both the verification URL (`/certificate/RKL-CERT-…`) and the badge URL (`/api/badge/RKL-CERT-….svg?variant=standard`).
+6. **Internal Diagnostic Contract**:
+   Badge generation traces lifecycle states via the typed contract `CertificateDiagnostic`:
+   `VALID`, `CERTIFICATE_NOT_FOUND`, `CERTIFICATE_RECORD_MISSING`, `AUDIT_NOT_FOUND`, `AUDIT_EXPIRED`, `AUDIT_PRIVATE`, `CERTIFICATION_SUPERSEDED`, `SCORE_MISMATCH`, `ELIGIBILITY_FAILED`, `SCORE_VERSION_MISMATCH`, `VERIFICATION_VERSION_MISMATCH`, `SIGNING_SECRET_MISSING`, `BADGE_RENDER_FAILED`.
+   Server logs `[badge:diagnostic] code=… cert=…`. Public responses remain completely safe and generic without exposing Firestore internals.
+7. **Caching & Revalidation Policy**:
+   - Valid badges: `Cache-Control: public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400` (short bounded cache + revalidation so newly invalidated certificates stop rendering certified promptly).
+   - Expired/superseded: `Cache-Control: public, max-age=60, s-maxage=60`; other invalid: `max-age=30, s-maxage=30`.
+   - Signing/configuration errors: `no-store`.
    - Bounded caching ensures newly certified badges propagate promptly while protecting infrastructure against request amplification.
+8. **Operator Health Check**: `GET /api/admin/badge-health?id=…` (Bearer `<CRON_SECRET>`, operator-only) runs `diagnoseCertificateBadge()` — Firebase Admin, certificate lookup, authoritative audit lookup, eligibility, signing secret, SVG renderer — and reports the first failing stage. Anonymous callers receive 401/503 with no internals.
 7. **SVG Security & Accessibility**:
    - Strict XML escaping for all injected fields prevents SVG/XML injection and XSS.
    - Includes `<title>`, `<desc>`, `role="img"`, and aria labels for full screen-reader accessibility.

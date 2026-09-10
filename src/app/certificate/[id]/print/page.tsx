@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getVerifiedCertification } from "@/lib/certification/records";
-import { normalizeCertificateOrAuditIdParam } from "@/lib/api/validate";
+import { resolveVerifiedCertificate } from "@/lib/certification/resolver";
 import { renderCertificateDocumentHtml } from "@/components/certificate/certificate-document";
 
 export const dynamic = "force-dynamic";
@@ -32,10 +31,15 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
  */
 export default async function CertificatePrintPage({ params }: PageProps) {
   const { id } = await params;
-  const normalizedId = normalizeCertificateOrAuditIdParam(id);
-  const lookup = normalizedId === "demo" ? "" : (normalizedId ?? id);
-  const certificate =
-    lookup && lookup.length <= 253 ? await getVerifiedCertification(lookup).catch(() => null) : null;
+  // Printable document consumes the SAME PublicCertificateView as the
+  // verification page and badge — never reloads/recalculates scores.
+  let certificate = null;
+  try {
+    const resolved = await resolveVerifiedCertificate(id);
+    certificate = resolved.status === "valid" ? resolved.view : null;
+  } catch {
+    certificate = null;
+  }
 
   if (!certificate) notFound();
 

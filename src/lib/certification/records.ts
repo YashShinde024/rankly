@@ -461,21 +461,130 @@ function toPublicView(
 export type BadgeResolutionDiagnostic =
   | "VALID"
   | "CERTIFICATE_NOT_FOUND"
+  | "CERTIFICATE_RECORD_MISSING"
   | "CERTIFICATE_SUPERSEDED"
+  | "CERTIFICATION_SUPERSEDED"
   | "AUDIT_MISSING"
+  | "AUDIT_NOT_FOUND"
   | "AUDIT_EXPIRED"
   | "AUDIT_PRIVATE"
   | "SCORE_MISMATCH"
   | "ELIGIBILITY_FAILED"
+  | "SCORE_VERSION_MISMATCH"
+  | "VERIFICATION_VERSION_MISMATCH"
   | "VERSION_MISMATCH"
   | "SIGNING_SECRET_MISSING"
+  | "BADGE_RENDER_FAILED"
   | "RENDER_FAILED";
+
+/** Canonical certificate diagnostic — the typed invalid vocabulary. */
+export type CertificateDiagnostic = BadgeResolutionDiagnostic;
 
 export type CertificationVerificationState =
   | { status: "valid"; view: PublicCertificateView; diagnostic: "VALID" }
   | { status: "expired"; diagnostic: "AUDIT_EXPIRED" }
   | { status: "superseded"; diagnostic: "CERTIFICATE_SUPERSEDED" }
   | { status: "unavailable"; diagnostic: BadgeResolutionDiagnostic };
+
+/* ====================================================================
+ * CANONICAL CERTIFICATE RESOLVER — the single authoritative entry point.
+ *
+ *   resolveVerifiedCertificate(identifier)
+ *
+ * Accepts a certificate ID (RKL-CERT-XXXXXXXX), an audit ID
+ * (RKL-XXXXXXXXXXXX), or a canonical domain (example.com) and runs every
+ * identifier through the SAME lookup → validate → eligibility pipeline.
+ *
+ * Lookup strategy (bounded, no collection scans):
+ *   - certificate ID → indexed equality query on
+ *     certifications.certificateId (==, limit 1) to obtain the auditId,
+ *     then a direct O(1) read of certifications/{auditId}.
+ *     Requires the single-field index declared in firestore.indexes.json.
+ *   - audit ID       → direct O(1) read of certifications/{auditId}, with
+ *     the expected certificate ID derived via certificateIdForAudit().
+ *   - domain         → canonical hostname normalization
+ *     (extractCanonicalHostname: lowercase, strip protocol/path/query,
+ *     strip www.) → O(1) read of leaderboard/{domain} → O(1) read of
+ *     certifications/{auditId}.
+ * Total: ≤ 3 bounded reads per resolution, never O(N).
+ *
+ * Returns { status: "valid", view } or
+ *         { status: "invalid", diagnostic, httpStatus, badgeState }.
+ * NEVER exposes private data. No client-supplied score/state influences
+ * the result — every gate re-reads the authoritative stored audit.
+ * ==================================================================== */
+
+export type NormalizedIdentifier =
+  | { kind: "certificate"; value: string }
+  | { kind: "audit"; value: string }
+  | { kind: "domain"; value: string }
+  | { kind: "invalid"; value: string };
+
+/**
+ * Deterministic identifier normalization shared by the certificate page,
+ * the badge endpoint, and the print document. Strips an optional .svg
+ * suffix, trims, safe-decodes, and classifies into certificate / audit /
+ * domain. Domain values are canonicalized with extractCanonicalHostname so
+ * Example.com, example.com/, and EXAMPLE.COM resolve identically.
+ */
+export function normalizeCertificateIdentifier(raw: unknown): NormalizedIdentifier {
+  if (typeof raw !== "string") return { kind: "invalid", value: "" };
+  let s = raw.trim();
+  if (!s) return { kind: "invalid", value: "" };
+  try {
+    s = decodeURIComponent(s).trim();
+  } catch {
+    return { kind: "invalid", value: "" };
+  }
+  if (s.length > 253) return { kind: "invalid", value: s.slice(0, 64) };
+  if (s.toLowerCase().endsWith(".svg")) s = s.slice(0, -4).trim();
+  if (!s || s.includes("\\") || s.includes("..")) return { kind: "invalid", value: s.slice(0, 64) };
+  if (/^rkl-cert-[0-9a-f]{8}$/i.test(s)) return { kind: "certificate", value: s.toUpperCase() };
+  if (/^rkl-[0-9a-f]{12}$/i.test(s)) return { kind: "audit", value: s.toUpperCase() };
+  if (/^[0-9a-f]{6}$/i.test(s)) return { kind: "audit", value: `RKL-${s.toUpperCase()}` };
+  // Domain path: reject anything with slashes that is not a parseable URL,
+  // otherwise canonicalize (lowercase, strip www/protocol/path/query).
+  const canonical = extractCanonicalHostname(s);
+  if (canonical && canonical.includes(".") && !canonical.includes(" ") && canonical.length <= 253) {
+    const docId = verifiedSiteDocIdForDomain(canonical);
+    if (docId) return { kind: "domain", value: canonical };
+  }
+  return { kind: "invalid", value: s.slice(0, 64) };
+}
+
+export type CanonicalCertificateResult =
+  | { status: "valid"; view: PublicCertificateView; diagnostic: "VALID" }
+  | {
+      status: "invalid";
+      diagnostic: CertificateDiagnostic;
+      /** Explicit HTTP status for the badge endpoint state machine. */
+      httpStatus: 404 | 409 | 410 | 503 | 500;
+      /** Which inactive SVG variant to render (visual fallback only). */
+      badgeState: "expired" | "superseded" | "unavailable";
+    };
+
+/** Map a canonical diagnostic to its explicit HTTP status + fallback SVG state. */
+export function diagnosticHttpStatus(d: CertificateDiagnostic): {
+  httpStatus: 200 | 404 | 409 | 410 | 503 | 500;
+  badgeState: "expired" | "superseded" | "unavailable";
+} {
+  switch (d) {
+    case "VALID":
+      return { httpStatus: 200, badgeState: "unavailable" };
+    case "AUDIT_EXPIRED":
+      return { httpStatus: 410, badgeState: "expired" };
+    case "CERTIFICATE_SUPERSEDED":
+    case "CERTIFICATION_SUPERSEDED":
+      return { httpStatus: 409, badgeState: "superseded" };
+    case "SIGNING_SECRET_MISSING":
+      return { httpStatus: 503, badgeState: "unavailable" };
+    case "BADGE_RENDER_FAILED":
+    case "RENDER_FAILED":
+      return { httpStatus: 500, badgeState: "unavailable" };
+    default:
+      return { httpStatus: 404, badgeState: "unavailable" };
+  }
+}
 
 /**
  * Targeted metadata probe used ONLY when the authoritative fetch already
@@ -497,104 +606,113 @@ async function isAuditReadTimeExpired(auditId: string): Promise<boolean> {
 }
 
 /**
- * Resolve an audit ID (RKL-…), certificate ID (RKL-CERT-…), or domain to a
- * VERIFIED public certificate.
- * Every display revalidates against the authoritative stored audit:
- *   - certification record exists with status "certified" + current version
- *   - stored scoreVersion is exactly the current SCORE_VERSION (no fallback)
- *   - stored certificate ID equals the deterministic ID for the audit
- *   - underlying audit still exists and is unexpired (read-time expiry)
- *   - audit is public (private reports are never presentable)
- *   - stored scores still match the authoritative audit exactly
- *   - authoritative score still satisfies the canonical rule
- * Anything else → null (rendered as "not certified", never an error leak).
+ * THE canonical certificate resolver. Every surface (certificate page,
+ * print document, badge endpoint, verified-sites links) MUST resolve
+ * through this function — never a private lookup.
+ *
+ * Validation gates (all authoritative, fail-closed):
+ *  1. certification record exists
+ *  2. certification status === "certified"
+ *  3. certificateId === certificateIdForAudit(auditId)
+ *  4. authoritative audit exists
+ *  5. audit visibility === public
+ *  6. audit is not expired (read-time expiry authoritative)
+ *  7. stored scores match authoritative audit exactly
+ *  8. scoreVersion === current SCORE_VERSION
+ *  9. verificationVersion === current CERTIFICATION_VERIFICATION_VERSION
+ *  10. evaluateCertificationEligibility(authoritative audit).eligible === true
  */
-export async function getVerifiedCertification(
-  idOrDomain: string
-): Promise<PublicCertificateView | null> {
-  const result = await resolveCertificationState(idOrDomain);
-  return result.status === "valid" ? result.view : null;
-}
-
-/**
- * Authoritatively resolve certification state for badge rendering and verification.
- * Returns the exact lifecycle status without leaking private details.
- */
-export async function resolveCertificationState(
-  idOrDomain: string
-): Promise<CertificationVerificationState> {
+export async function resolveVerifiedCertificate(
+  identifier: string
+): Promise<CanonicalCertificateResult> {
   const db = getAdminDb();
-  if (!db || typeof idOrDomain !== "string" || !idOrDomain.trim()) {
-    return { status: "unavailable", diagnostic: "CERTIFICATE_NOT_FOUND" };
+  if (!db) {
+    return { status: "invalid", diagnostic: "CERTIFICATE_NOT_FOUND", httpStatus: 404, badgeState: "unavailable" };
   }
-  const clean = idOrDomain.trim();
+  const normalized = normalizeCertificateIdentifier(identifier);
+  if (normalized.kind === "invalid") {
+    return { status: "invalid", diagnostic: "CERTIFICATE_NOT_FOUND", httpStatus: 404, badgeState: "unavailable" };
+  }
+
+  const invalid = (
+    diagnostic: CertificateDiagnostic
+  ): CanonicalCertificateResult => {
+    const { httpStatus, badgeState } = diagnosticHttpStatus(diagnostic);
+    return {
+      status: "invalid",
+      diagnostic,
+      httpStatus: httpStatus === 200 ? 404 : (httpStatus as 404 | 409 | 410 | 503 | 500),
+      badgeState,
+    };
+  };
 
   try {
     let auditId: string | null = null;
     let stored: Partial<CertificationRecord> | null = null;
 
-    if (/^rkl-cert-[0-9a-f]{8}$/i.test(clean)) {
-      const certId = clean.toUpperCase();
+    if (normalized.kind === "certificate") {
+      // Indexed equality lookup (bounded: limit 1, no collection scan).
       const snap = await db
         .collection("certifications")
-        .where("certificateId", "==", certId)
+        .where("certificateId", "==", normalized.value)
         .limit(1)
         .get();
-      if (snap.empty) return { status: "unavailable", diagnostic: "CERTIFICATE_NOT_FOUND" };
+      if (snap.empty) return invalid("CERTIFICATE_NOT_FOUND");
       const doc = snap.docs[0];
       stored = doc.data() as Partial<CertificationRecord>;
       auditId = doc.id;
-    } else if (/^rkl-[0-9a-f]{12}$/i.test(clean)) {
-      auditId = clean.toUpperCase();
+    } else if (normalized.kind === "audit") {
+      auditId = normalized.value;
       const snap = await db.collection("certifications").doc(auditId).get();
-      if (!snap.exists) return { status: "unavailable", diagnostic: "CERTIFICATE_NOT_FOUND" };
+      if (!snap.exists) return invalid("CERTIFICATE_RECORD_MISSING");
       stored = snap.data() as Partial<CertificationRecord>;
     } else {
-      const domain = extractCanonicalHostname(clean);
-      const docId = verifiedSiteDocIdForDomain(domain);
-      if (!docId || !domain.includes(".")) return { status: "unavailable", diagnostic: "CERTIFICATE_NOT_FOUND" };
+      const docId = verifiedSiteDocIdForDomain(normalized.value);
+      if (!docId) return invalid("CERTIFICATE_NOT_FOUND");
       const lbSnap = await db.collection("leaderboard").doc(docId).get();
-      if (!lbSnap.exists) return { status: "unavailable", diagnostic: "CERTIFICATE_NOT_FOUND" };
+      if (!lbSnap.exists) return invalid("CERTIFICATE_NOT_FOUND");
       const lb = lbSnap.data() as Partial<VerifiedSiteEntry>;
-      if (lb?.status !== "certified" || !lb?.auditId) return { status: "unavailable", diagnostic: "CERTIFICATE_NOT_FOUND" };
+      if (lb?.status !== "certified" || !lb?.auditId) return invalid("CERTIFICATE_NOT_FOUND");
       if (lb.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) {
-        return { status: "unavailable", diagnostic: "VERSION_MISMATCH" };
+        return invalid("VERIFICATION_VERSION_MISMATCH");
+      }
+      if (lb.scoreVersion !== SCORE_VERSION) {
+        return invalid("SCORE_VERSION_MISMATCH");
       }
       auditId = lb.auditId;
       const certSnap = await db.collection("certifications").doc(auditId).get();
-      if (!certSnap.exists) return { status: "unavailable", diagnostic: "CERTIFICATE_NOT_FOUND" };
+      if (!certSnap.exists) return invalid("CERTIFICATE_RECORD_MISSING");
       stored = certSnap.data() as Partial<CertificationRecord>;
     }
 
-    if (!stored || !auditId) return { status: "unavailable", diagnostic: "CERTIFICATE_NOT_FOUND" };
-    if (stored.status === "superseded") return { status: "superseded", diagnostic: "CERTIFICATE_SUPERSEDED" };
-    if (stored.status !== "certified") return { status: "unavailable", diagnostic: "CERTIFICATE_NOT_FOUND" };
+    if (!stored || !auditId) return invalid("CERTIFICATE_NOT_FOUND");
+    if (stored.status === "superseded") return invalid("CERTIFICATION_SUPERSEDED");
+    if (stored.status !== "certified") return invalid("CERTIFICATE_NOT_FOUND");
     if (stored.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) {
-      return { status: "unavailable", diagnostic: "VERSION_MISMATCH" };
+      return invalid("VERIFICATION_VERSION_MISMATCH");
     }
-    // Fail closed on rubric generation: only the CURRENT scoreVersion verifies.
     if (stored.scoreVersion !== SCORE_VERSION) {
-      return { status: "unavailable", diagnostic: "VERSION_MISMATCH" };
+      return invalid("SCORE_VERSION_MISMATCH");
     }
-    // The certificate ID must be the deterministic ID for this audit — a
-    // record carrying a foreign/forged ID can never verify.
     if (stored.certificateId !== certificateIdForAudit(auditId)) {
-      return { status: "unavailable", diagnostic: "SCORE_MISMATCH" };
+      return invalid("SCORE_MISMATCH");
     }
 
-    // Authoritative revalidation — the stored audit is the source of truth.
     const record = await getAuditFromFirestore(auditId).catch(() => null);
     if (!record) {
       const expired = await isAuditReadTimeExpired(auditId).catch(() => false);
-      return expired
-        ? { status: "expired", diagnostic: "AUDIT_EXPIRED" }
-        : { status: "unavailable", diagnostic: "AUDIT_MISSING" };
+      return invalid(expired ? "AUDIT_EXPIRED" : "AUDIT_NOT_FOUND");
     }
-    if (record.visibility !== "public") return { status: "unavailable", diagnostic: "AUDIT_PRIVATE" };
+    if (record.visibility !== "public") return invalid("AUDIT_PRIVATE");
 
     const r = record.report;
     if (!r || !isRanklyCertified(r)) {
-      return { status: "unavailable", diagnostic: "ELIGIBILITY_FAILED" };
+      return invalid("ELIGIBILITY_FAILED");
+    }
+    // Canonical eligibility is the ONLY policy — no badge/page/document
+    // may restate it. evaluateCertificationEligibility is consumed directly.
+    if (!evaluateCertificationEligibility(r).eligible) {
+      return invalid("ELIGIBILITY_FAILED");
     }
 
     const match =
@@ -605,15 +723,114 @@ export async function resolveCertificationState(
       (stored.confidencePercent ?? null) ===
         (typeof r.auditConfidence?.percent === "number" ? r.auditConfidence.percent : null) &&
       extractCanonicalHostname(r.domain || "") === stored.domain;
-    if (!match) return { status: "unavailable", diagnostic: "SCORE_MISMATCH" };
+    if (!match) return invalid("SCORE_MISMATCH");
 
     const view = toPublicView({ ...stored, auditId, domain: stored.domain as string });
-    if (!view) return { status: "unavailable", diagnostic: "ELIGIBILITY_FAILED" };
+    if (!view) return invalid("ELIGIBILITY_FAILED");
     return { status: "valid", view, diagnostic: "VALID" };
   } catch (err) {
     console.error("[certification] verification failed:", err instanceof Error ? err.message : err);
-    return { status: "unavailable", diagnostic: "RENDER_FAILED" };
+    return invalid("BADGE_RENDER_FAILED");
   }
+}
+
+/**
+ * Operator-only diagnostic: walks the canonical pipeline stage by stage and
+ * reports the FIRST failing stage. Never exposes certificate internals —
+ * returns stage names + pass/fail only. For admin/health-check use.
+ */
+export async function diagnoseCertificateBadge(identifier: string): Promise<{
+  ok: boolean;
+  identifierKind: NormalizedIdentifier["kind"];
+  stages: Array<{ stage: string; ok: boolean; detail?: string }>;
+  firstFailure: string | null;
+  diagnostic: CertificateDiagnostic | "VALID";
+}> {
+  const stages: Array<{ stage: string; ok: boolean; detail?: string }> = [];
+  const push = (stage: string, ok: boolean, detail?: string) => {
+    stages.push({ stage, ok, detail });
+    return ok;
+  };
+
+  const normalized = normalizeCertificateIdentifier(identifier);
+  if (!push("normalize_identifier", normalized.kind !== "invalid", normalized.kind)) {
+    return { ok: false, identifierKind: normalized.kind, stages, firstFailure: "normalize_identifier", diagnostic: "CERTIFICATE_NOT_FOUND" };
+  }
+  const db = getAdminDb();
+  if (!push("firebase_admin_available", !!db)) {
+    return { ok: false, identifierKind: normalized.kind, stages, firstFailure: "firebase_admin_available", diagnostic: "CERTIFICATE_NOT_FOUND" };
+  }
+  const resolved = await resolveVerifiedCertificate(identifier);
+  push("certificate_lookup", resolved.status === "valid" || resolved.diagnostic !== "CERTIFICATE_NOT_FOUND", resolved.status === "valid" ? "found" : resolved.diagnostic);
+  push("authoritative_audit_lookup", resolved.status === "valid" || !["AUDIT_NOT_FOUND", "AUDIT_MISSING"].includes(resolved.diagnostic), resolved.diagnostic);
+  push("eligibility", resolved.status === "valid" || resolved.diagnostic !== "ELIGIBILITY_FAILED", resolved.diagnostic);
+  const { checkBadgeSigningDiagnostics } = await import("@/lib/certification/badge-signature");
+  const signing = checkBadgeSigningDiagnostics();
+  push("signing_secret_configured", signing.status === "configured" || signing.status === "test_fallback", signing.status);
+  const { renderCertifiedBadgeSvg } = await import("@/lib/certification/badge-svg");
+  try {
+    if (resolved.status === "valid") {
+      renderCertifiedBadgeSvg({ cert: resolved.view, signature: "healthcheck", variant: "standard" });
+      push("svg_renderer", true);
+    } else {
+      push("svg_renderer", true, "skipped (certificate invalid)");
+    }
+  } catch {
+    push("svg_renderer", false);
+  }
+  const firstFailure = stages.find((s) => !s.ok)?.stage ?? null;
+  return {
+    ok: resolved.status === "valid" && !firstFailure,
+    identifierKind: normalized.kind,
+    stages,
+    firstFailure,
+    diagnostic: resolved.status === "valid" ? "VALID" : resolved.diagnostic,
+  };
+}
+
+/**
+ * Resolve an audit ID (RKL-…), certificate ID (RKL-CERT-…), or domain to a
+ * VERIFIED public certificate. Thin adapter over resolveVerifiedCertificate.
+ * Anything non-valid → null (never an error leak).
+ */
+export async function getVerifiedCertification(
+  idOrDomain: string
+): Promise<PublicCertificateView | null> {
+  const result = await resolveVerifiedCertificate(idOrDomain);
+  return result.status === "valid" ? result.view : null;
+}
+
+/**
+ * Authoritatively resolve certification state for badge rendering and verification.
+ * Adapter over the canonical resolver preserving the legacy lifecycle shape
+ * (valid / expired / superseded / unavailable) for existing callers.
+ */
+export async function resolveCertificationState(
+  idOrDomain: string
+): Promise<CertificationVerificationState> {
+  const result = await resolveVerifiedCertificate(idOrDomain);
+  if (result.status === "valid") return { status: "valid", view: result.view, diagnostic: "VALID" };
+  // Preserve legacy diagnostic vocabulary for existing callers/tests.
+  const legacy = ((): BadgeResolutionDiagnostic => {
+    switch (result.diagnostic) {
+      case "CERTIFICATE_RECORD_MISSING":
+        return "CERTIFICATE_NOT_FOUND";
+      case "AUDIT_NOT_FOUND":
+        return "AUDIT_MISSING";
+      case "SCORE_VERSION_MISMATCH":
+      case "VERIFICATION_VERSION_MISMATCH":
+        return "VERSION_MISMATCH";
+      case "BADGE_RENDER_FAILED":
+        return "RENDER_FAILED";
+      default:
+        return result.diagnostic;
+    }
+  })();
+  if (result.diagnostic === "AUDIT_EXPIRED") return { status: "expired", diagnostic: "AUDIT_EXPIRED" };
+  if (result.diagnostic === "CERTIFICATION_SUPERSEDED" || result.diagnostic === "CERTIFICATE_SUPERSEDED") {
+    return { status: "superseded", diagnostic: "CERTIFICATE_SUPERSEDED" };
+  }
+  return { status: "unavailable", diagnostic: legacy };
 }
 
 /**

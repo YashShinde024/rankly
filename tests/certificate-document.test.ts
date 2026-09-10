@@ -112,7 +112,8 @@ describe("certificate document markup", () => {
     const { getVerifiedCertification } = await import("@/lib/certification/records");
     const cert = await getVerifiedCertification(ID1);
     const html = renderCertificateDocumentHtml(cert!);
-    expect(html).toContain(`/certificate/${cert!.auditId}`);
+    // Canonical embed contract: verification URL uses the certificate ID.
+    expect(html).toContain(`/certificate/${cert!.certificateId}`);
     expect(html).toContain("does not");
     expect(html).toContain("external platform");
     expect(html).toContain("verification page remains authoritative");
@@ -293,7 +294,7 @@ describe("certificate document page routing", () => {
     // Core credentials
     expect(html).toContain(cert!.certificateId);
     expect(html).toContain("100");
-    expect(html).toContain(`/certificate/${cert!.auditId}`);
+    expect(html).toContain(`/certificate/${cert!.certificateId}`);
   });
 
   it("renders graceful fallback text when founder signature asset is missing", async () => {
