@@ -12,7 +12,6 @@ import path from "path";
  */
 
 let cachedLogoBase64: string | null = null;
-let cachedMarkBase64: string | null = null;
 let cachedByNyxenBase64: string | null = null;
 let cachedNyxenBase64: string | null = null;
 let cachedSignatureBase64: string | null = null;
@@ -38,14 +37,6 @@ export function getOfficialLogoDataUri(): string {
   return cachedLogoBase64 ? `data:image/png;base64,${cachedLogoBase64}` : "";
 }
 
-/** Official Rankly mark icon (base64 data URI). */
-export function getOfficialMarkDataUri(): string {
-  if (!cachedMarkBase64) {
-    cachedMarkBase64 = readAssetBase64("rankly-mark.png");
-  }
-  return cachedMarkBase64 ? `data:image/png;base64,${cachedMarkBase64}` : "";
-}
-
 /** Official 'Rankly by Nyxen' lockup (base64 data URI). */
 export function getOfficialByNyxenDataUri(): string {
   if (!cachedByNyxenBase64) {
@@ -63,19 +54,6 @@ export function getOfficialNyxenLogoDataUri(): string {
 }
 
 /**
- * Generic canonical brand asset data URL resolver.
- * Reads directly from public/branding/<filename> server-side and returns
- * an inline data URI without exposing filesystem paths.
- */
-export function getBrandAssetDataUrl(filename: string): string | null {
-  const base64 = readAssetBase64(filename);
-  if (!base64) return null;
-  const ext = path.extname(filename).toLowerCase();
-  const mimeType = ext === ".svg" ? "image/svg+xml" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/png";
-  return `data:${mimeType};base64,${base64}`;
-}
-
-/**
  * Official Founder Signature integration point.
  *
  * Founder: Yash Shinde, Founder, Nyxen
@@ -90,10 +68,6 @@ export function getBrandAssetDataUrl(filename: string): string | null {
 export function getFounderSignatureDataUri(): string | null {
   if (!signatureAssetChecked) {
     cachedSignatureBase64 = readAssetBase64("yash-shinde-signature.png");
-    if (!cachedSignatureBase64) {
-      // Also check underscore alias if present
-      cachedSignatureBase64 = readAssetBase64("yash_shinde_signature.png");
-    }
     signatureAssetChecked = true;
     if (!cachedSignatureBase64 && process.env.NODE_ENV !== "test") {
       console.warn("[branding] yash-shinde-signature.png missing in public/branding — certificate will render dignified typographic fallback.");
@@ -208,15 +182,13 @@ export function renderOfficialNyxenIssuerSeal(sizePx = 96): string {
  * in badges and SVG credentials without external file references.
  */
 export function renderOfficialBadgeMarkSvg(size = 24): string {
-  const markUri = getOfficialMarkDataUri();
-  if (markUri) {
-    return `<image href="${markUri}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet" />`;
-  }
-  // Safe fallback if file read is not possible
+  const s = Math.max(12, Math.min(96, Math.floor(size)));
+  // Compact geometric vector of the official monochrome Rankly mark. Kept
+  // inline so embeddable badges have no image, CORS, or CSP dependency.
   return `
   <g transform="translate(0, 0)">
-    <rect x="0" y="0" width="${size}" height="${size}" rx="${size * 0.25}" fill="#121214"/>
-    <path d="M${size * 0.29} ${size * 0.52} L${size * 0.44} ${size * 0.67} L${size * 0.71} ${size * 0.35}" fill="none" stroke="#FFFFFF" stroke-width="${size * 0.09}" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="0" y="0" width="${s}" height="${s}" rx="${s * 0.25}" fill="#121214"/>
+    <path d="M${s * 0.29} ${s * 0.52} L${s * 0.44} ${s * 0.67} L${s * 0.71} ${s * 0.35}" fill="none" stroke="#FFFFFF" stroke-width="${s * 0.09}" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   `.trim();
 }

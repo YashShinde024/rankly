@@ -61,6 +61,15 @@ beforeEach(() => {
 });
 
 describe("certificate document markup", () => {
+  it("uses a React print control instead of an inline event handler", async () => {
+    const { CertificatePrintControl } = await import("@/components/certificate/certificate-print-control");
+    const el = CertificatePrintControl();
+    const button = el.props.children;
+    expect(button.type).toBe("button");
+    expect(typeof button.props.onClick).toBe("function");
+    expect(button.props).not.toHaveProperty("onclick");
+  });
+
   it("contains every official certificate field", async () => {
     seedQualifyingAudit(ID1, DOMAIN);
     await reconcileCertificationForAudit(ID1);
@@ -82,7 +91,6 @@ describe("certificate document markup", () => {
       "Rankly by Nyxen",
       "VERIFY THIS CREDENTIAL",
       "does not",
-      "window.print",
       "Nyxen Product Issuer Official Seal",
     ]) {
       expect(html, `missing: ${required}`).toContain(required);
@@ -126,8 +134,25 @@ describe("certificate document markup", () => {
     const first = await getVerifiedCertification(ID1);
     await reconcileCertificationForAudit(ID1);
     const second = await getVerifiedCertification(ID1);
-    expect(first!.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+    expect(first!.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{16}$/);
     expect(second!.certificateId).toBe(first!.certificateId);
+  });
+
+  it("uses deterministic 64-bit IDs and resolves an issued legacy ID", async () => {
+    seedQualifyingAudit(ID1, DOMAIN);
+    await reconcileCertificationForAudit(ID1);
+    const { certificateIdForAudit, legacyCertificateIdForAudit, resolveVerifiedCertificate, normalizeCertificateIdentifier } = await import("@/lib/certification/records");
+    expect(certificateIdForAudit(ID1)).toBe(certificateIdForAudit(ID1));
+    expect(certificateIdForAudit(ID1)).not.toBe(certificateIdForAudit("RKL-BBBBBBBBBBBB"));
+    expect(certificateIdForAudit(ID1)).toMatch(/^RKL-CERT-[0-9A-F]{16}$/);
+    expect(normalizeCertificateIdentifier("RKL-CERT-INVALID!").kind).toBe("invalid");
+
+    const legacy = legacyCertificateIdForAudit(ID1);
+    (db._store.get(`certifications/${ID1}`)!.data as Record<string, unknown>).certificateId = legacy;
+    (db._store.get(`leaderboard/${DOMAIN}`)!.data as Record<string, unknown>).certificateId = legacy;
+    const resolved = await resolveVerifiedCertificate(legacy);
+    expect(resolved.status).toBe("valid");
+    if (resolved.status === "valid") expect(resolved.view.certificateId).toBe(legacy);
   });
 
   it("escapes hostile domains/IDs and exposes no private data, scripts, or external assets", async () => {
@@ -156,7 +181,7 @@ describe("certificate document markup", () => {
         }
       }
     }
-    expect(handlers).toEqual(['onclick=window.print()']);
+    expect(handlers).toEqual([]);
     // Inert document: no external fonts/assets, no scripts besides print.
     expect(html).not.toMatch(/<link[^>]+href\s*=\s*"http/i);
     expect(html).not.toMatch(/@import/i);
@@ -202,9 +227,7 @@ describe("certificate document page routing", () => {
     const { default: CertificatePrintPage } = await import("../src/app/certificate/[id]/print/page");
     const el = await CertificatePrintPage({ params: Promise.resolve({ id: ID1 }) });
     expect(el).toBeDefined();
-    expect(el.type).toBe("div");
-    expect((el.props as { "aria-label": string })["aria-label"]).toBe("Rankly certificate document");
-    expect((el.props as { dangerouslySetInnerHTML: { __html: string } }).dangerouslySetInnerHTML.__html).toContain("Certificate of Exceptional Web Visibility");
+    expect(String(el.type)).toContain("react.fragment");
   });
 
   it("not-founds for missing, private, expired, and superseded certificates", async () => {

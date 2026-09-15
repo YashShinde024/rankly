@@ -199,7 +199,7 @@ export function normalizeAuditIdParam(rawId: string): string | null {
  * Parameter gate for certificate verification and print routes.
  * Accepts:
  *   - "demo"
- *   - RKL-CERT-XXXXXXXX (deterministic certificate ID)
+ *   - RKL-CERT-XXXXXXXXXXXXXXXX (deterministic current certificate ID; legacy 8-hex accepted by resolver)
  *   - RKL-XXXXXXXXXXXX (12-hex audit ID)
  *   - bare 6-hex audit refs (normalized to RKL-…)
  *   - valid canonical domain name (e.g. example.com)
@@ -226,4 +226,3 @@ export function normalizeCertificateOrAuditIdParam(rawId: string): string | null
   }
   return null;
 }
-

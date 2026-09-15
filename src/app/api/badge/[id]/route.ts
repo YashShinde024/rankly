@@ -17,11 +17,15 @@ interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
+function safeDiagnosticIdentifier(value: string): string {
+  return value.replace(/[\x00-\x1F\x7F]/g, "?").slice(0, 64);
+}
+
 /**
  * Public, live-verifying SVG badge endpoint.
  * GET /api/badge/[id] (or /api/badge/[id].svg)
  *
- * Accepts a certificate ID (RKL-CERT-XXXXXXXX), audit ID (RKL-…), or
+ * Accepts a certificate ID (current 16-hex or issued legacy 8-hex), audit ID (RKL-…), or
  * canonical domain — all resolved through the ONE canonical resolver
  * (resolveVerifiedCertificate), the same pipeline as /certificate/[id].
  *
@@ -66,7 +70,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     cleanId.includes("\\") ||
     cleanId.includes("..")
   ) {
-    console.warn(`[badge:diagnostic] code=CERTIFICATE_NOT_FOUND cert="${cleanId.slice(0, 32)}"`);
+    console.warn(`[badge:diagnostic] code=CERTIFICATE_NOT_FOUND cert="${safeDiagnosticIdentifier(cleanId)}"`);
     const fallbackSvg = renderInactiveBadgeSvg({ state: "unavailable", variant });
     return new NextResponse(fallbackSvg, {
       status: 404,
@@ -82,7 +86,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
   if (result.status !== "valid") {
     // Structured server-side diagnostics (never exposed in the public SVG).
-    console.info(`[badge:diagnostic] code=${result.diagnostic} cert="${cleanId}"`);
+    console.info(`[badge:diagnostic] code=${result.diagnostic} cert="${safeDiagnosticIdentifier(cleanId)}"`);
     const fallbackSvg = renderInactiveBadgeSvg({ state: result.badgeState, variant });
     const cacheControl =
       result.httpStatus === 410 || result.httpStatus === 409
@@ -160,7 +164,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       // Certified badges: short bounded cache + revalidation so a newly
       // invalidated certificate stops rendering certified promptly, while
       // still caching the hot path.
-      "Cache-Control": "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400",
+      "Cache-Control": "public, max-age=300, s-maxage=300, must-revalidate",
       "X-Content-Type-Options": "nosniff",
     },
   });

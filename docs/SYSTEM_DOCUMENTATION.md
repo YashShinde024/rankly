@@ -299,6 +299,7 @@ firestore/
 - First-time visitors receive an httpOnly signed cookie (`GUEST_COOKIE_SECRET`).
 - Guests can run up to **3 lifetime audits** without creating an account.
 - When a guest signs up or logs in, any existing guest audits in their current session are automatically claimed into their user profile via `POST /api/audits/link-guest`.
+- Authenticated audits remain private by default. Private audits never create certification state, resolve through public certificate/badge routes, or appear in Verified Sites; guest audits are public and temporary unless linked to an account.
 
 ### 7.2 Account Lifecycle
 - **Deactivation (`POST /api/account/deactivate`)**: Marks user profile as `deactivated`. Blocks subsequent audit generation while keeping audit history preserved.
@@ -537,11 +538,11 @@ Foundational failures cap pillars exactly as before (noindex → SEO ≤ 40, ser
 - `geo-broken-structured-data` — invalid JSON-LD caps GEO at 60.
 - `overall-foundational-failure` — critically broken title/H1/indexing/status caps overall at 48 (unchanged).
 
-A score of 100 therefore means: every scored signal passed, every applicable quality gate cleared, no ceiling applied, and complete evidence. Milestone bands ("what prevented 90/95/98/100") are derived deterministically (`milestones`) and rendered in the web report and PDF.
+A score of 100 therefore means: every scored signal passed, every applicable quality gate cleared, no ceiling applied, and complete evidence. Score milestone diagnostics (`milestones`, including 90/95/98/100 analysis) are derived deterministically and rendered in the web report and PDF; they are not certification eligibility thresholds.
 
 ### 14.3 Persistence, verification & Verified Sites
 
-- `certifications/{auditId}` — one record per qualifying audit (deterministic ID ⇒ idempotent), holding only public summary metadata: `certificateId` (`RKL-CERT-XXXXXXXX`, deterministic per audit, immutable after issuance), domain, scores, confidence, timestamps, `status` (`certified` | `superseded`), `scoreVersion: "3"`, `verificationVersion: "3"`. No PII, tokens, findings, or report contents.
+- `certifications/{auditId}` — one record per qualifying audit (deterministic ID ⇒ idempotent), holding only public summary metadata: `certificateId` (`RKL-CERT-XXXXXXXXXXXXXXXX`, deterministic per audit; issued legacy 8-hex IDs remain resolvable), domain, scores, confidence, timestamps, `status` (`certified` | `superseded`), `scoreVersion: "3"`, `verificationVersion: "3"`. No PII, tokens, findings, or report contents.
 - `leaderboard/{domain}` — one canonical row per certified domain (storage backing the `/verified` directory; the name is a storage detail, never a user-facing ranking).
   Retrieval performs zero per-row audit reads in steady state: candidates are fetched in deterministic certifiedAt order page by page and validated purely from indexed fields (status, current versions, public visibility, wall-clock retention, deterministic certificate ID, canonical domain, finite scores). Rows predating denormalized retention take a bounded one-time backfill through reconcile (which modernizes or invalidates them). Fetching continues until the requested number of VALID entries is collected or the collection is exhausted — stale rows can never hide valid rows below them. Final directory order is non-competitive: newest certification first,
   domain ascending tie-break. A newer qualifying audit updates the row and supersedes the old record; a newer failing public audit removes the row and supersedes the record;
@@ -575,13 +576,13 @@ Website owners can embed a live, server-verified Rankly certification badge on t
 
 ```html
 <a
-  href="https://rankly.nyxen.in/certificate/RKL-CERT-XXXXXXXX"
+  href="https://rankly.nyxen.in/certificate/RKL-CERT-XXXXXXXXXXXXXXXX"
   target="_blank"
   rel="noopener noreferrer"
   aria-label="Rankly Certified"
 >
   <img
-    src="https://rankly.nyxen.in/api/badge/RKL-CERT-XXXXXXXX.svg"
+    src="https://rankly.nyxen.in/api/badge/RKL-CERT-XXXXXXXXXXXXXXXX.svg"
     alt="Rankly Certified — Exceptional Web Visibility"
     width="280"
     height="92"
@@ -595,7 +596,7 @@ Website owners can embed a live, server-verified Rankly certification badge on t
    - `compact`: (170×44px) Score-only inline badge: Rankly mark, score, verified pill.
    - `standard`: (280×92px) Primary recommended badge: Rankly mark, certified domain, score, verification statement.
    - `detailed`: (320×150px) Full pillar breakdown: Overall, SEO, AEO, GEO scores with certificate number.
-3. **Canonical Resolver** (`resolveVerifiedCertificate(identifier)` in `src/lib/certification/records.ts`, re-exported from `src/lib/certification/resolver.ts`): the ONE authoritative pipeline for certificate ID (`RKL-CERT-XXXXXXXX`), audit ID (`RKL-…`), and canonical domain (`example.com`). Identifier normalization (`normalizeCertificateIdentifier`) strips `.svg`, safe-decodes, and canonicalizes domains with `extractCanonicalHostname` so `Example.com`, `example.com/`, and `EXAMPLE.COM` resolve identically. Lookup is bounded (≤3 reads, never a collection scan): certificate ID → indexed `certifications.certificateId ==` query (limit 1, index in `firestore.indexes.json`) → `certifications/{auditId}`; audit ID → direct `certifications/{auditId}`; domain → canonical `leaderboard/{domain}` → `certifications/{auditId}`. All ten validation gates re-run against the authoritative audit on every request.
+3. **Canonical Resolver** (`resolveVerifiedCertificate(identifier)` in `src/lib/certification/records.ts`, re-exported from `src/lib/certification/resolver.ts`): the ONE authoritative pipeline for certificate ID (`RKL-CERT-XXXXXXXXXXXXXXXX`; issued legacy 8-hex IDs accepted), audit ID (`RKL-…`), and canonical domain (`example.com`). Identifier normalization (`normalizeCertificateIdentifier`) strips `.svg`, safe-decodes, and canonicalizes domains with `extractCanonicalHostname` so `Example.com`, `example.com/`, and `EXAMPLE.COM` resolve identically. Lookup is bounded (≤3 reads, never a collection scan): certificate ID → indexed `certifications.certificateId ==` query (limit 1, index in `firestore.indexes.json`) → `certifications/{auditId}`; audit ID → direct `certifications/{auditId}`; domain → canonical `leaderboard/{domain}` → `certifications/{auditId}`. All ten validation gates re-run against the authoritative audit on every request.
 4. **Live State Resolution** (explicit HTTP state machine — error bodies stay valid SVGs so `<img>` embeds render neutrally, but statuses are explicit):
    - `valid` → HTTP 200 certified SVG.
    - `expired` → HTTP 410 + "CERTIFICATION EXPIRED" fallback.
@@ -606,13 +607,13 @@ Website owners can embed a live, server-verified Rankly certification badge on t
 4. **Anti-Tampering HMAC Signature** (`BADGE_SIGNING_SECRET` — mandatory in production, single source of truth, never `FIREBASE_PRIVATE_KEY`, never client-exposed):
    The server generates an HMAC-SHA256 signature across the canonical payload:
    `certificateId:domain:overallScore:seoScore:aeoScore:geoScore:issuedAt:scoreVersion:verificationVersion:badgeVersion`. The truncated signature identifier is embedded inside the server-rendered SVG metadata. Verification uses `crypto.timingSafeEqual` with fixed-length buffers (malformed inputs rejected before comparison, never throwing). A missing production secret fails closed: no certified badge renders (neutral SVG + retryable 503) and a safe server-side error is logged with diagnostic code `SIGNING_SECRET_MISSING`.
-5. **Supported Badge Identifiers**: certificate ID (`/api/badge/RKL-CERT-XXXXXXXX.svg`), audit ID (`/api/badge/RKL-….svg`), canonical domain (`/api/badge/example.com.svg`) — all resolving to the same authoritative certificate. Embed code always uses the certificate ID for both the verification URL (`/certificate/RKL-CERT-…`) and the badge URL (`/api/badge/RKL-CERT-….svg?variant=standard`).
+5. **Supported Badge Identifiers**: certificate ID (`/api/badge/RKL-CERT-XXXXXXXXXXXXXXXX.svg`; issued legacy 8-hex IDs also resolve), audit ID (`/api/badge/RKL-….svg`), canonical domain (`/api/badge/example.com.svg`) — all resolving to the same authoritative certificate. Embed code always uses the certificate ID for both the verification URL (`/certificate/RKL-CERT-…`) and the badge URL (`/api/badge/RKL-CERT-….svg?variant=standard`).
 6. **Internal Diagnostic Contract**:
    Badge generation traces lifecycle states via the typed contract `CertificateDiagnostic`:
    `VALID`, `CERTIFICATE_NOT_FOUND`, `CERTIFICATE_RECORD_MISSING`, `AUDIT_NOT_FOUND`, `AUDIT_EXPIRED`, `AUDIT_PRIVATE`, `CERTIFICATION_SUPERSEDED`, `SCORE_MISMATCH`, `ELIGIBILITY_FAILED`, `SCORE_VERSION_MISMATCH`, `VERIFICATION_VERSION_MISMATCH`, `SIGNING_SECRET_MISSING`, `BADGE_RENDER_FAILED`.
    Server logs `[badge:diagnostic] code=… cert=…`. Public responses remain completely safe and generic without exposing Firestore internals.
 7. **Caching & Revalidation Policy**:
-   - Valid badges: `Cache-Control: public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400` (short bounded cache + revalidation so newly invalidated certificates stop rendering certified promptly).
+   - Valid badges: `Cache-Control: public, max-age=300, s-maxage=300, must-revalidate` so newly invalidated certificates stop rendering certified promptly.
    - Expired/superseded: `Cache-Control: public, max-age=60, s-maxage=60`; other invalid: `max-age=30, s-maxage=30`.
    - Signing/configuration errors: `no-store`.
    - Bounded caching ensures newly certified badges propagate promptly while protecting infrastructure against request amplification.

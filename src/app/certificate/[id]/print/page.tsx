@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { resolveVerifiedCertificate } from "@/lib/certification/resolver";
 import { renderCertificateDocumentHtml } from "@/components/certificate/certificate-document";
+import { CertificatePrintControl } from "@/components/certificate/certificate-print-control";
 
 export const dynamic = "force-dynamic";
 
@@ -43,11 +44,8 @@ export default async function CertificatePrintPage({ params }: PageProps) {
 
   if (!certificate) notFound();
 
-  return (
-    <div
-      id="certificate-document-root"
-      aria-label="Rankly certificate document"
-      dangerouslySetInnerHTML={{ __html: renderCertificateDocumentHtml(certificate) }}
-    />
-  );
+  return <>
+    <CertificatePrintControl />
+    <div id="certificate-document-root" aria-label="Rankly certificate document" dangerouslySetInnerHTML={{ __html: renderCertificateDocumentHtml(certificate) }} />
+  </>;
 }

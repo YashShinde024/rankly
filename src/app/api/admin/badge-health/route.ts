@@ -35,6 +35,6 @@ export async function GET(req: NextRequest) {
       firstFailure: diagnosis.firstFailure,
       stages: diagnosis.stages,
     },
-    { status: 200, headers: { "Cache-Control": "no-store" } }
+    { status: diagnosis.ok ? 200 : 404, headers: { "Cache-Control": "no-store" } }
   );
 }

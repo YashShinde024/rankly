@@ -46,7 +46,8 @@ import { SeoAuditReport } from "@/types/audit";
  * Collision-resistant audit ID: RKL- prefix + 12 hex chars (48 bits) from a
  * CSPRNG. Combined with the Firestore document write (which fails loudly on
  * an unexpected overwrite in dev rules), collision probability per pair is
- * ~2^-96 — negligible at production volumes.
+ * 48 bits yields a per-pair collision probability of 2^-48. The birthday
+ * bound grows with volume, so persistence must continue to reject overwrites.
  */
 function generateAuditRef(): string {
   return `RKL-${randomBytes(6).toString("hex").toUpperCase()}`;
