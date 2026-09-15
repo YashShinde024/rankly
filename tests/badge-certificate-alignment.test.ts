@@ -90,7 +90,7 @@ describe("CRITICAL end-to-end: qualifying public audit → certified badge", () 
     expect(reconciled.action).toBe("certified");
     // 2. certificate ID is generated
     const certId = certificateIdForAudit(AUDIT_ID);
-    expect(certId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+    expect(certId).toMatch(/^RKL-CERT-[0-9A-F]{16}$/);
     // 3. certificate verification resolves (page path)
     const verified = await getVerifiedCertification(certId);
     expect(verified).not.toBeNull();
@@ -324,6 +324,8 @@ describe("SVG validation for every badge variant", () => {
       // xmlns namespace URI and inline data: assets are allowed.
       expect(svg).not.toContain('href="http');
       expect(svg).not.toContain('src="http');
+      expect(svg).not.toContain("data:image");
+      expect(svg.length).toBeLessThan(variant === "compact" ? 15_000 : variant === "standard" ? 20_000 : 30_000);
       // No unescaped injection: renderer escapes domain/cert values.
       // (compact carries no domain/certId by design — escaping is asserted
       // on standard/detailed which embed them.)
@@ -359,7 +361,7 @@ describe("SVG validation for every badge variant", () => {
       { params: Promise.resolve({ id: `${certId}.svg` }) }
     );
     expect(valid.headers.get("content-type")).toContain("image/svg+xml");
-    expect(valid.headers.get("cache-control")).toContain("max-age=3600");
+    expect(valid.headers.get("cache-control")).toBe("public, max-age=300, s-maxage=300, must-revalidate");
 
     const missing = await GET(
       new NextRequest("https://rankly.nyxen.in/api/badge/RKL-CERT-00000000.svg"),

@@ -97,7 +97,7 @@ Google sign-in and email verification links only work on authorized domains.
 | `domains/{hostname}` | 7-day canonical-domain cooldown source of truth (`latestAuditId`, `lastAuditAt`, `nextAllowedAt`) | Admin SDK only |
 | `guests/{guestId}`   | Guest free-analysis consumption flag (signed httpOnly cookie identity; legacy backstop — UI now requires auth before analysis) | Admin SDK only |
 | `cleanupQueue/{uid:type}` | Recoverable cleanup tasks (e.g. orphaned profile-photo blobs after account deletion). Server-internal; reconciled by retry/operator. Never exposed to clients | Admin SDK only |
-| `certifications/{auditId}` | Certification record per qualifying public audit: `certificateId` (`RKL-CERT-XXXXXXXX`, deterministic per audit, immutable), domain, overall/SEO/AEO/GEO scores, `confidencePercent`, `certifiedAt`, `auditCreatedAt`, `updatedAt`, `status` (`certified`/`superseded`), `scoreVersion: "3"`, `verificationVersion: "3"`. No PII, tokens, findings, or report contents | Admin SDK only |
+| `certifications/{auditId}` | Certification record per qualifying public audit: `certificateId` (`RKL-CERT-XXXXXXXXXXXXXXXX`, deterministic per audit; issued legacy 8-hex IDs remain resolvable), domain, overall/SEO/AEO/GEO scores, `confidencePercent`, `certifiedAt`, `auditCreatedAt`, `updatedAt`, `status` (`certified`/`superseded`), `scoreVersion: "3"`, `verificationVersion: "3"`. No PII, tokens, findings, or report contents | Admin SDK only |
 | `leaderboard/{domain}` | One canonical row per certified domain pointing at the newest qualifying audit; safe public fields only. Storage backing the `/verified` directory (the name is a storage detail, never a user-facing ranking). A newer failing public audit removes the row and supersedes the certification; private audits never touch it | Admin SDK only |
 
 Document ID for audits is the public report code (`RKL-XXXXXX`), so report URLs are stable:
@@ -120,7 +120,7 @@ DESC.)
 
 The badge/certificate resolver looks up `certifications` by certificate ID
 with a bounded indexed query (`where("certificateId", "==", …).limit(1)` —
-one indexed read, never a collection scan) to map `RKL-CERT-XXXXXXXX` →
+one indexed read, never a collection scan) to map `RKL-CERT-XXXXXXXXXXXXXXXX` →
 `certifications/{auditId}`. Declared in `firestore.indexes.json`
 (collection `certifications`, field `certificateId` ASC) and deployed with:
 

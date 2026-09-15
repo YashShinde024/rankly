@@ -18,6 +18,7 @@ export {
   getVerifiedCertification,
   resolveCertificationState,
   certificateIdForAudit,
+  legacyCertificateIdForAudit,
 } from "./records";
 export type {
   CanonicalCertificateResult,

@@ -198,7 +198,7 @@ export function renderCertificateDocumentHtml(cert: PublicCertificateView): stri
   <div style="width:100%;max-width:1020px;">
   <div class="rkl-print-controls">
     <span>Official document — print at 100% scale · A4 landscape</span>
-    <span><button type="button" onclick="window.print()">Print / Save as PDF</button></span>
+    <span>Use the page print control to save as PDF</span>
   </div>
   <div class="rkl-scroll">
   <div class="rkl-sheet">

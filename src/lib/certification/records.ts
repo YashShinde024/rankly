@@ -50,8 +50,10 @@ import { extractCanonicalHostname } from "@/lib/url";
 export type CertificationStatus = "certified" | "superseded";
 
 /**
- * Deterministic certificate ID for an audit: RKL-CERT-XXXXXXXX, derived from
- * the audit ID via keyed SHA-256. Unique per audit, stable across reprocessing
+ * Deterministic certificate ID for an audit: RKL-CERT-XXXXXXXXXXXXXXXX, derived
+ * from the audit ID using SHA-256 with a fixed domain-separation prefix. This
+ * is a hash, not a keyed MAC. 64 bits of digest output makes accidental
+ * collisions impractical while remaining stable across reprocessing.
  * (therefore immutable after issuance — the same audit always resolves to the
  * same certificate number), and carries no PII.
  */
@@ -59,14 +61,24 @@ export function certificateIdForAudit(auditId: string): string {
   const h = createHash("sha256")
     .update(`rankly-cert:${auditId}`)
     .digest("hex")
-    .slice(0, 8)
+    .slice(0, 16)
     .toUpperCase();
   return `RKL-CERT-${h}`;
 }
 
+/** Historical 32-bit certificate number used before the strengthened format. */
+export function legacyCertificateIdForAudit(auditId: string): string {
+  const h = createHash("sha256").update(`rankly-cert:${auditId}`).digest("hex").slice(0, 8).toUpperCase();
+  return `RKL-CERT-${h}`;
+}
+
+function isCertificateIdForAudit(certificateId: unknown, auditId: string): boolean {
+  return certificateId === certificateIdForAudit(auditId) || certificateId === legacyCertificateIdForAudit(auditId);
+}
+
 /** Minimum public metadata stored per qualifying audit. No PII, no tokens. */
 export interface CertificationRecord {
-  /** Stable certificate number: RKL-CERT-XXXXXXXX. */
+  /** Stable certificate number: RKL-CERT-XXXXXXXXXXXXXXXX (or issued legacy 8-hex ID). */
   certificateId: string;
   domain: string;
   auditId: string;
@@ -299,10 +311,15 @@ export async function reconcileCertificationForAudit(
     if (converged) return "certified" as const;
 
     const prevCertifiedMs = toMs(prevCert?.certifiedAt);
+    const persistedCertificateId = isCertificateIdForAudit(prevCert?.certificateId, auditId)
+      ? prevCert!.certificateId!
+      : bits.certificateId;
     tx.set(
       certRef,
       {
-        certificateId: bits.certificateId,
+        // Keep a legacy issued ID intact; otherwise a reprocess would silently
+        // invalidate certificates that have already been printed or embedded.
+        certificateId: persistedCertificateId,
         domain: bits.domain,
         auditId,
         overallScore: bits.overallScore,
@@ -336,7 +353,9 @@ export async function reconcileCertificationForAudit(
     tx.set(
       lbRef,
       {
-        certificateId: bits.certificateId,
+        certificateId: isSameAudit && isCertificateIdForAudit(lb?.certificateId, auditId)
+          ? lb!.certificateId!
+          : persistedCertificateId,
         domain: bits.domain,
         auditId,
         overallScore: bits.overallScore,
@@ -491,7 +510,7 @@ export type CertificationVerificationState =
  *
  *   resolveVerifiedCertificate(identifier)
  *
- * Accepts a certificate ID (RKL-CERT-XXXXXXXX), an audit ID
+ * Accepts a certificate ID (legacy 8 or current 16 uppercase hex digits), an audit ID
  * (RKL-XXXXXXXXXXXX), or a canonical domain (example.com) and runs every
  * identifier through the SAME lookup → validate → eligibility pipeline.
  *
@@ -539,7 +558,7 @@ export function normalizeCertificateIdentifier(raw: unknown): NormalizedIdentifi
   if (s.length > 253) return { kind: "invalid", value: s.slice(0, 64) };
   if (s.toLowerCase().endsWith(".svg")) s = s.slice(0, -4).trim();
   if (!s || s.includes("\\") || s.includes("..")) return { kind: "invalid", value: s.slice(0, 64) };
-  if (/^rkl-cert-[0-9a-f]{8}$/i.test(s)) return { kind: "certificate", value: s.toUpperCase() };
+  if (/^rkl-cert-[0-9a-f]{8}(?:[0-9a-f]{8})?$/i.test(s)) return { kind: "certificate", value: s.toUpperCase() };
   if (/^rkl-[0-9a-f]{12}$/i.test(s)) return { kind: "audit", value: s.toUpperCase() };
   if (/^[0-9a-f]{6}$/i.test(s)) return { kind: "audit", value: `RKL-${s.toUpperCase()}` };
   // Domain path: reject anything with slashes that is not a parseable URL,
@@ -613,7 +632,7 @@ async function isAuditReadTimeExpired(auditId: string): Promise<boolean> {
  * Validation gates (all authoritative, fail-closed):
  *  1. certification record exists
  *  2. certification status === "certified"
- *  3. certificateId === certificateIdForAudit(auditId)
+ *  3. certificateId is the current ID or an already-issued legacy ID for auditId
  *  4. authoritative audit exists
  *  5. audit visibility === public
  *  6. audit is not expired (read-time expiry authoritative)
@@ -694,7 +713,7 @@ export async function resolveVerifiedCertificate(
     if (stored.scoreVersion !== SCORE_VERSION) {
       return invalid("SCORE_VERSION_MISMATCH");
     }
-    if (stored.certificateId !== certificateIdForAudit(auditId)) {
+    if (!isCertificateIdForAudit(stored.certificateId, auditId)) {
       return invalid("SCORE_MISMATCH");
     }
 

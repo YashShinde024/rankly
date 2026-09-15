@@ -136,7 +136,8 @@ describe("E2E: certification + verified-sites + certificate lifecycle", () => {
 
     /* 6-7. Printable certificate document renders with all official fields. */
     const docEl = await CertificatePrintPage({ params: Promise.resolve({ id: GOOD_ID }) });
-    const docHtml = docEl.props.dangerouslySetInnerHTML.__html as string;
+    const docRoot = docEl.props.children[1];
+    const docHtml = docRoot.props.dangerouslySetInnerHTML.__html as string;
     for (const field of [
       "Rankly Certification",
       "Certificate of Exceptional Web Visibility",
@@ -147,7 +148,6 @@ describe("E2E: certification + verified-sites + certificate lifecycle", () => {
       "Rankly by Nyxen",
       "RUBRIC / VERIF.",
       "does not",
-      "window.print",
     ]) {
       expect(docHtml, `certificate document missing: ${field}`).toContain(field);
     }

@@ -318,7 +318,7 @@ describe("certification persistence integrity", () => {
       seoScore: 99, aeoScore: 99, geoScore: 99, confidencePercent: 100,
       status: "certified", scoreVersion: "3", verificationVersion: "3",
     });
-    expect(cert.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+    expect(cert.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{16}$/);
     // No PII, tokens, findings, or report contents in the public record.
     for (const forbidden of ["userId", "email", "reportData", "checks", "token", "secret", "guestId"]) {
       expect(cert, `leaked field: ${forbidden}`).not.toHaveProperty(forbidden);
@@ -326,13 +326,13 @@ describe("certification persistence integrity", () => {
 
     const lb = db._store.get(`leaderboard/${DOMAIN}`)!.data!;
     expect(lb).toMatchObject({ domain: DOMAIN, auditId: ID1, overallScore: 99, status: "certified" });
-    expect(lb.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+    expect(lb.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{16}$/);
     expect(lb).not.toHaveProperty("userId");
   });
 
   it("certificate IDs are deterministic and stable per audit", () => {
     expect(certificateIdForAudit(ID1)).toBe(certificateIdForAudit(ID1));
-    expect(certificateIdForAudit(ID1)).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+    expect(certificateIdForAudit(ID1)).toMatch(/^RKL-CERT-[0-9A-F]{16}$/);
     expect(certificateIdForAudit(ID1)).not.toBe(certificateIdForAudit(ID2));
   });
 
@@ -472,7 +472,7 @@ describe("certificate verification integrity", () => {
     const byId = await getVerifiedCertification(ID1);
     const byDomain = await getVerifiedCertification(DOMAIN);
     expect(byId).toMatchObject({ auditId: ID1, domain: DOMAIN, overallScore: 99, status: "certified", scoreVersion: "3", verificationVersion: "3" });
-    expect(byId!.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+    expect(byId!.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{16}$/);
     expect(byDomain).toMatchObject({ auditId: ID1, certificateId: byId!.certificateId });
     expect(byId).not.toHaveProperty("reportData");
     expect(byId).not.toHaveProperty("userId");

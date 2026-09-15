@@ -321,9 +321,11 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("image/svg+xml");
-    expect(res.headers.get("cache-control")).toContain("max-age=3600");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=300, s-maxage=300, must-revalidate");
 
     const text = await res.text();
+    expect(text.length).toBeLessThan(20_000);
+    expect(text).not.toContain("data:image");
     expect(text).toContain("RANKLY CERTIFIED");
     expect(text).toContain(DOMAIN);
     expect(text).toContain("99");

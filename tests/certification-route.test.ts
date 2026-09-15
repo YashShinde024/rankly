@@ -224,7 +224,7 @@ describe("POST /api/audit — certification creation path", () => {
       scoreVersion: "3",
       verificationVersion: "3",
     });
-    expect((cert.data as Record<string, unknown>).certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+    expect((cert.data as Record<string, unknown>).certificateId).toMatch(/^RKL-CERT-[0-9A-F]{16}$/);
     const lb = fakeDb._store.get("leaderboard/example.com")!;
     expect(lb.exists).toBe(true);
     expect(lb.data!).toMatchObject({ auditId: data.auditId, overallScore: ENGINE_OVERALL });

@@ -72,6 +72,10 @@ Copy `.env.example` to `.env.local`. The example file must contain **placeholder
 
 If any real key was ever committed or shared, rotate it (Firebase console → Service accounts → new private key; Google AI Studio → recreate API key).
 
+### Audit privacy
+
+Authenticated audits are private by default and never become publicly discoverable, certified, or listed in Verified Sites accidentally. Guest audits are public but temporary; when a guest signs in, `POST /api/audits/link-guest` safely links the existing audit to that account without changing the authoritative certification pipeline. Only authoritative public audits can participate in certification.
+
 ## Project structure
 
 ```
@@ -193,14 +197,14 @@ Rankly issues a real certificate document, not just a badge:
 - **Verification page** (`/certificate/[audit-id-or-domain]`) — explains whether the certificate is currently valid and shows authoritative score data, certificate number, issuance date, versions, and embed code generator.
 - **Embedded Badge** (`/api/badge/[id].svg`) — live, server-generated SVG badge for certified websites (Compact, Standard, Detailed variants). Embeddable via clean HTML `<a href="..."><img src="..." /></a>` without client JavaScript.
 - **Certificate document** (`/certificate/[id]/print`) — the official "Certificate of Exceptional Web Visibility" as a premium institutional credential: A4 landscape, exactly one page, monochrome base with one restrained spectral hairline, technical grid, score medallion, SEO/AEO/GEO pillar bars, certificate ID, audit ID, issue/verification dates, rubric/verification versions, issuer ("Rankly by Nyxen"), exactly ONE official Rankly logo header, official certification seal, Nyxen product issuer seal, authentic Yash Shinde founder signature (`yash-shinde-signature.png`), prominent verification URL, and the disclaimer that Rankly certifies audit performance only. Fully escaped inert markup (no external fonts, assets, or scripts); scaled preview on small screens.
-- **Certificate IDs** are stable `RKL-CERT-XXXXXXXX` numbers, deterministically derived per audit, stored in Firestore, and immutable after issuance.
+- **Certificate IDs** are stable `RKL-CERT-XXXXXXXXXXXXXXXX` numbers (16 uppercase hex characters), deterministically derived per audit and stored in Firestore. Previously issued 8-hex IDs remain resolvable.
 - **API**: `GET /api/certificates/[id]` returns safe public fields (certificateId, scores, status, versions) or an indistinguishable 404.
 - **Badge Endpoint**: `GET /api/badge/[id].svg` (or `/api/badge/[id]`) resolves through the ONE canonical
 resolver (`resolveVerifiedCertificate()`, shared with `/certificate/[id]`) for certificate IDs, audit IDs, and
 canonical domains. Explicit HTTP state machine: 200 certified SVG when valid; 410 expired, 409 superseded,
 404 not-found/private/mismatch/ineligible/stale-version (neutral SVG fallback body, explicit status — never
-200-masqueraded), 503 signing misconfigured (`no-store`), 500 render failure. Bounded cache headers (`max-age=3600,
-s-maxage=3600, stale-while-revalidate=86400` when valid; `max-age=60` expired/superseded, `max-age=30` other invalid;
+200-masqueraded), 503 signing misconfigured (`no-store`), 500 render failure. Valid badges use `public, max-age=300,
+s-maxage=300, must-revalidate`; expired/superseded responses use `max-age=60`, other invalid responses use `max-age=30`;
 `no-store` on signing/config errors). Cryptographically backed by HMAC-SHA256 signature
 (`badgeVersion: "1"`); `BADGE_SIGNING_SECRET` (min 32 chars) is mandatory in production and verification is timing-safe.
 Typed diagnostics (`VALID`, `CERTIFICATE_NOT_FOUND`, `AUDIT_EXPIRED`, `CERTIFICATION_SUPERSEDED`, …) are server-logged

@@ -112,8 +112,8 @@ export interface ScoreImpactFactor {
 }
 
 /**
- * One "what prevented N" milestone band (90 / 95 / 98 / 100), derived from
- * deterministic scoring math — never guessed.
+ * One score milestone diagnostic band (90 / 95 / 98 / 100), derived from
+ * deterministic scoring math — never certification eligibility.
  */
 export interface ScoreMilestone {
   threshold: number;
@@ -526,8 +526,8 @@ export interface SeoAuditReport {
    */
   pageIntelligence?: PageIntelligence;
   /**
-   * Deterministic milestone bands (what prevented 90/95/98/100), derived
-   * from scoring math. Optional so legacy saved reports keep rendering.
+   * Deterministic score milestone diagnostics, derived from scoring math.
+   * They are not certification thresholds; optional for legacy reports.
    */
   milestones?: ScoreMilestone[];
 }

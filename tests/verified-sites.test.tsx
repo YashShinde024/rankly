@@ -116,7 +116,7 @@ describe("verified-sites listing", () => {
     expect(keys).toEqual(
       ["aeoScore", "auditId", "certificateId", "certifiedAt", "confidencePercent", "domain", "geoScore", "overallScore", "seoScore", "scoreVersion", "status", "verificationVersion"].sort()
     );
-    expect(entries[0].certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+    expect(entries[0].certificateId).toMatch(/^RKL-CERT-[0-9A-F]{16}$/);
   });
 
   it("a 97-score audit qualifies but a 96-score audit does not", async () => {
@@ -220,7 +220,7 @@ describe("verified-sites listing", () => {
     const id = seedAudit(nextId(), "versioned.test", 99);
     await reconcileCertificationForAudit(id);
     expect((await resolveCertificationState(id)).status).toBe("valid");
-    expect(certificateIdForAudit(id)).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+    expect(certificateIdForAudit(id)).toMatch(/^RKL-CERT-[0-9A-F]{16}$/);
 
     const rec = db._store.get(`certifications/${id}`)!;
     (rec.data as Record<string, unknown>).scoreVersion = "2";
@@ -326,7 +326,7 @@ describe("verified-sites API public access", () => {
     expect(byId.status).toBe(200);
     const body = (await byId.json()) as { certificate: { overallScore: number; certificateId: string } };
     expect(body.certificate.overallScore).toBe(99);
-    expect(body.certificate.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{8}$/);
+    expect(body.certificate.certificateId).toMatch(/^RKL-CERT-[0-9A-F]{16}$/);
 
     const byDomain = await GET({} as never, { params: Promise.resolve({ id: "certapi.test" }) });
     expect(byDomain.status).toBe(200);

@@ -229,7 +229,7 @@ describe("rubric v3: high-score gates and ceilings", () => {
     expect(result.pillars.geo.score).toBeLessThanOrEqual(gate!.ceiling);
   });
 
-  it("the milestone report explains what prevented 90/95/98/100", () => {
+  it("the score milestone diagnostics explain the 90/95/98/100 bands", () => {
     const { result } = run(strongPage({ internalLinks: 3 }));
     expect(result.milestones.map((m) => m.threshold)).toEqual([90, 95, 98, 100]);
     const firstGap = result.milestones.find((m) => m.gap > 0);

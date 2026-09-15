@@ -180,7 +180,7 @@ export function WhyNotHigherSection({ factors }: { factors?: ScoreImpactFactor[]
 }
 
 /* ------------------------------------------------------------------ */
-/* MILESTONES — what prevented 90 / 95 / 98 / 100                      */
+/* SCORE MILESTONE DIAGNOSTICS — score analysis, not certification policy */
 /* ------------------------------------------------------------------ */
 
 export function ScoreMilestonesSection({ milestones }: { milestones?: ScoreMilestone[] }) {
@@ -190,7 +190,7 @@ export function ScoreMilestonesSection({ milestones }: { milestones?: ScoreMiles
   return (
     <SectionShell
       n="02·B"
-      title="What stands between you and the next milestone"
+      title="Score milestone diagnostics"
       subtitle="Deterministic bands derived from the scoring math — never a prediction."
     >
       <div className="space-y-4">
