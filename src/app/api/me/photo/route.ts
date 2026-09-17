@@ -13,7 +13,7 @@ import {
   FirestoreUnavailableError,
 } from "@/lib/firebase/firestore-repo";
 import { MAX_PHOTO_BYTES, MAX_PHOTO_BYTES_MB, detectImage } from "@/lib/api/image-validate";
-import { requireActiveUser } from "@/lib/account/guard";
+import { enforceActionRateLimit, requireActiveUser } from "@/lib/account/guard";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +58,11 @@ export async function POST(req: NextRequest) {
   if ("res" in auth) return auth.res;
   const uid = auth.ctx.uid;
   console.log(`[photo] requestId=${requestId} stage=AUTH_VERIFIED status=ok`);
+
+  // Uploads can allocate up to 10MB, invoke Blob storage, and replace server
+  // metadata. Bound them per verified UID before parsing multipart bytes.
+  const limited = await enforceActionRateLimit("photo-upload", uid, 12, 60 * 60 * 1000);
+  if (limited) return limited;
 
   const db = getAdminDb();
   if (isProductionDeployment() && !db) {

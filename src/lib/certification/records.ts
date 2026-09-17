@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getAuditFromFirestore } from "@/lib/firebase/firestore-repo";
 import {
@@ -72,7 +72,7 @@ export function legacyCertificateIdForAudit(auditId: string): string {
   return `RKL-CERT-${h}`;
 }
 
-function isCertificateIdForAudit(certificateId: unknown, auditId: string): boolean {
+export function isCertificateIdForAudit(certificateId: unknown, auditId: string): boolean {
   return certificateId === certificateIdForAudit(auditId) || certificateId === legacyCertificateIdForAudit(auditId);
 }
 
@@ -157,11 +157,174 @@ export type ReconcileAction =
   | "skipped-missing"
   | "skipped-no-db";
 
+const CERTIFICATION_RETRY_COLLECTION = "certificationReconciliationQueue";
+const MAX_CERTIFICATION_RETRY_ATTEMPTS = 5;
+const CERTIFICATION_RETRY_LEASE_MS = 5 * 60_000;
+type CertificationRetryClaim = { auditId: string; attempts: number } | "invalid" | null;
+
+/** Persist a deterministic, idempotent retry marker when audit completion's
+ * fail-open reconciliation cannot reach Firestore. */
+export async function enqueueCertificationReconciliationRetry(auditId: string): Promise<void> {
+  const db = getAdminDb();
+  if (!db || typeof auditId !== "string" || !/^RKL-(?:[0-9A-F]{12}|[0-9A-F]{24})$/i.test(auditId)) return;
+  const ref = db.collection(CERTIFICATION_RETRY_COLLECTION).doc(auditId.toUpperCase());
+  const now = new Date();
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(ref);
+    const data = existing.exists ? existing.data() : undefined;
+    const status = data?.status;
+    // A terminal task needs explicit operator intervention.  Silently
+    // resurrecting it here would turn a bounded retry queue into an
+    // unbounded one.  A currently leased task remains leased: the worker
+    // either completes it or returns it to pending after its attempt.
+    if (status === "failed") return;
+    tx.set(
+      ref,
+      {
+        auditId: auditId.toUpperCase(),
+        attempts:
+          typeof data?.attempts === "number" && Number.isFinite(data.attempts)
+            ? data.attempts
+            : 0,
+        ...(status === "processing" ? { requeuedAt: now } : { status: "pending" }),
+        updatedAt: now,
+        createdAt: data?.createdAt ?? now,
+      },
+      { merge: true }
+    );
+  });
+}
+
+/** Bounded scheduled reconciliation drain. Completed tasks are deleted; failed
+ * work stays durable but stops retrying after a small, inspectable bound. */
+export async function processCertificationReconciliationRetries(limit = 20): Promise<{ processed: number; completed: number; failed: number }> {
+  const db = getAdminDb();
+  if (!db) throw new Error("CERTIFICATION_RETRY_STORAGE_UNAVAILABLE");
+  const n = Math.max(1, Math.min(50, Math.floor(limit) || 20));
+  const queue = db.collection(CERTIFICATION_RETRY_COLLECTION);
+  const pending = await queue.where("status", "==", "pending").limit(n).get();
+  // A worker can terminate after it has claimed a task.  Include only expired
+  // leases so that recovery is automatic without allowing concurrent crons
+  // to execute the same reconciliation.
+  const remaining = Math.max(0, n - pending.docs.length);
+  const expiredLeases =
+    remaining > 0
+      ? await queue.where("status", "==", "processing").limit(remaining).get()
+      : null;
+  const tasks = [...pending.docs, ...(expiredLeases?.docs ?? [])];
+  let processed = 0, completed = 0, failed = 0;
+  for (const task of tasks) {
+    const leaseId = randomUUID();
+    const now = new Date();
+    const claim = await db.runTransaction(async (tx): Promise<CertificationRetryClaim> => {
+      const current = await tx.get(task.ref);
+      if (!current.exists) return null;
+      const data = current.data() as {
+        auditId?: unknown;
+        attempts?: unknown;
+        status?: unknown;
+        leaseExpiresAt?: unknown;
+      };
+      const attempts =
+        typeof data.attempts === "number" && Number.isFinite(data.attempts)
+          ? data.attempts
+          : 0;
+      const leaseExpiresAtMs = toMs(data.leaseExpiresAt);
+      const canClaim =
+        data.status === "pending" ||
+        (data.status === "processing" && leaseExpiresAtMs !== null && leaseExpiresAtMs <= now.getTime());
+      if (!canClaim) return null;
+      if (typeof data.auditId !== "string" || !/^RKL-(?:[0-9A-F]{12}|[0-9A-F]{24})$/i.test(data.auditId) || attempts >= MAX_CERTIFICATION_RETRY_ATTEMPTS) {
+        tx.set(task.ref, { status: "failed", updatedAt: now, leaseId: null, leaseExpiresAt: null }, { merge: true });
+        return "invalid";
+      }
+      tx.set(
+        task.ref,
+        {
+          status: "processing",
+          leaseId,
+          leaseExpiresAt: new Date(now.getTime() + CERTIFICATION_RETRY_LEASE_MS),
+          updatedAt: now,
+        },
+        { merge: true }
+      );
+      return { auditId: data.auditId.toUpperCase(), attempts };
+    });
+    if (claim === "invalid") {
+      failed++;
+      continue;
+    }
+    if (!claim) continue;
+    processed++;
+    try {
+      await reconcileCertificationForAudit(claim.auditId);
+      let finalized = false;
+      await db.runTransaction(async (tx) => {
+        const current = await tx.get(task.ref);
+        if (current.exists && current.data()?.leaseId === leaseId) {
+          tx.delete(task.ref);
+          finalized = true;
+        }
+      });
+      if (finalized) completed++;
+    } catch {
+      let finalized = false;
+      await db.runTransaction(async (tx) => {
+        const current = await tx.get(task.ref);
+        if (!current.exists || current.data()?.leaseId !== leaseId) return;
+        const next = claim.attempts + 1;
+        tx.set(
+          task.ref,
+          {
+            attempts: next,
+            status: next >= MAX_CERTIFICATION_RETRY_ATTEMPTS ? "failed" : "pending",
+            leaseId: null,
+            leaseExpiresAt: null,
+            updatedAt: new Date(),
+          },
+          { merge: true }
+        );
+        finalized = true;
+      });
+      if (finalized) failed++;
+    }
+  }
+  return { processed, completed, failed };
+}
+
 function toMs(v: unknown): number | null {
   if (typeof v === "number" && Number.isFinite(v)) return v;
-  if (v instanceof Date) return v.getTime();
+  if (v instanceof Date && Number.isFinite(v.getTime())) return v.getTime();
   const ms = (v as { toMillis?: () => number } | null | undefined)?.toMillis?.();
-  return typeof ms === "number" ? ms : null;
+  return typeof ms === "number" && Number.isFinite(ms) ? ms : null;
+}
+
+function toValidTimestampMs(v: unknown): number | null {
+  const timestampMs = toMs(v);
+  if (timestampMs !== null) return timestampMs;
+  if (typeof v !== "string") return null;
+  const parsed = Date.parse(v);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function isValidCertificationNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
+}
+
+/** Certification's retention invariant.  This is deliberately stricter than
+ * display access: malformed records cannot acquire or retain certification. */
+function hasValidCertificationRetention(record: {
+  userId: string | null;
+  visibility: "public" | "private";
+  expiresAtMs: number | null;
+}): boolean {
+  // Guest records are necessarily public and must carry the current guest TTL.
+  if (record.userId === null) {
+    return record.visibility === "public" && record.expiresAtMs !== null && record.expiresAtMs > Date.now();
+  }
+  // Authenticated reports are private by default but may be explicitly shared;
+  // their invariant is non-expiring retention, independent of visibility.
+  return record.expiresAtMs === null;
 }
 
 /** Deterministic verified-sites index document ID for a domain (debuggable, stable). */
@@ -214,10 +377,9 @@ export async function reconcileCertificationForAudit(
     return { action: "skipped-missing", reason: "Invalid auditId parameter" };
   }
 
-  const record = await getAuditFromFirestore(auditId).catch((err) => {
-    console.error(`[certification:reconcile] auditId=${auditId} fetch error:`, err instanceof Error ? err.message : "unknown");
-    return null;
-  });
+  // Do not convert a storage outage into a missing audit.  Callers deliberately
+  // keep reconciliation fail-open, and can persist a retry task from the error.
+  const record = await getAuditFromFirestore(auditId);
   if (!record) {
     await cleanupDanglingReferences(auditId).catch((err) =>
       console.error(`[certification] dangling cleanup failed for ${auditId}:`, err instanceof Error ? err.message : "unknown")
@@ -240,8 +402,26 @@ export async function reconcileCertificationForAudit(
     return { action: "skipped-private", domain, reason: "Private audit" };
   }
 
-  const r = record.report;
   const certId = certificateIdForAudit(auditId);
+
+  if (!hasValidCertificationRetention(record)) {
+    console.info(`[certification:reconcile] auditId=${auditId} domain=${domain} status=skipped-missing reason="Invalid retention state"`);
+    return { action: "skipped-missing", domain, reason: "Invalid retention state" };
+  }
+
+  // domains/{domain}.latestAuditId is written with the authoritative audit.
+  // A later *public* audit is terminal for an earlier one, even if the later
+  // audit fails certification. This prevents an older certificate resurrecting.
+  const latestDomain = await db.collection("domains").doc(docId).get();
+  const latestAuditId = latestDomain.exists ? latestDomain.data()?.latestAuditId : null;
+  if (typeof latestAuditId === "string" && latestAuditId && latestAuditId !== auditId) {
+    const latestAudit = await getAuditFromFirestore(latestAuditId);
+    if (latestAudit?.visibility === "public") {
+      return { action: "left-unchanged", domain, certificateId: certId, reason: "Newer public audit is authoritative" };
+    }
+  }
+
+  const r = record.report;
   const bits: StoredAuditBits = {
     certificateId: certId,
     domain,
@@ -459,9 +639,16 @@ function toPublicView(
   // manufactured here — missing or stale versions are invalid, full stop.
   if (stored.scoreVersion !== SCORE_VERSION) return null;
   if (stored.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) return null;
-  const certifiedMs = toMs(stored.certifiedAt) ?? Date.now();
+  const certifiedMs = toValidTimestampMs(stored.certifiedAt);
+  if (certifiedMs === null) return null;
+  if (!isCertificateIdForAudit(stored.certificateId, stored.auditId)) return null;
+  if (!isValidCertificationNumber(stored.overallScore) ||
+      !isValidCertificationNumber(stored.seoScore) ||
+      !isValidCertificationNumber(stored.aeoScore) ||
+      !isValidCertificationNumber(stored.geoScore) ||
+      (stored.confidencePercent !== null && !isValidCertificationNumber(stored.confidencePercent))) return null;
   return {
-    certificateId: stored.certificateId ?? certificateIdForAudit(stored.auditId),
+    certificateId: stored.certificateId!,
     domain: stored.domain,
     auditId: stored.auditId,
     overallScore: Number(stored.overallScore),
@@ -492,6 +679,8 @@ export type BadgeResolutionDiagnostic =
   | "SCORE_VERSION_MISMATCH"
   | "VERIFICATION_VERSION_MISMATCH"
   | "VERSION_MISMATCH"
+  | "SERVICE_UNAVAILABLE"
+  | "DATA_INTEGRITY_FAILURE"
   | "SIGNING_SECRET_MISSING"
   | "BADGE_RENDER_FAILED"
   | "RENDER_FAILED";
@@ -596,6 +785,8 @@ export function diagnosticHttpStatus(d: CertificateDiagnostic): {
     case "CERTIFICATION_SUPERSEDED":
       return { httpStatus: 409, badgeState: "superseded" };
     case "SIGNING_SECRET_MISSING":
+    case "SERVICE_UNAVAILABLE":
+    case "DATA_INTEGRITY_FAILURE":
       return { httpStatus: 503, badgeState: "unavailable" };
     case "BADGE_RENDER_FAILED":
     case "RENDER_FAILED":
@@ -646,7 +837,7 @@ export async function resolveVerifiedCertificate(
 ): Promise<CanonicalCertificateResult> {
   const db = getAdminDb();
   if (!db) {
-    return { status: "invalid", diagnostic: "CERTIFICATE_NOT_FOUND", httpStatus: 404, badgeState: "unavailable" };
+    return { status: "invalid", diagnostic: "SERVICE_UNAVAILABLE", httpStatus: 503, badgeState: "unavailable" };
   }
   const normalized = normalizeCertificateIdentifier(identifier);
   if (normalized.kind === "invalid") {
@@ -670,13 +861,15 @@ export async function resolveVerifiedCertificate(
     let stored: Partial<CertificationRecord> | null = null;
 
     if (normalized.kind === "certificate") {
-      // Indexed equality lookup (bounded: limit 1, no collection scan).
+       // Bounded duplicate detection. Certificate IDs must be globally unique;
+       // choosing an arbitrary matching document would be unsafe.
       const snap = await db
         .collection("certifications")
         .where("certificateId", "==", normalized.value)
-        .limit(1)
+        .limit(2)
         .get();
       if (snap.empty) return invalid("CERTIFICATE_NOT_FOUND");
+      if (snap.docs.length > 1) return invalid("DATA_INTEGRITY_FAILURE");
       const doc = snap.docs[0];
       stored = doc.data() as Partial<CertificationRecord>;
       auditId = doc.id;
@@ -717,12 +910,13 @@ export async function resolveVerifiedCertificate(
       return invalid("SCORE_MISMATCH");
     }
 
-    const record = await getAuditFromFirestore(auditId).catch(() => null);
+    const record = await getAuditFromFirestore(auditId);
     if (!record) {
-      const expired = await isAuditReadTimeExpired(auditId).catch(() => false);
+      const expired = await isAuditReadTimeExpired(auditId);
       return invalid(expired ? "AUDIT_EXPIRED" : "AUDIT_NOT_FOUND");
     }
     if (record.visibility !== "public") return invalid("AUDIT_PRIVATE");
+    if (!hasValidCertificationRetention(record)) return invalid("ELIGIBILITY_FAILED");
 
     const r = record.report;
     if (!r || !isRanklyCertified(r)) {
@@ -735,10 +929,10 @@ export async function resolveVerifiedCertificate(
     }
 
     const match =
-      Number(stored.overallScore) === r.overallScore &&
-      Number(stored.seoScore) === (r.pillars?.seo?.score ?? 0) &&
-      Number(stored.aeoScore) === (r.pillars?.aeo?.score ?? 0) &&
-      Number(stored.geoScore) === (r.pillars?.geo?.score ?? 0) &&
+      stored.overallScore === r.overallScore &&
+      stored.seoScore === (r.pillars?.seo?.score ?? 0) &&
+      stored.aeoScore === (r.pillars?.aeo?.score ?? 0) &&
+      stored.geoScore === (r.pillars?.geo?.score ?? 0) &&
       (stored.confidencePercent ?? null) ===
         (typeof r.auditConfidence?.percent === "number" ? r.auditConfidence.percent : null) &&
       extractCanonicalHostname(r.domain || "") === stored.domain;
@@ -749,7 +943,7 @@ export async function resolveVerifiedCertificate(
     return { status: "valid", view, diagnostic: "VALID" };
   } catch (err) {
     console.error("[certification] verification failed:", err instanceof Error ? err.message : err);
-    return invalid("BADGE_RENDER_FAILED");
+    return invalid("SERVICE_UNAVAILABLE");
   }
 }
 
@@ -896,15 +1090,45 @@ export function validateDirectoryRow(
   if (row.auditExpiresAtMs !== null && (expiresMs === null || expiresMs <= Date.now())) {
     return null;
   }
-  if (row.certificateId !== certificateIdForAudit(auditId)) return null;
+  if (!isCertificateIdForAudit(row.certificateId, auditId)) return null;
   if (!domain.includes(".") || extractCanonicalHostname(domain) !== domain) return null;
   for (const s of [row.overallScore, row.seoScore, row.aeoScore, row.geoScore]) {
     if (typeof s !== "number" || !Number.isFinite(s)) return null;
   }
   // certifiedAt must be a real timestamp (Date, Timestamp-like, or ISO string).
-  const certifiedMs = toMs(row.certifiedAt) ?? Date.parse(String(row.certifiedAt ?? ""));
-  if (!Number.isFinite(certifiedMs)) return null;
+  if (toValidTimestampMs(row.certifiedAt) === null) return null;
   return toPublicView({ ...(row as Partial<CertificationRecord>), auditId, domain });
+}
+
+function sameStaleDirectoryState(current: Partial<VerifiedSiteEntry>, stale: Partial<VerifiedSiteEntry>): boolean {
+  return current.auditId === stale.auditId &&
+    current.certificateId === stale.certificateId &&
+    current.verificationVersion === stale.verificationVersion &&
+    current.scoreVersion === stale.scoreVersion &&
+    current.status === stale.status &&
+    toValidTimestampMs(current.certifiedAt) === toValidTimestampMs(stale.certifiedAt);
+}
+
+/** A directory list may observe a stale row while a reconcile writes its
+ * replacement. Re-read inside a transaction before cleanup so an old snapshot
+ * can never delete a newly certified row. */
+async function deleteDirectoryRowIfStillStale(
+  db: ReturnType<typeof getAdminDb> & object,
+  ref: { get: () => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }> },
+  stale: Partial<VerifiedSiteEntry>
+): Promise<void> {
+  const transactionalDb = db as unknown as {
+    runTransaction: (fn: (tx: {
+      get: (r: typeof ref) => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+      delete: (r: typeof ref) => void;
+    }) => Promise<void>) => Promise<void>;
+  };
+  await transactionalDb.runTransaction(async (tx) => {
+    const fresh = await tx.get(ref);
+    if (!fresh.exists) return;
+    const current = fresh.data() as Partial<VerifiedSiteEntry>;
+    if (sameStaleDirectoryState(current, stale)) tx.delete(ref);
+  });
 }
 
 /** Whether an index row predates denormalized retention state (needs backfill). */
@@ -937,7 +1161,7 @@ export async function listVerifiedSites(limit = 50): Promise<PublicCertificateVi
   const MAX_PAGES = 40;
   try {
     const out: PublicCertificateView[] = [];
-    const staleRefs: Array<{ delete: () => Promise<unknown> }> = [];
+    const staleRefs: Array<{ ref: { get: () => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }> }; snapshot: Partial<VerifiedSiteEntry> }> = [];
     const seen = new Set<string>();
     let cursor: unknown = null;
     for (let page = 0; page < MAX_PAGES && out.length < n; page++) {
@@ -959,7 +1183,7 @@ export async function listVerifiedSites(limit = 50): Promise<PublicCertificateVi
         seen.add(key);
         let lb = d.data() as Partial<VerifiedSiteEntry>;
         if (!lb?.auditId || lb.status !== "certified") {
-          staleRefs.push(d.ref);
+          staleRefs.push({ ref: d.ref, snapshot: lb });
           continue;
         }
         if (isLegacyDirectoryRow(lb)) {
@@ -971,7 +1195,7 @@ export async function listVerifiedSites(limit = 50): Promise<PublicCertificateVi
           if (!fresh || !fresh.exists) continue; // invalidated during backfill
           lb = fresh.data() as Partial<VerifiedSiteEntry>;
           if (isLegacyDirectoryRow(lb)) {
-            staleRefs.push(d.ref);
+            staleRefs.push({ ref: d.ref, snapshot: lb });
             continue;
           }
         }
@@ -980,15 +1204,15 @@ export async function listVerifiedSites(limit = 50): Promise<PublicCertificateVi
           out.push(view);
           if (out.length >= n) break;
         } else {
-          staleRefs.push(d.ref);
+          staleRefs.push({ ref: d.ref, snapshot: lb });
         }
       }
       if (fetched < PAGE_SIZE) break; // last page — collection exhausted
     }
     // Best-effort hygiene: drop rows that no longer verify. Never fails the list.
-    for (const ref of staleRefs) {
+    for (const { ref, snapshot } of staleRefs) {
       try {
-        await ref.delete();
+        await deleteDirectoryRowIfStillStale(db, ref, snapshot);
       } catch (err) {
         console.error("[certification] stale verified-sites cleanup failed:", err instanceof Error ? err.message : err);
       }

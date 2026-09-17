@@ -348,7 +348,7 @@ describe("verified-sites API public access", () => {
     await reconcileCertificationForAudit(old);
     const fresh = seedAudit(nextId(), "swap.test", 99, { createdAtMs: NOW + 1000 });
     await reconcileCertificationForAudit(fresh);
-    expect((await GET({} as never, { params: Promise.resolve({ id: old }) })).status).toBe(404);
+    expect((await GET({} as never, { params: Promise.resolve({ id: old }) })).status).toBe(409);
     expect((await GET({} as never, { params: Promise.resolve({ id: fresh }) })).status).toBe(200);
   });
 });

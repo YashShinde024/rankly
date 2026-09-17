@@ -89,8 +89,9 @@ function seedAudit(
     createdAt: new Date(opts.createdAtMs ?? NOW),
     updatedAt: new Date(opts.createdAtMs ?? NOW),
   };
-  if (opts.expiresAtMs !== undefined && opts.expiresAtMs !== null) {
-    doc.expiresAt = new Date(opts.expiresAtMs);
+  const expiry = opts.expiresAtMs === undefined ? NOW + 7 * 24 * 60 * 60 * 1000 : opts.expiresAtMs;
+  if (expiry !== null) {
+    doc.expiresAt = new Date(expiry);
   }
   db._store.set(`audits/${id}`, { exists: true, data: doc });
 }

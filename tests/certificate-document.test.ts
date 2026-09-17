@@ -52,6 +52,7 @@ function seedQualifyingAudit(id: string, domain: string): void {
       visibility: "public",
       createdAt: new Date(NOW),
       updatedAt: new Date(NOW),
+      expiresAt: new Date(NOW + 7 * 24 * 60 * 60 * 1000),
     },
   });
 }
@@ -274,6 +275,7 @@ describe("certificate document page routing", () => {
         visibility: "public",
         createdAt: new Date(NOW + 60_000),
         updatedAt: new Date(NOW + 60_000),
+        expiresAt: new Date(NOW + 7 * 24 * 60 * 60 * 1000),
       },
     });
     await reconcileCertificationForAudit("RKL-DDDDDDDDDDDD");

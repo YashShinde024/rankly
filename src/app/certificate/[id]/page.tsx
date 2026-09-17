@@ -41,13 +41,21 @@ export default async function CertificatePage({ params }: PageProps) {
   const { id } = await params;
   // Single canonical pipeline shared with /api/badge/[id]: certificate ID,
   // audit ID, or domain all resolve through resolveVerifiedCertificate.
-  let certificate = null;
+  let resolved: Awaited<ReturnType<typeof resolveVerifiedCertificate>> | null = null;
   try {
-    const resolved = await resolveVerifiedCertificate(id);
-    certificate = resolved.status === "valid" ? resolved.view : null;
+    resolved = await resolveVerifiedCertificate(id);
   } catch {
-    certificate = null;
+    resolved = null;
   }
+  const certificate = resolved?.status === "valid" ? resolved.view : null;
+  const errorStatus = resolved && resolved.status !== "valid" ? resolved.httpStatus : null;
+  const lifecycleLabel = errorStatus === 410
+    ? "CERTIFICATION EXPIRED"
+    : errorStatus === 409
+      ? "CERTIFICATION SUPERSEDED"
+      : errorStatus === 503 || resolved === null
+        ? "VERIFICATION TEMPORARILY UNAVAILABLE"
+        : "CERTIFICATE NOT FOUND";
 
   const sealSvg = certificate
     ? renderOfficialCertificationSeal(96, certificate.overallScore)
@@ -248,7 +256,7 @@ export default async function CertificatePage({ params }: PageProps) {
             </>
           ) : (
             <section aria-label="No certificate" className="text-center space-y-4 py-12">
-              <h1 className="text-xl sm:text-2xl font-light tracking-tight">Not currently certified.</h1>
+              <h1 className="text-xl sm:text-2xl font-light tracking-tight">{lifecycleLabel}</h1>
               <p className="text-sm text-[#66666E] leading-relaxed max-w-md mx-auto">
                 Rankly has no current certification for this identifier. Certificates are
                 issued only to public audits meeting every certification gate — overall ≥ 97,

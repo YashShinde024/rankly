@@ -190,7 +190,7 @@ export function normalizeAuditIdParam(rawId: string): string | null {
   // Only exact, strict shapes are accepted — path fragments, traversal
   // sequences, and arbitrary strings can never match.
   if (id.toLowerCase() === "demo") return "demo";
-  if (/^rkl-[0-9a-f]{12}$/i.test(id)) return id.toUpperCase();
+  if (/^rkl-(?:[0-9a-f]{12}|[0-9a-f]{24})$/i.test(id)) return id.toUpperCase();
   if (/^[0-9a-f]{6}$/i.test(id)) return `RKL-${id.toUpperCase()}`;
   return null;
 }
@@ -217,7 +217,7 @@ export function normalizeCertificateOrAuditIdParam(rawId: string): string | null
 
   if (id.toLowerCase() === "demo") return "demo";
   if (/^rkl-cert-[0-9a-f]{8}$/i.test(id)) return id.toUpperCase();
-  if (/^rkl-[0-9a-f]{12}$/i.test(id)) return id.toUpperCase();
+  if (/^rkl-(?:[0-9a-f]{12}|[0-9a-f]{24})$/i.test(id)) return id.toUpperCase();
   if (/^[0-9a-f]{6}$/i.test(id)) return `RKL-${id.toUpperCase()}`;
 
   // Allow domain lookup if it looks like a valid hostname

@@ -79,8 +79,9 @@ export function evaluateCertificationEligibility(
   const failures: string[] = [];
 
   const rawScore = (report as { overallScore?: unknown } | null | undefined)?.overallScore;
-  const overallOk =
-    typeof rawScore === "number" && Number.isFinite(rawScore) && rawScore >= CERTIFICATION_MIN_OVERALL;
+  const isValidScore = (value: unknown): value is number =>
+    typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
+  const overallOk = isValidScore(rawScore) && rawScore >= CERTIFICATION_MIN_OVERALL;
   if (!overallOk) {
     failures.push(
       typeof rawScore === "number" && Number.isFinite(rawScore)
@@ -94,9 +95,9 @@ export function evaluateCertificationEligibility(
   const aeoScore = pillars?.aeo?.score;
   const geoScore = pillars?.geo?.score;
   const pillarsOk =
-    typeof seoScore === "number" &&
-    typeof aeoScore === "number" &&
-    typeof geoScore === "number" &&
+    isValidScore(seoScore) &&
+    isValidScore(aeoScore) &&
+    isValidScore(geoScore) &&
     seoScore >= CERTIFICATION_MIN_PILLAR &&
     aeoScore >= CERTIFICATION_MIN_PILLAR &&
     geoScore >= CERTIFICATION_MIN_PILLAR;
@@ -109,7 +110,7 @@ export function evaluateCertificationEligibility(
   }
 
   const confidence = (report as EligibilityReport | null | undefined)?.auditConfidence?.percent;
-  const confidenceOk = typeof confidence === "number" && confidence >= CERTIFICATION_MIN_CONFIDENCE;
+  const confidenceOk = isValidScore(confidence) && confidence >= CERTIFICATION_MIN_CONFIDENCE;
   if (!confidenceOk) {
     failures.push(
       typeof confidence === "number"

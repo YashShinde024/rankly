@@ -88,6 +88,7 @@ function persistAudit(id: string, domain: string, report: SeoAuditReport, opts: 
       visibility: opts.visibility ?? "public",
       createdAt: new Date(opts.createdAtMs ?? NOW),
       updatedAt: new Date(opts.createdAtMs ?? NOW),
+      ...(opts.visibility === "private" ? {} : { expiresAt: new Date(NOW + 7 * 24 * 60 * 60 * 1000) }),
     },
   });
 }
@@ -172,7 +173,7 @@ describe("E2E: certification + verified-sites + certificate lifecycle", () => {
     expect(await getVerifiedCertification(GOOD_ID)).toBeNull();
     expect(await getVerifiedCertification(DOMAIN)).toBeNull();
     const verifyAfterHtml = renderToStaticMarkup(await CertificatePage({ params: Promise.resolve({ id: GOOD_ID }) }));
-    expect(verifyAfterHtml).toContain("Not currently certified");
+    expect(verifyAfterHtml).toContain("CERTIFICATION SUPERSEDED");
 
     /* 10. Verified-sites row removed. */
     expect(await listVerifiedSites(50)).toEqual([]);

@@ -35,7 +35,7 @@ import { attachGuestCookie, readGuestId, createGuestId } from "@/lib/auth/guest"
 import { enforceActiveStatus } from "@/lib/account/guard";
 import { readJsonBody } from "@/lib/api/validate";
 import { isCooldownBypassDomain } from "@/lib/security/cooldown-bypass";
-import { reconcileCertificationForAudit } from "@/lib/certification/records";
+import { enqueueCertificationReconciliationRetry, reconcileCertificationForAudit } from "@/lib/certification/records";
 import type { AuthContext } from "@/lib/firebase/admin";
 import type { AuditVisibility, RateLimitWindow } from "@/lib/firebase/firestore-repo";
 import { detectPageType } from "@/lib/seo/page-classifier";
@@ -43,14 +43,13 @@ import { buildPageIntelligence } from "@/lib/seo/intelligence";
 import { SeoAuditReport } from "@/types/audit";
 
 /**
- * Collision-resistant audit ID: RKL- prefix + 12 hex chars (48 bits) from a
- * CSPRNG. Combined with the Firestore document write (which fails loudly on
- * an unexpected overwrite in dev rules), collision probability per pair is
- * 48 bits yields a per-pair collision probability of 2^-48. The birthday
- * bound grows with volume, so persistence must continue to reject overwrites.
+ * Collision-resistant audit ID: RKL- prefix + 24 hex chars (96 bits) from a
+ * CSPRNG. Existing 12-hex IDs remain readable for backwards compatibility,
+ * while new IDs make birthday collisions negligible at production volume.
+ * Persistence still uses create-only writes as the final no-overwrite guard.
  */
 function generateAuditRef(): string {
-  return `RKL-${randomBytes(6).toString("hex").toUpperCase()}`;
+  return `RKL-${randomBytes(12).toString("hex").toUpperCase()}`;
 }
 
 export const maxDuration = 30; // 30s timeout for Vercel Serverless
@@ -467,11 +466,11 @@ export async function POST(req: NextRequest) {
       reservedWindows = [];
     }
     if (guestClaimed) {
-      await releaseGuestClaim(guestId!);
+      await releaseGuestClaim(guestId!, operationClaimId);
       guestClaimed = false;
     }
     if (cooldownClaim?.claimed) {
-      await releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+      await releaseDomainClaim(canonicalHostname, cooldownClaim.previous, operationClaimId);
       cooldownClaim = null;
     }
   };
@@ -571,7 +570,7 @@ export async function POST(req: NextRequest) {
       if (!claim.claimed) {
         antiAbuse.releaseConcurrency();
         if (cooldownClaim?.claimed) {
-          await releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+          await releaseDomainClaim(canonicalHostname, cooldownClaim.previous, operationClaimId);
           cooldownClaim = null;
         }
         const res = NextResponse.json(
@@ -593,7 +592,7 @@ export async function POST(req: NextRequest) {
       console.error("[POST /api/audit] Guest claim failed:", claimErr);
       antiAbuse.releaseConcurrency();
       if (cooldownClaim?.claimed) {
-        await releaseDomainClaim(canonicalHostname, cooldownClaim.previous);
+        await releaseDomainClaim(canonicalHostname, cooldownClaim.previous, operationClaimId);
         cooldownClaim = null;
       }
       const failRes = NextResponse.json(
@@ -926,7 +925,7 @@ export async function POST(req: NextRequest) {
           visibility,
           websiteType: effectiveWebsiteType ?? "saas",
           analysisType: effectiveGoals ?? "all",
-          domainAudit: { hostname: canonicalHostname, when: now },
+          domainAudit: { hostname: canonicalHostname, when: now, claimId: operationClaimId },
         });
         persistenceState = "PERSISTENCE_COMMITTED";
       } else {
@@ -993,7 +992,7 @@ export async function POST(req: NextRequest) {
     // same-domain reuse serves it while guest state converges. The response is
     // a recoverable failure that carries the auditId.
     if (guestClaimed && guestId && db) {
-      const finalized = await finalizeGuestAudit(guestId, auditId);
+      const finalized = await finalizeGuestAudit(guestId, auditId, operationClaimId);
       if (!finalized) {
         console.error(
           `[POST /api/audit] Guest finalization could not be verified for guests/${guestId} · audit ${auditId} (report persisted)`
@@ -1025,6 +1024,12 @@ export async function POST(req: NextRequest) {
         await reconcileCertificationForAudit(auditId);
       } catch (certErr) {
         console.error(`[POST /api/audit] Certification reconciliation failed for ${auditId}:`, certErr);
+        // Tests and older deploys may carry a narrow reconciler adapter;
+        // preserve the audit's fail-open contract even if queue persistence is
+        // itself unavailable.
+        if (typeof enqueueCertificationReconciliationRetry === "function") {
+          await enqueueCertificationReconciliationRetry(auditId).catch(() => {});
+        }
       }
     }
 

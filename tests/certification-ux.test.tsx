@@ -92,7 +92,7 @@ function seedAudit(
   const doc: Record<string, unknown> = {
     auditId: id,
     reportData: JSON.parse(JSON.stringify(rep)),
-    userId: "owner-uid",
+    userId: opts.expiresAtMs === undefined ? "owner-uid" : null,
     visibility: opts.visibility ?? "public",
     createdAt: new Date(opts.createdAtMs ?? NOW),
     updatedAt: new Date(opts.createdAtMs ?? NOW),
