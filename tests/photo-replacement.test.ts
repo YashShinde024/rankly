@@ -46,6 +46,7 @@ const state: {
 
 vi.mock("@/lib/firebase/firestore-repo", () => ({
   FirestoreUnavailableError: class extends Error {},
+  consumeRateLimit: vi.fn(async () => ({ allowed: true, retryAfterSeconds: 0 })),
   getAccountStatus: vi.fn(async () => "active"),
   getUserPhoto: vi.fn(async () => state.photoPath ? { url: "https://blob.test/old.png", path: state.photoPath } : null),
   getUserPhotoSnapshot: vi.fn(async () => state.photoPath ? { url: "https://blob.test/old.png", path: state.photoPath, source: "custom" } : { url: null, path: null, source: null }),
@@ -71,6 +72,7 @@ vi.mock("@vercel/blob", () => blobMock);
 import { POST as photoPOST, DELETE as photoDELETE } from "../src/app/api/me/photo/route";
 import { GET as profilePhotoGET } from "../src/app/api/profile-photo/[uid]/route";
 import { verifyAuthToken } from "@/lib/firebase/admin";
+import { consumeRateLimit } from "@/lib/firebase/firestore-repo";
 import { MAX_PHOTO_BYTES } from "@/lib/api/image-validate";
 
 declare global {
@@ -117,6 +119,15 @@ beforeEach(() => {
 });
 
 describe("photo replacement safety", () => {
+  it("rate-limits uploads before parsing or sending bytes to Blob storage", async () => {
+    vi.mocked(consumeRateLimit).mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 60 });
+
+    const res = await photoPOST(pngRequest());
+
+    expect(res.status).toBe(429);
+    expect(blobMock.put).not.toHaveBeenCalled();
+  });
+
   it("P1: blob upload failure leaves the previous photo completely untouched", async () => {
     blobMock.put.mockRejectedValue(new Error("storage down"));
     const res = await photoPOST(pngRequest());

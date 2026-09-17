@@ -157,6 +157,7 @@ vi.mock("@/lib/certification/records", () => ({
   reconcileCertificationForAudit: vi.fn(async () => {
     throw new Error("simulated certification outage");
   }),
+  enqueueCertificationReconciliationRetry: vi.fn(async () => {}),
 }));
 
 import { POST } from "../src/app/api/audit/route";

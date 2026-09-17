@@ -9,8 +9,9 @@ export const dynamic = "force-dynamic";
  * Accepts an audit ID (RKL-…) or a bare domain. Backed by Firestore and
  * revalidated against the authoritative stored audit on every read: the
  * response reflects only currently-certified, public, unexpired audits
- * whose stored scores still match. Anything else is an indistinguishable
- * 404 (no existence oracle for private/expired/missing records).
+ * whose stored scores still match. Private and missing records remain
+ * indistinguishable; public lifecycle and service states use explicit HTTP
+ * status codes without exposing internal diagnostics.
  */
 export async function GET(
   _req: NextRequest,
@@ -28,6 +29,24 @@ export async function GET(
   try {
     const resolved = await resolveVerifiedCertificate(id);
     if (resolved.status !== "valid") {
+      if (resolved.httpStatus === 503) {
+        return NextResponse.json(
+          { error: "Service unavailable", message: "Certificate verification is temporarily unavailable." },
+          { status: 503 }
+        );
+      }
+      if (resolved.httpStatus === 410) {
+        return NextResponse.json(
+          { error: "Expired", message: "This certification has expired." },
+          { status: 410 }
+        );
+      }
+      if (resolved.httpStatus === 409) {
+        return NextResponse.json(
+          { error: "Superseded", message: "This certification has been superseded." },
+          { status: 409 }
+        );
+      }
       return NextResponse.json(
         { error: "Not found", message: "No certificate found for this identifier." },
         { status: 404 }

@@ -583,13 +583,15 @@ export function calculateIntelligenceScores(
   }
 
   // v3 SCORE SATURATION & CEILINGS
-  // Any unresolved non-pass check (warning or error) prevents reaching the certification tier (98+)
+  // Any unresolved non-pass check (warning or error) prevents reaching the
+  // near-perfect 98-point score milestone. Certification eligibility is owned
+  // exclusively by evaluateCertificationEligibility().
   const nonPassedFindings = checks.filter((c) => c.status !== "pass" && !c.notVerified);
   if (nonPassedFindings.length > 0) {
     scoreCeilingPush(scoreCeilings, {
       pillar: "Overall",
       ceiling: Math.min(overallScore, 97),
-      reason: `${nonPassedFindings.length} unresolved check(s) with warnings or errors prevent reaching the certification tier (98+).`,
+      reason: `${nonPassedFindings.length} unresolved check(s) with warnings or errors prevent reaching the near-perfect 98-point score milestone (not the certification threshold).`,
       code: "gate-nonpassed-ceiling",
     });
     overallScore = Math.min(overallScore, 97);
@@ -900,7 +902,7 @@ export function calculateIntelligenceScores(
   const milestones: ScoreMilestone[] = [
     buildMilestone(90, "Strong (90)", "Reaching 90 requires closing the largest remaining deductions."),
     buildMilestone(95, "Excellent (95)", "Reaching 95 requires near-flawless execution across all three pillars."),
-    buildMilestone(98, "Certification tier (98)", "Reaching 98 requires zero critical or high-severity findings and full pillar strength — the minimum for Rankly certification."),
+    buildMilestone(98, "Near-perfect (98)", "This is a 98-point score milestone, not the certification threshold. Certification eligibility is evaluated separately."),
     buildMilestone(100, "Perfect (100)", "100 requires every scored signal to pass, every applicable quality gate cleared, and no ceiling applied."),
   ];
 

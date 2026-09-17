@@ -156,7 +156,7 @@ export async function saveAuditToFirestore(
     websiteType: string;
     analysisType: string;
     /** When present, report + domain cooldown transition commit together. */
-    domainAudit?: { hostname: string; when: Date };
+    domainAudit?: { hostname: string; when: Date; claimId?: string };
   }
 ): Promise<void> {
   const db = getAdminDb();
@@ -224,27 +224,45 @@ export async function saveAuditToFirestore(
     const canonical = extractCanonicalHostname(opts.domainAudit.hostname);
     if (!canonical) throw new Error("INVALID_HOSTNAME");
     const when = opts.domainAudit.when;
-    const batch = db.batch();
-    batch.set(docRef, auditDocument);
-    batch.set(
-      db.collection("domains").doc(canonical),
-      {
-        hostname: canonical,
-        latestAuditId: report.id,
-        lastAuditAt: when,
-        nextAllowedAt: new Date(when.getTime() + DOMAIN_COOLDOWN_MS),
-        pendingClaim: false,
-        pendingSince: FieldValue.delete(),
-        pendingAuditId: FieldValue.delete(),
-        claimId: FieldValue.delete(),
-      },
-      { merge: true }
-    );
-    await batch.commit();
+    const domainRef = db.collection("domains").doc(canonical);
+    await db.runTransaction(async (tx) => {
+      // A stale worker must never finalize a newer recovered claim. The
+      // ownership check and audit create are one Firestore transaction.
+      if (opts.domainAudit?.claimId) {
+        const domain = await tx.get(domainRef);
+        const data = domain.data();
+        if (
+          !domain.exists ||
+          data?.pendingClaim !== true ||
+          data?.claimId !== opts.domainAudit.claimId
+        ) {
+          throw new Error("DOMAIN_CLAIM_LOST");
+        }
+      }
+      // An audit ID is a public, persistent identifier. Never let a collision
+      // overwrite an existing report (or its owner/visibility).
+      tx.create(docRef, auditDocument);
+      tx.set(
+        domainRef,
+        {
+          hostname: canonical,
+          latestAuditId: report.id,
+          lastAuditAt: when,
+          nextAllowedAt: new Date(when.getTime() + DOMAIN_COOLDOWN_MS),
+          pendingClaim: false,
+          pendingSince: FieldValue.delete(),
+          pendingAuditId: FieldValue.delete(),
+          claimId: FieldValue.delete(),
+        },
+        { merge: true }
+      );
+    });
     return;
   }
 
-  await docRef.set(auditDocument);
+  // The non-domain path has the same immutable-ID invariant as the atomic
+  // domain-audit batch above.
+  await docRef.create(auditDocument);
 }
 
 export interface FetchedAudit {
@@ -306,6 +324,9 @@ export async function getAuditFromFirestore(idOrDomain: string): Promise<Fetched
 
   const data = snap.data() as Partial<AuditDoc> & { reportData?: SeoAuditReport };
   if (!data.reportData) return null;
+  // Visibility is an access-control boundary. Never turn an absent or
+  // malformed value into a public audit: callers must treat it as unavailable.
+  if (data.visibility !== "public" && data.visibility !== "private") return null;
 
   // Read-time expiry is AUTHORITATIVE for every report that carries an
   // expiresAt (guest-only under the default policy; all reports under
@@ -327,7 +348,7 @@ export async function getAuditFromFirestore(idOrDomain: string): Promise<Fetched
   return {
     report: data.reportData,
     userId: data.userId ?? null,
-    visibility: data.visibility === "private" ? "private" : "public",
+    visibility: data.visibility,
     createdAtMs,
     updatedAtMs,
     expiresAtMs: expiresMs,
@@ -577,22 +598,40 @@ export async function tryClaimGuestAudit(
  *
  * Returns true only when consumption is verifiably recorded.
  */
-export async function finalizeGuestAudit(guestId: string, auditId: string): Promise<boolean> {
+export async function finalizeGuestAudit(
+  guestId: string,
+  auditId: string,
+  claimId?: string
+): Promise<boolean> {
   const db = requireDb();
   const ref = db.collection("guests").doc(guestId);
   const maxAttempts = 3;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      await ref.set(
-        {
-          auditUsed: true,
-          pendingClaim: false,
-          auditId,
-          userId: null,
-          updatedAt: new Date(),
-        },
-        { merge: true }
-      );
+      const finalized = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const data = snap.data() as { auditUsed?: unknown; auditId?: unknown; claimId?: unknown } | undefined;
+        // Retrying after an uncertain commit is safe only for the same audit.
+        if (data?.auditUsed === true) return data.auditId === auditId;
+        // A recovered claim belongs to a new request. Its predecessor cannot
+        // consume or mutate it after the safety window.
+        if (claimId && data?.claimId !== claimId) return false;
+        tx.set(
+          ref,
+          {
+            auditUsed: true,
+            pendingClaim: false,
+            auditId,
+            userId: null,
+            claimId: FieldValue.delete(),
+            pendingSince: FieldValue.delete(),
+            updatedAt: new Date(),
+          },
+          { merge: true }
+        );
+        return true;
+      });
+      if (!finalized) return false;
       const snap = await ref.get();
       const d = snap.data() as { auditUsed?: boolean; pendingClaim?: boolean; auditId?: string } | undefined;
       if (snap.exists && d?.auditUsed === true && d?.pendingClaim === false && d?.auditId === auditId) {
@@ -615,7 +654,7 @@ export async function finalizeGuestAudit(guestId: string, auditId: string): Prom
  * usage exists the document is removed entirely so guests/{id} never lingers
  * as a phantom "used" record.
  */
-export async function releaseGuestClaim(guestId: string): Promise<void> {
+export async function releaseGuestClaim(guestId: string, claimId?: string): Promise<void> {
   const db = getAdminDb();
   if (!db) return;
   try {
@@ -624,6 +663,7 @@ export async function releaseGuestClaim(guestId: string): Promise<void> {
       const snap = await tx.get(ref);
       if (!snap.exists) return;
       if (snap.data()?.auditUsed === true) return; // real usage — keep
+      if (claimId && snap.data()?.claimId !== claimId) return;
       tx.delete(ref);
     });
   } catch (err) {
@@ -814,30 +854,37 @@ export async function tryClaimDomainCooldown(
 /** Restore the pre-claim domain state after a failed/aborted audit. */
 export async function releaseDomainClaim(
   hostname: string,
-  previous: { latestAuditId: string | null; lastAuditAtMs: number } | null
+  previous: { latestAuditId: string | null; lastAuditAtMs: number } | null,
+  claimId?: string
 ): Promise<void> {
   const db = getAdminDb();
   if (!db) return;
   const canonical = extractCanonicalHostname(hostname);
   if (!canonical) return;
   try {
-    if (!previous) {
-      await db.collection("domains").doc(canonical).delete();
-      return;
-    }
-    await db
-      .collection("domains")
-      .doc(canonical)
-      .set(
+    const ref = db.collection("domains").doc(canonical);
+    await db.runTransaction(async (tx) => {
+      const current = await tx.get(ref);
+      if (claimId && (!current.exists || current.data()?.claimId !== claimId)) return;
+      if (!previous) {
+        tx.delete(ref);
+        return;
+      }
+      tx.set(
+        ref,
         {
           hostname: canonical,
           latestAuditId: previous.latestAuditId,
           lastAuditAt: new Date(previous.lastAuditAtMs),
           nextAllowedAt: new Date(previous.lastAuditAtMs + DOMAIN_COOLDOWN_MS),
           pendingClaim: false,
+          pendingSince: FieldValue.delete(),
+          pendingAuditId: FieldValue.delete(),
+          claimId: FieldValue.delete(),
         },
         { merge: false }
       );
+    });
   } catch (err) {
     console.error("[firestore] releaseDomainClaim failed:", err);
   }

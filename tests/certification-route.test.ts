@@ -168,6 +168,7 @@ vi.mock("@/lib/firebase/firestore-repo", () => ({
         visibility: opts.visibility,
         createdAt: new Date(),
         updatedAt: new Date(),
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       },
     });
   }),

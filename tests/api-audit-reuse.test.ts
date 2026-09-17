@@ -456,7 +456,7 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
     expect(refundedKeys).toContain(GUEST_DAILY_KEY);
     expect(refundedKeys).toContain(IP_HOURLY_KEY);
 
-    expect(releaseDomainClaim).toHaveBeenCalledWith("example.com", null);
+    expect(releaseDomainClaim).toHaveBeenCalledWith("example.com", null, expect.any(String));
   });
 
   it("TEST 13: a successful guest audit consumes its quota exactly once", async () => {

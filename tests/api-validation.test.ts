@@ -16,6 +16,7 @@ describe("normalizeAuditIdParam", () => {
   it("accepts well-formed RKL IDs (case-insensitive)", () => {
     expect(normalizeAuditIdParam("RKL-A1B2C3D4E5F6")).toBe("RKL-A1B2C3D4E5F6");
     expect(normalizeAuditIdParam("rkl-a1b2c3d4e5f6")).toBe("RKL-A1B2C3D4E5F6");
+    expect(normalizeAuditIdParam("rkl-a1b2c3d4e5f60718293a4b5c")).toBe("RKL-A1B2C3D4E5F60718293A4B5C");
   });
 
   it("accepts legacy 6-hex refs and the demo route", () => {

@@ -34,12 +34,17 @@ export default async function CertificatePrintPage({ params }: PageProps) {
   const { id } = await params;
   // Printable document consumes the SAME PublicCertificateView as the
   // verification page and badge — never reloads/recalculates scores.
-  let certificate = null;
+  let resolved: Awaited<ReturnType<typeof resolveVerifiedCertificate>> | null = null;
   try {
-    const resolved = await resolveVerifiedCertificate(id);
-    certificate = resolved.status === "valid" ? resolved.view : null;
+    resolved = await resolveVerifiedCertificate(id);
   } catch {
-    certificate = null;
+    resolved = null;
+  }
+  const certificate = resolved?.status === "valid" ? resolved.view : null;
+  const errorStatus = resolved && resolved.status !== "valid" ? resolved.httpStatus : null;
+
+  if (!certificate && (resolved === null || errorStatus === 503)) {
+    return <main className="mx-auto max-w-xl p-10 text-center"><h1 className="text-xl font-semibold">Verification temporarily unavailable</h1><p className="mt-3 text-sm text-neutral-600">The printable document is available only after live verification. Please try again shortly.</p></main>;
   }
 
   if (!certificate) notFound();

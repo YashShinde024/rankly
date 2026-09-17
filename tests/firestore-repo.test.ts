@@ -22,6 +22,7 @@ import { fakeDb } from "./helpers/fake-firestore";
 import {
   ensureUserProfile,
   finalizeGuestAudit,
+  releaseGuestClaim,
   tryClaimDomainCooldown,
   releaseDomainClaim,
   getAuditFromFirestore,
@@ -325,6 +326,28 @@ describe("getAuditFromFirestore — read-time expiry (TEST 15)", () => {
     const du = fakeDb._store.get("audits/RKL-SAVEUSER678")!.data!;
     expect(du.expiresAt).toBeUndefined(); // authenticated reports never expire under guest-7d
   });
+
+  it("refuses to overwrite an existing audit when an ID collision occurs", async () => {
+    seed("audits/RKL-COLLIDE1234", {
+      auditId: "RKL-COLLIDE1234",
+      userId: "owner-a",
+      visibility: "private",
+      reportData: { sentinel: "original" },
+    });
+
+    await expect(
+      saveAuditToFirestore(
+        { ...DEMO_AUDIT, id: "RKL-COLLIDE1234" },
+        { userId: "owner-b", visibility: "private", websiteType: "saas", analysisType: "all" }
+      )
+    ).rejects.toThrow("already exists");
+
+    expect(fakeDb._store.get("audits/RKL-COLLIDE1234")!.data).toMatchObject({
+      userId: "owner-a",
+      visibility: "private",
+      reportData: { sentinel: "original" },
+    });
+  });
 });
 
 describe("getUserAudits / linkGuestAudits — expiry-aware listing & linking", () => {
@@ -417,5 +440,71 @@ describe("getUserAudits / linkGuestAudits — expiry-aware listing & linking", (
     });
     expect(linked).toBe(1);
     expect(seen).toEqual(["RKL-LINK11234567"]);
+  });
+});
+
+describe("claim ownership after stale recovery", () => {
+  it("cannot finalize or release a guest claim recovered by another worker", async () => {
+    seed("guests/g4", {
+      pendingClaim: true,
+      auditUsed: false,
+      claimId: "new-worker",
+      pendingSince: ts(NOW),
+    });
+
+    await expect(finalizeGuestAudit("g4", "RKL-AA11BB22CC36", "old-worker")).resolves.toBe(false);
+    await releaseGuestClaim("g4", "old-worker");
+
+    expect(fakeDb._store.get("guests/g4")!.data).toMatchObject({
+      pendingClaim: true,
+      auditUsed: false,
+      claimId: "new-worker",
+    });
+  });
+
+  it("does not let a stale worker release a newer domain claim", async () => {
+    seed("domains/example.com", {
+      hostname: "example.com",
+      latestAuditId: null,
+      pendingClaim: true,
+      pendingSince: ts(NOW),
+      claimId: "new-worker",
+      pendingAuditId: "RKL-NEW123456789",
+    });
+
+    await releaseDomainClaim("example.com", null, "old-worker");
+
+    expect(fakeDb._store.get("domains/example.com")!.data).toMatchObject({
+      pendingClaim: true,
+      claimId: "new-worker",
+      pendingAuditId: "RKL-NEW123456789",
+    });
+  });
+
+  it("does not let a stale worker persist an audit against a newer domain claim", async () => {
+    seed("domains/example.com", {
+      hostname: "example.com",
+      latestAuditId: null,
+      pendingClaim: true,
+      pendingSince: ts(NOW),
+      claimId: "new-worker",
+    });
+
+    await expect(
+      saveAuditToFirestore(
+        { ...DEMO_AUDIT, id: "RKL-STALE1234567" },
+        {
+          userId: null,
+          guestId: "g1",
+          visibility: "public",
+          websiteType: "saas",
+          analysisType: "all",
+          domainAudit: { hostname: "example.com", when: new Date(), claimId: "old-worker" },
+        }
+      )
+    ).rejects.toThrow("DOMAIN_CLAIM_LOST");
+
+    expect(fakeDb._store.get("audits/RKL-STALE1234567")?.exists).not.toBe(true);
+    expect(fakeDb._store.get("domains/example.com")!.data).toMatchObject({ claimId: "new-worker" });
   });
 });

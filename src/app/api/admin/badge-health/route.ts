@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { diagnoseCertificateBadge } from "@/lib/certification/resolver";
+import { timingSafeEqual } from "crypto";
+import { diagnoseCertificateBadge, diagnosticHttpStatus } from "@/lib/certification/resolver";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
  * Protection: requires Authorization: Bearer <CRON_SECRET> (same operator
  * secret pattern as /api/cron/account-cleanup). Never exposes certificate
  * internals — returns stage pass/fail + first failing stage + diagnostic
- * code only. Anonymous callers get 401/503 without internals.
+ * code only. Anonymous callers get 404/503 without internals.
  */
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
@@ -18,9 +19,10 @@ export async function GET(req: NextRequest) {
     console.error("[admin/badge-health] CRON_SECRET missing — refusing (fail closed).");
     return NextResponse.json({ error: "SERVICE_UNAVAILABLE" }, { status: 503 });
   }
-  const auth = req.headers.get("authorization") ?? "";
-  if (auth !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  const presented = Buffer.from((req.headers.get("authorization") ?? "").trim(), "utf8");
+  const expected = Buffer.from(`Bearer ${secret}`, "utf8");
+  if (presented.length !== expected.length || !timingSafeEqual(presented, expected)) {
+    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   }
   const id = req.nextUrl.searchParams.get("id") ?? "";
   if (!id || id.length > 253) {
@@ -35,6 +37,6 @@ export async function GET(req: NextRequest) {
       firstFailure: diagnosis.firstFailure,
       stages: diagnosis.stages,
     },
-    { status: diagnosis.ok ? 200 : 404, headers: { "Cache-Control": "no-store" } }
+    { status: diagnosis.ok ? 200 : diagnosticHttpStatus(diagnosis.diagnostic).httpStatus, headers: { "Cache-Control": "no-store" } }
   );
 }

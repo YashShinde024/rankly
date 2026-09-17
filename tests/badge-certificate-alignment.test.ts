@@ -14,6 +14,8 @@ import {
   getVerifiedCertification,
   normalizeCertificateIdentifier,
   diagnoseCertificateBadge,
+  enqueueCertificationReconciliationRetry,
+  processCertificationReconciliationRetries,
 } from "@/lib/certification/records";
 import { GET } from "@/app/api/badge/[id]/route";
 import { GET as healthGET } from "@/app/api/admin/badge-health/route";
@@ -72,8 +74,9 @@ function seedQualifyingAudit(opts: { createdAtMs?: number; expiresAtMs?: number 
     createdAt: new Date(opts.createdAtMs ?? NOW),
     updatedAt: new Date(opts.createdAtMs ?? NOW),
   };
-  if (opts.expiresAtMs !== undefined && opts.expiresAtMs !== null) {
-    doc.expiresAt = new Date(opts.expiresAtMs);
+  const expiry = opts.expiresAtMs === undefined ? NOW + 7 * 24 * 60 * 60 * 1000 : opts.expiresAtMs;
+  if (expiry !== null) {
+    doc.expiresAt = new Date(expiry);
   }
   db._store.set(`audits/${AUDIT_ID}`, { exists: true, data: doc });
 }
@@ -174,6 +177,42 @@ describe("EXACT REGRESSION: certificate-id badge resolution stays aligned with c
     expect(res.status).toBe(200);
     expect(svg).toContain("RANKLY CERTIFIED");
     expect(svg).not.toContain("CERTIFICATION UNAVAILABLE");
+  });
+});
+
+describe("certification reconciliation retry leases", () => {
+  it("drains a pending task only after claiming it with a worker lease", async () => {
+    seedQualifyingAudit();
+    await enqueueCertificationReconciliationRetry(AUDIT_ID);
+
+    const result = await processCertificationReconciliationRetries(1);
+
+    expect(result).toEqual({ processed: 1, completed: 1, failed: 0 });
+    expect(db._store.get(`certificationReconciliationQueue/${AUDIT_ID}`)?.exists).toBe(false);
+    expect(db._store.get(`certifications/${AUDIT_ID}`)?.exists).toBe(true);
+  });
+
+  it("does not execute a task while another worker holds an unexpired lease", async () => {
+    seedQualifyingAudit();
+    db._store.set(`certificationReconciliationQueue/${AUDIT_ID}`, {
+      exists: true,
+      data: {
+        auditId: AUDIT_ID,
+        attempts: 0,
+        status: "processing",
+        leaseId: "other-worker",
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    const result = await processCertificationReconciliationRetries(1);
+
+    expect(result).toEqual({ processed: 0, completed: 0, failed: 0 });
+    expect(db._store.get(`certificationReconciliationQueue/${AUDIT_ID}`)!.data).toMatchObject({
+      status: "processing",
+      leaseId: "other-worker",
+    });
+    expect(db._store.get(`certifications/${AUDIT_ID}`)).toBeUndefined();
   });
 });
 
@@ -496,7 +535,7 @@ describe("operator diagnostics", () => {
     const anon = await healthGET(
       new NextRequest(`http://localhost/api/admin/badge-health?id=${certId}`)
     );
-    expect([401, 503]).toContain(anon.status);
+    expect([404, 503]).toContain(anon.status);
 
     const prev = process.env.CRON_SECRET;
     process.env.CRON_SECRET = "h".repeat(64);

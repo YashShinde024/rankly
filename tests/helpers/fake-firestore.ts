@@ -7,6 +7,7 @@
 type DocRec = { exists: boolean; data?: Record<string, unknown> };
 type DocRef = {
   get: () => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+  create: (d: Record<string, unknown>) => Promise<void>;
   set: (d: Record<string, unknown>, opts?: { merge?: boolean }) => Promise<void>;
   update: (d: Record<string, unknown>) => Promise<void>;
   delete: () => Promise<void>;
@@ -30,6 +31,16 @@ export function makeFakeFirestore() {
   const snapOf = (rec: DocRec) => ({ exists: rec.exists, data: () => rec.data });
   const docRef = (key: string): DocRef => ({
     get: async () => snapOf(store.get(key)!),
+    create: async (d) => {
+      if (failAllSets || failNextSets > 0) {
+        if (failNextSets > 0) failNextSets--;
+        throw new Error("simulated firestore failure");
+      }
+      const rec = store.get(key)!;
+      if (rec.exists) throw new Error("already exists");
+      rec.data = fsEncode(d) as Record<string, unknown>;
+      rec.exists = true;
+    },
     set: async (d, opts) => {
       if (failAllSets || failNextSets > 0) {
         if (failNextSets > 0) failNextSets--;
@@ -143,9 +154,12 @@ export function makeFakeFirestore() {
       // Firestore semantics: writes are BUFFERED inside the transaction and
       // applied atomically at COMMIT time. A failing write surfaces as a
       // rejected transaction — even though tx.set() itself never awaited.
-      const ops: Array<["set" | "update" | "delete", DocRef, Record<string, unknown>?, { merge?: boolean }?]> = [];
+      const ops: Array<["create" | "set" | "update" | "delete", DocRef, Record<string, unknown>?, { merge?: boolean }?]> = [];
       const result = await fn({
         get: async (ref: DocRef) => ref.get(),
+        create: (ref: DocRef, d: Record<string, unknown>) => {
+          ops.push(["create", ref, d]);
+        },
         set: (ref: DocRef, d: Record<string, unknown>, o?: { merge?: boolean }) => {
           ops.push(["set", ref, d, o]);
         },
@@ -161,7 +175,8 @@ export function makeFakeFirestore() {
           if (failNextSets > 0) failNextSets--;
           throw new Error("simulated firestore failure");
         }
-        if (op === "set") await ref.set(d!, o);
+        if (op === "create") await ref.create(d!);
+        else if (op === "set") await ref.set(d!, o);
         else if (op === "update") await ref.update(d!);
         else await ref.delete();
       }
