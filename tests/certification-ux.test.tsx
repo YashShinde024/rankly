@@ -147,11 +147,9 @@ describe("Rankly Comprehensive End-to-End Certification Tests (17 Requirements)"
   it("2. Verified Sites offers View Certificate", async () => {
     seedAudit(ID1);
     await reconcileCertificationForAudit(ID1);
-    const certId = certificateIdForAudit(ID1);
-
     const html = renderToStaticMarkup((await VerifiedPage()) as never);
     expect(html).toContain("View Certificate");
-    expect(html).toContain(`/certificate/${certId}`);
+    expect(html).toContain(`/certificate/${ID1}`);
   });
 
   // 3. Verified Sites offers Download Certificate
@@ -214,7 +212,7 @@ describe("Rankly Comprehensive End-to-End Certification Tests (17 Requirements)"
     expect(html).toContain("Yash Shinde");
     expect(html).toContain("Founder, Nyxen");
     expect(html).toContain("Yash Shinde — Founder, Nyxen");
-    expect(html).toContain(`https://rankly.nyxen.in/certificate/${cert!.certificateId}`);
+    expect(html).toContain(`https://rankly.nyxen.in/certificate/${ID1}`);
   });
 
   // 7. Only one Rankly primary logo is rendered
@@ -375,10 +373,8 @@ describe("Rankly Comprehensive End-to-End Certification Tests (17 Requirements)"
   it("16. Verified Sites entry links directly to the certificate verification page", async () => {
     seedAudit(ID1);
     await reconcileCertificationForAudit(ID1);
-    const certId = certificateIdForAudit(ID1);
-
     const html = renderToStaticMarkup((await VerifiedPage()) as never);
-    expect(html).toContain(`href="/certificate/${certId}"`);
+    expect(html).toContain(`href="/certificate/${ID1}"`);
   });
 
   // 17. Verified Sites entry → printable certificate

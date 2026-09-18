@@ -122,7 +122,7 @@ describe("E2E: certification + verified-sites + certificate lifecycle", () => {
     /* 4. /verified renders WITHOUT authentication. */
     const lbHtml = renderToStaticMarkup(await VerifiedPage());
     expect(lbHtml).toContain(DOMAIN);
-    expect(lbHtml).toContain(`href="/certificate/${certificateId}"`);
+    expect(lbHtml).toContain(`href="/certificate/${GOOD_ID}"`);
     expect(lbHtml).toContain(`href="/certificate/RKL-AAAAAAAAAAAA/print"`);
     expect(lbHtml).not.toContain("Sign in to view");
 

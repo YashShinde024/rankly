@@ -145,8 +145,15 @@ export async function POST(req: NextRequest) {
       ? Math.max(1, Math.min(ONBOARDING_TOTAL_STEPS, Math.round(body.onboardingStep)))
       : undefined;
 
+  const hasProfileChanges =
+    nickname !== undefined ||
+    bio !== undefined ||
+    sanitizedLinks !== null ||
+    onboarding !== undefined ||
+    onboardingStep !== undefined;
+
   try {
-    await ensureUserProfile(
+    const created = await ensureUserProfile(
       {
         uid: authCtx.uid,
         displayName: authCtx.name,
@@ -157,7 +164,6 @@ export async function POST(req: NextRequest) {
       // onboardingCompleted is deliberately NOT forwarded — server-controlled.
       {
         nickname,
-        markLogin: true,
         ...(bio !== undefined ? { bio } : {}),
         ...(sanitizedLinks !== null ? { links: sanitizedLinks } : {}),
         onboarding,
@@ -166,7 +172,7 @@ export async function POST(req: NextRequest) {
     );
     // Read-back: 200 is returned ONLY once users/{uid} verifiably exists in
     // Firestore — never on the strength of a write that "didn't throw".
-    await verifyUserProfileWrite(authCtx.uid);
+    if (created || hasProfileChanges) await verifyUserProfileWrite(authCtx.uid);
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (err) {
     if (err instanceof FirestoreUnavailableError) {

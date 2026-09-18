@@ -57,7 +57,7 @@ import {
 export function renderCertificateDocumentHtml(cert: PublicCertificateView): string {
   const issued = fmtDateLong(cert.certifiedAt);
   const verifiedOn = fmtDateShort(new Date());
-  const verifiedUrl = `${SITE_URL}/certificate/${encodeURIComponent(cert.certificateId)}`;
+  const verifiedUrl = `${SITE_URL}/certificate/${encodeURIComponent(cert.auditId)}`;
   const overall = Number.isFinite(cert.overallScore) ? Math.round(cert.overallScore) : 0;
   const seo = Number.isFinite(cert.seoScore) ? Math.round(cert.seoScore) : 0;
   const aeo = Number.isFinite(cert.aeoScore) ? Math.round(cert.aeoScore) : 0;

@@ -85,6 +85,8 @@ interface AuthContextValue {
   /** True when the last profile fetch failed (server/config issue). */
   profileError: boolean;
   refreshProfile: () => Promise<void>;
+  /** Applies a safe local profile patch and returns a rollback callback. */
+  applyOptimisticProfilePatch: (patch: Partial<RanklyProfile>) => () => void;
   /** Re-attempts the post-auth profile sync (used after a recoverable failure). */
   retryProfileSync: () => Promise<boolean>;
   signInWithGoogle: () => Promise<RanklyUser>;
@@ -121,8 +123,9 @@ function toRanklyUser(u: User): RanklyUser {
  */
 const syncedUids = new Set<string>();
 const inFlightSyncs = new Map<string, Promise<void>>();
+const inFlightProfileHydrations = new Map<string, Promise<void>>();
 
-async function postWithRetry(path: string, token: string, attempts = 3): Promise<boolean> {
+async function postWithRetry(path: string, token: string, attempts = 2): Promise<boolean> {
   for (let i = 0; i < attempts; i++) {
     try {
       const res = await fetch(path, {
@@ -194,12 +197,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const auth = getFirebaseAuth();
     if (!auth?.currentUser) {
       setProfile(null);
+      setProfileLoading(false);
       return;
     }
+    const uid = auth.currentUser.uid;
+    const isCurrentUser = () => auth.currentUser?.uid === uid;
     setProfileLoading(true);
     try {
       const res = await authenticatedFetch("/api/me/profile");
       const data = await res.json().catch(() => null);
+      if (!isCurrentUser()) return;
       if (res.status === 403 && (data?.error === "ACCOUNT_DEACTIVATED" || data?.error === "ACCOUNT_DELETING")) {
         // The server rejected this workspace (lifecycle guard). Synthesize a
         // disabled profile so client routing sends the user into the
@@ -248,11 +255,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setProfileError(true);
       }
     } catch {
-      setProfile(null);
-      setProfileError(true);
+      if (isCurrentUser()) {
+        setProfile(null);
+        setProfileError(true);
+      }
     } finally {
-      setProfileLoading(false);
+      if (isCurrentUser()) setProfileLoading(false);
     }
+  }, []);
+
+  const applyOptimisticProfilePatch = useCallback((patch: Partial<RanklyProfile>) => {
+    let previous: RanklyProfile | null = null;
+    setProfile((current) => {
+      previous = current;
+      return current ? { ...current, ...patch } : current;
+    });
+    return () => setProfile(previous);
   }, []);
 
   const retryProfileSync = useCallback(async (): Promise<boolean> => {
@@ -263,6 +281,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const synced = syncedUids.has(current.uid);
     if (synced) await refreshProfile();
     return synced;
+  }, [refreshProfile]);
+
+  /** Firestore work runs after Firebase has already published the user. */
+  const schedulePostAuthProfileWork = useCallback((fbUser: User) => {
+    if (inFlightProfileHydrations.has(fbUser.uid)) return;
+    let task: Promise<void> | undefined;
+    task = (async () => {
+      try {
+        await syncProfile(fbUser);
+        const auth = getFirebaseAuth();
+        if (auth?.currentUser?.uid === fbUser.uid) await refreshProfile();
+      } finally {
+        if (task && inFlightProfileHydrations.get(fbUser.uid) === task) {
+          inFlightProfileHydrations.delete(fbUser.uid);
+        }
+      }
+    })();
+    inFlightProfileHydrations.set(fbUser.uid, task);
   }, [refreshProfile]);
 
   useEffect(() => {
@@ -286,24 +322,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Refreshing concurrently would race /api/me/profile against the
         // users/{uid} write and strand onboarding on a stale/empty profile.
         // A uid already marked synced skips straight to the fetch.
-        const pending = syncedUids.has(fbUser.uid) ? Promise.resolve() : syncProfile(fbUser);
-        void pending.then(() => refreshProfile());
+        schedulePostAuthProfileWork(fbUser);
       } else {
         setProfile(null);
+        setProfileLoading(false);
+        setProfileError(false);
       }
     });
     return unsub;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [schedulePostAuthProfileWork]);
 
   const afterAuth = useCallback(async (fbUser: User) => {
-    await syncProfile(fbUser);
+    schedulePostAuthProfileWork(fbUser);
 
     try {
       localStorage.removeItem("rankly_guest_audit_used");
     } catch {}
     return toRanklyUser(fbUser);
-  }, []);
+  }, [schedulePostAuthProfileWork]);
 
   const signInWithGoogle = useCallback(async () => {
     const auth = getFirebaseAuth();
@@ -402,9 +438,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (uid) {
       syncedUids.delete(uid);
       inFlightSyncs.delete(uid);
+      inFlightProfileHydrations.delete(uid);
     }
     setUser(null);
     setProfile(null);
+    setProfileLoading(false);
+    setProfileError(false);
   }, []);
 
   const getIdToken = useCallback(async () => {
@@ -425,6 +464,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profileLoading,
       profileError,
       refreshProfile,
+      applyOptimisticProfilePatch,
       retryProfileSync,
       signInWithGoogle,
       signInEmail,
@@ -442,6 +482,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profileLoading,
       profileError,
       refreshProfile,
+      applyOptimisticProfilePatch,
       retryProfileSync,
       signInWithGoogle,
       signInEmail,

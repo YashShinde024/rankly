@@ -49,6 +49,11 @@ export default async function CertificatePage({ params }: PageProps) {
   }
   const certificate = resolved?.status === "valid" ? resolved.view : null;
   const errorStatus = resolved && resolved.status !== "valid" ? resolved.httpStatus : null;
+  if (!certificate) {
+    console.info(
+      `[certificate:diagnostic] code=${resolved?.status === "invalid" ? resolved.diagnostic : "SERVICE_UNAVAILABLE"} id=${id.slice(0, 64)}`
+    );
+  }
   const lifecycleLabel = errorStatus === 410
     ? "CERTIFICATION EXPIRED"
     : errorStatus === 409

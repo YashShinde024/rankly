@@ -1154,7 +1154,7 @@ export async function ensureUserProfile(
      */
     links?: Record<string, string> | null;
   }
-): Promise<void> {
+): Promise<boolean> {
   const db = getAdminDb();
   // NEVER silently no-op: callers must be able to distinguish a successful
   // sync from an unconfigured/failed one (routes translate this to 503).
@@ -1218,6 +1218,7 @@ export async function ensureUserProfile(
         ? { onboardingStep: Math.max(1, Math.min(ONBOARDING_TOTAL_STEPS, Math.round(opts.onboardingStep))) }
         : {}),
     });
+    return true;
   } else {
     // Out-of-order protection: once a user's onboarding is COMPLETED, late
     // draft saves from older wizard requests can never regress the state.
@@ -1245,15 +1246,16 @@ export async function ensureUserProfile(
       if (Object.keys(patch).length > 1) {
         await ref.set(patch, { merge: true });
       }
-      return;
+      return false;
     }
 
     const patch = buildPatch();
-    patch.updatedAt = now;
     if (opts?.markLogin) patch.lastLoginAt = now;
     if (Object.keys(patch).length > 0) {
+      patch.updatedAt = now;
       await ref.set(patch, { merge: true });
     }
+    return false;
   }
 }
 

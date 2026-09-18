@@ -72,6 +72,7 @@ export function AccountView() {
     profile,
     profileLoading,
     refreshProfile,
+    applyOptimisticProfilePatch,
     signOutUser,
     resetPassword,
     sendVerificationEmail,
@@ -165,6 +166,7 @@ export function AccountView() {
     if (!currentProfile || saving) return;
     setSaving(true);
     setSaveError(null);
+    let rollback: (() => void) | null = null;
     try {
       const body: Record<string, unknown> = {};
       const nextNickname = nicknameDraft.trim();
@@ -185,20 +187,32 @@ export function AccountView() {
         return;
       }
 
+      rollback = applyOptimisticProfilePatch({
+        ...(Object.prototype.hasOwnProperty.call(body, "nickname") ? { nickname: nextNickname || null } : {}),
+        ...(Object.prototype.hasOwnProperty.call(body, "bio") ? { bio: nextBio || null } : {}),
+        ...(Object.prototype.hasOwnProperty.call(body, "links") ? { links: Object.keys(nextLinks).length ? nextLinks : null } : {}),
+      });
+      // The server remains authoritative, but close the editor and reflect
+      // the safe local change before waiting on a remote Firestore write.
+      setEditing(false);
+
       const res = await authenticatedFetch("/api/users/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
       if (!res.ok) {
+        rollback();
         setSaveError("Couldn't save your changes.");
         return;
       }
       await refreshProfile();
-      setEditing(false);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
     } catch {
+      // A network or server failure restores the precise profile snapshot
+      // captured immediately before the optimistic patch.
+      rollback?.();
       setSaveError("Couldn't save your changes.");
     } finally {
       setSaving(false);

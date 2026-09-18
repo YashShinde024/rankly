@@ -35,7 +35,6 @@ export const metadata: Metadata = {
  * never appear.
  */
 function VerifiedEntry({ entry }: { entry: PublicCertificateView }) {
-  const certLookup = entry.certificateId || entry.auditId;
   return (
     <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 px-5 py-4">
       <div className="min-w-0 flex-1">
@@ -55,7 +54,7 @@ function VerifiedEntry({ entry }: { entry: PublicCertificateView }) {
       </div>
       <div className="shrink-0 flex items-center gap-2">
         <Link
-          href={`/certificate/${encodeURIComponent(certLookup)}`}
+          href={`/certificate/${encodeURIComponent(entry.auditId)}`}
           className="font-mono text-[11px] uppercase tracking-wider border border-[#EFEFEA] px-2.5 py-1.5 text-[#66666E] hover:text-[#121214] hover:border-[#121214] transition-colors"
         >
           View Certificate
