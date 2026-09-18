@@ -1338,3 +1338,98 @@ export async function reconcileDirectoryData(limit = 50): Promise<ReconcileDirec
   return summary;
 }
 
+export interface ReconcileUserAuditsSummary {
+  scanned: number;
+  reconciled: number;
+  errors: number;
+  details: Array<{ auditId: string; action: string; reason?: string }>;
+}
+
+/**
+ * Reconciles certification for all qualifying public, non-expiring audits owned by a verified user.
+ * Bounded (default 25 audits), idempotent, and fail-safe.
+ * UID is derived strictly from the verified Firebase ID token context.
+ */
+export async function reconcileUserAudits(
+  uid: string,
+  limit = 25
+): Promise<ReconcileUserAuditsSummary> {
+  const summary: ReconcileUserAuditsSummary = {
+    scanned: 0,
+    reconciled: 0,
+    errors: 0,
+    details: [],
+  };
+
+  if (!uid || typeof uid !== "string") return summary;
+
+  const db = getAdminDb();
+  if (!db) {
+    console.info(`[certification:reconcileUserAudits] uid=${uid} skipped: database unconfigured`);
+    return summary;
+  }
+
+  try {
+    const max = Math.max(1, Math.min(50, Math.floor(limit) || 25));
+    // Query using existing index: collection("audits").where("userId", "==", uid).orderBy("createdAt", "desc")
+    // Fall back without orderBy if compound index isn't ready or during unit tests.
+    let snapshot;
+    try {
+      snapshot = await db
+        .collection("audits")
+        .where("userId", "==", uid)
+        .orderBy("createdAt", "desc")
+        .limit(max)
+        .get();
+    } catch {
+      snapshot = await db
+        .collection("audits")
+        .where("userId", "==", uid)
+        .limit(max)
+        .get();
+    }
+
+    summary.scanned = snapshot.docs.length;
+
+    for (const doc of snapshot.docs) {
+      const auditId = doc.id;
+      const data = doc.data();
+      const visibility = data?.visibility;
+      const expiresAt = data?.expiresAt;
+
+      // Only public, non-expiring audits can qualify for certification
+      if (visibility !== "public" || expiresAt != null) {
+        continue;
+      }
+
+      try {
+        const result = await reconcileCertificationForAudit(auditId);
+        summary.reconciled++;
+        summary.details.push({
+          auditId,
+          action: result.action,
+          reason: result.reason,
+        });
+      } catch (err) {
+        summary.errors++;
+        console.error(
+          `[certification:reconcileUserAudits] auditId=${auditId} uid=${uid} failed:`,
+          err instanceof Error ? err.message : err
+        );
+        summary.details.push({
+          auditId,
+          action: "error",
+          reason: err instanceof Error ? err.message : "unknown",
+        });
+      }
+    }
+  } catch (err) {
+    console.error(
+      `[certification:reconcileUserAudits] uid=${uid} scan failed:`,
+      err instanceof Error ? err.message : err
+    );
+  }
+
+  return summary;
+}
+

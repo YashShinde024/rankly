@@ -29,6 +29,7 @@ import {
 import { isRanklyCertified as pdfIsRanklyCertified } from "@/lib/pdf/generate-pdf";
 import {
   reconcileCertificationForAudit,
+  reconcileUserAudits,
   getVerifiedCertification,
   verifiedSiteDocIdForDomain,
   certificateIdForAudit,
@@ -655,5 +656,64 @@ describe("certificate verification integrity", () => {
     expect(res1.action).toBe("certified");
     expect(res2.action).toBe("certified");
     expect(res1.certificateId).toBe(res2.certificateId);
+  });
+
+  describe("reconcileUserAudits (Post-verification reconciliation)", () => {
+    it("reconciles qualifying public audits owned by a verified user", async () => {
+      const userUid = "verified-user-456";
+      seedAudit("RKL-A1B2C3D4E5F6", {
+        userId: userUid,
+        visibility: "public",
+        expiresAtMs: null,
+        domain: "user-qualifying.com",
+      });
+      seedAudit("RKL-A2B2C2D2E2F2", {
+        userId: userUid,
+        visibility: "public",
+        expiresAtMs: null,
+        domain: "user-failing.com",
+        report: { overallScore: 80 },
+      });
+      seedAudit("RKL-A3B3C3D3E3F3", {
+        userId: userUid,
+        visibility: "private",
+        expiresAtMs: null,
+        domain: "user-private.com",
+      });
+
+      const summary = await reconcileUserAudits(userUid);
+      expect(summary.scanned).toBe(3);
+      expect(summary.reconciled).toBe(2);
+
+      const cert1 = await getVerifiedCertification("RKL-A1B2C3D4E5F6");
+      expect(cert1).not.toBeNull();
+      expect(cert1?.status).toBe("certified");
+
+      const cert2 = await getVerifiedCertification("RKL-A2B2C2D2E2F2");
+      expect(cert2).toBeNull();
+
+      const cert3 = await getVerifiedCertification("RKL-A3B3C3D3E3F3");
+      expect(cert3).toBeNull();
+    });
+
+    it("is idempotent on repeated runs", async () => {
+      const userUid = "verified-user-idempotent";
+      seedAudit("RKL-123456ABCDEF", {
+        userId: userUid,
+        visibility: "public",
+        expiresAtMs: null,
+        domain: "user-idempotent.com",
+      });
+
+      const run1 = await reconcileUserAudits(userUid);
+      expect(run1.reconciled).toBe(1);
+
+      const run2 = await reconcileUserAudits(userUid);
+      expect(run2.reconciled).toBe(1);
+
+      const cert = await getVerifiedCertification("RKL-123456ABCDEF");
+      expect(cert).not.toBeNull();
+      expect(cert?.status).toBe("certified");
+    });
   });
 });

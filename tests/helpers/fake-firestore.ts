@@ -136,9 +136,10 @@ export function makeFakeFirestore() {
               get: async () => {
                 const res = await runQuery();
                 const key = (d: { data: () => Record<string, unknown> | undefined }) => {
-                  const v = d.data()?.[field] as { getTime?: () => number } | number | undefined;
-                  const ms = typeof v === "number" ? v : (v?.getTime?.() ?? 0);
-                  return ms;
+                  const v = d.data()?.[field] as { toMillis?: () => number; getTime?: () => number } | number | undefined;
+                  if (typeof v === "number") return v;
+                  const ms = v?.toMillis?.() ?? v?.getTime?.();
+                  return typeof ms === "number" ? ms : 0;
                 };
                 res.docs.sort((a, b) => (dir === "desc" ? key(b) - key(a) : key(a) - key(b)));
                 res.docs = res.docs.slice(0, n);

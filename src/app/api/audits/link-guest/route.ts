@@ -39,11 +39,18 @@ export async function POST(req: NextRequest) {
       },
     });
     // Linking lifts guest expiry, which the verified-sites index denormalizes:
-    // refresh derived certification state for every linked audit. Fail-open —
-    // reconciliation must never break linking.
-    for (const auditId of linkedIds.slice(0, 25)) {
-      await reconcileCertificationForAudit(auditId).catch((err) =>
-        console.error("[POST /api/audits/link-guest] post-link reconcile failed:", err instanceof Error ? err.message : err)
+    // refresh derived certification state ONLY when the account email is already verified.
+    // Unverified accounts link audits safely (authenticated + non-expiring + public),
+    // but certification is deferred until the email address is verified.
+    if (auth.ctx.emailVerified) {
+      for (const auditId of linkedIds.slice(0, 25)) {
+        await reconcileCertificationForAudit(auditId).catch((err) =>
+          console.error("[POST /api/audits/link-guest] post-link reconcile failed:", err instanceof Error ? err.message : err)
+        );
+      }
+    } else {
+      console.info(
+        `[POST /api/audits/link-guest] Skipped certification reconciliation for unverified user ${auth.ctx.uid} (${linkedIds.length} audits linked)`
       );
     }
     return NextResponse.json({ success: true, linked }, { status: 200 });
