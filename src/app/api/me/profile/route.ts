@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
  * served while the workspace is disabled.
  */
 export async function GET(req: NextRequest) {
-  const auth = await requireActiveUser(req);
+  const auth = await requireActiveUser(req, { allowMissing: true });
   if ("res" in auth) return auth.res;
   const { uid } = auth.ctx;
   // Production: Firestore must be available — a null profile here would be a
@@ -41,8 +41,26 @@ export async function GET(req: NextRequest) {
     let profile = await getUserProfileSubset(uid);
     if (!profile) {
       // First sync may not have run yet — create then read back.
-      await ensureProfileFor(auth.ctx);
-      profile = await getUserProfileSubset(uid);
+      await ensureUserProfile({
+        uid: auth.ctx.uid,
+        displayName: auth.ctx.name,
+        email: auth.ctx.email,
+        photoURL: auth.ctx.picture,
+        provider: auth.ctx.provider,
+      });
+      profile = {
+        nickname: null,
+        displayName: auth.ctx.name,
+        photoURL: null,
+        photoSource: null,
+        bio: null,
+        links: null,
+        onboardingCompleted: false,
+        onboardingStep: 1,
+        onboarding: { websiteType: null, goals: null, website: null },
+        accountStatus: "active" as const,
+        deletionScheduledForMs: null,
+      };
     }
     if (!profile) {
       // Even the fallback create didn't yield a document — never return a
@@ -72,22 +90,4 @@ export async function GET(req: NextRequest) {
       { status: 500 }
     );
   }
-}
-
-
-async function ensureProfileFor(ctx: {
-  uid: string;
-  name: string | null;
-  email: string | null;
-  picture: string | null;
-  provider: string;
-}) {
-  const { ensureUserProfile } = await import("@/lib/firebase/firestore-repo");
-  await ensureUserProfile({
-    uid: ctx.uid,
-    displayName: ctx.name,
-    email: ctx.email,
-    photoURL: ctx.picture,
-    provider: ctx.provider,
-  });
 }

@@ -76,6 +76,12 @@ export function isCertificateIdForAudit(certificateId: unknown, auditId: string)
   return certificateId === certificateIdForAudit(auditId) || certificateId === legacyCertificateIdForAudit(auditId);
 }
 
+/** Public audit identifiers issued by Rankly.  Twelve hex characters remain
+ * supported for historical reports; new reports use the stronger 24-hex form. */
+function isCanonicalAuditId(value: unknown): value is string {
+  return typeof value === "string" && /^RKL-(?:[0-9A-F]{12}|[0-9A-F]{24})$/i.test(value);
+}
+
 /** Minimum public metadata stored per qualifying audit. No PII, no tokens. */
 export interface CertificationRecord {
   /** Stable certificate number: RKL-CERT-XXXXXXXXXXXXXXXX (or issued legacy 8-hex ID). */
@@ -700,7 +706,7 @@ export type CertificationVerificationState =
  *   resolveVerifiedCertificate(identifier)
  *
  * Accepts a certificate ID (legacy 8 or current 16 uppercase hex digits), an audit ID
- * (RKL-XXXXXXXXXXXX), or a canonical domain (example.com) and runs every
+ * (RKL-XXXXXXXXXXXX or RKL-XXXXXXXXXXXXXXXXXXXXXXXX), or a canonical domain (example.com) and runs every
  * identifier through the SAME lookup → validate → eligibility pipeline.
  *
  * Lookup strategy (bounded, no collection scans):
@@ -748,7 +754,9 @@ export function normalizeCertificateIdentifier(raw: unknown): NormalizedIdentifi
   if (s.toLowerCase().endsWith(".svg")) s = s.slice(0, -4).trim();
   if (!s || s.includes("\\") || s.includes("..")) return { kind: "invalid", value: s.slice(0, 64) };
   if (/^rkl-cert-[0-9a-f]{8}(?:[0-9a-f]{8})?$/i.test(s)) return { kind: "certificate", value: s.toUpperCase() };
-  if (/^rkl-[0-9a-f]{12}$/i.test(s)) return { kind: "audit", value: s.toUpperCase() };
+  if (/^rkl-(?:[0-9a-f]{12}|[0-9a-f]{24})$/i.test(s)) {
+    return { kind: "audit", value: s.toUpperCase() };
+  }
   if (/^[0-9a-f]{6}$/i.test(s)) return { kind: "audit", value: `RKL-${s.toUpperCase()}` };
   // Domain path: reject anything with slashes that is not a parseable URL,
   // otherwise canonicalize (lowercase, strip www/protocol/path/query).
@@ -1076,7 +1084,7 @@ export function validateDirectoryRow(
 ): PublicCertificateView | null {
   const auditId = typeof row.auditId === "string" ? row.auditId : "";
   const domain = typeof row.domain === "string" ? row.domain : "";
-  if (!auditId || !domain) return null;
+  if (!isCanonicalAuditId(auditId) || !domain) return null;
   if (row.status !== "certified") return null;
   if (row.verificationVersion !== CERTIFICATION_VERIFICATION_VERSION) return null;
   if (row.scoreVersion !== SCORE_VERSION) return null;
@@ -1175,6 +1183,11 @@ export async function listVerifiedSites(limit = 50): Promise<PublicCertificateVi
       const snap = await paged.get();
       if (snap.empty) break;
       let fetched = 0;
+      const candidates: Array<{
+        ref: { get: () => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }> };
+        snapshot: Partial<VerifiedSiteEntry>;
+        view: PublicCertificateView;
+      }> = [];
       for (const d of snap.docs) {
         fetched++;
         cursor = d;
@@ -1201,10 +1214,33 @@ export async function listVerifiedSites(limit = 50): Promise<PublicCertificateVi
         }
         const view = validateDirectoryRow(lb);
         if (view) {
-          out.push(view);
-          if (out.length >= n) break;
+          candidates.push({ ref: d.ref, snapshot: lb, view });
         } else {
           staleRefs.push({ ref: d.ref, snapshot: lb });
+        }
+      }
+      const resolved = await Promise.all(
+        candidates.map(async (candidate) => ({
+          candidate,
+          result: await resolveVerifiedCertificate(candidate.view.auditId),
+        }))
+      );
+      for (const { candidate, result } of resolved) {
+        if (
+          result.status === "valid" &&
+          result.view.auditId === candidate.view.auditId &&
+          result.view.certificateId === candidate.view.certificateId &&
+          result.view.domain === candidate.view.domain
+        ) {
+          out.push(result.view);
+          if (out.length >= n) break;
+        } else {
+          console.info(
+            `[certification:directory] stale index auditId=${candidate.view.auditId} reason=${
+              result.status === "valid" ? "INDEX_MISMATCH" : result.diagnostic
+            }`
+          );
+          staleRefs.push({ ref: candidate.ref, snapshot: candidate.snapshot });
         }
       }
       if (fetched < PAGE_SIZE) break; // last page — collection exhausted

@@ -29,6 +29,7 @@ export async function GET(
   try {
     const resolved = await resolveVerifiedCertificate(id);
     if (resolved.status !== "valid") {
+      console.info(`[certificate-api:diagnostic] code=${resolved.diagnostic} id=${id.replace(/[\x00-\x1F\x7F]/g, "?").slice(0, 64)}`);
       if (resolved.httpStatus === 503) {
         return NextResponse.json(
           { error: "Service unavailable", message: "Certificate verification is temporarily unavailable." },
@@ -53,7 +54,8 @@ export async function GET(
       );
     }
     return NextResponse.json({ certificate: resolved.view }, { status: 200 });
-  } catch {
+  } catch (err) {
+    console.error("[certificate-api:diagnostic] code=SERVICE_UNAVAILABLE", err instanceof Error ? err.message : err);
     return NextResponse.json(
       { error: "Service unavailable", message: "Certificate verification is temporarily unavailable." },
       { status: 503 }

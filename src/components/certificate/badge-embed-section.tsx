@@ -56,11 +56,11 @@ export function BadgeEmbedSection({
 
   // Cache-busting nonce applies ONLY to the preview probe — never to the
   // canonical public embed URL below.
-  const previewBadgeUrl = `/api/badge/${certificate.certificateId}.svg?variant=${selectedVariant}${
+  const previewBadgeUrl = `/api/badge/${certificate.auditId}.svg?variant=${selectedVariant}${
     retryNonce > 0 ? `&_r=${retryNonce}` : ""
   }`;
-  const badgeUrl = `${siteUrl}/api/badge/${certificate.certificateId}.svg?variant=${selectedVariant}`;
-  const verifyUrl = `${siteUrl}/certificate/${certificate.certificateId}`;
+  const badgeUrl = `${siteUrl}/api/badge/${certificate.auditId}.svg?variant=${selectedVariant}`;
+  const verifyUrl = `${siteUrl}/certificate/${certificate.auditId}`;
 
   useEffect(() => {
     let cancelled = false;

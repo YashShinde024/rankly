@@ -8,7 +8,7 @@ import "server-only";
  * All surfaces MUST use resolveVerifiedCertificate():
  *   - /certificate/[id] page + print document
  *   - /api/badge/[id] endpoint
- *   - verified-sites links (pass canonical certificateId)
+ *   - verified-sites links (pass canonical auditId)
  */
 export {
   resolveVerifiedCertificate,

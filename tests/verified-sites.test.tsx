@@ -172,6 +172,19 @@ describe("verified-sites listing", () => {
     expect(await listVerifiedSites(50)).toEqual([]);
   });
 
+  it("rejects and cleans an otherwise valid index row when its audit disappears", async () => {
+    const id = seedAudit(nextId(), "resolver-guard.test", 99);
+    await reconcileCertificationForAudit(id);
+    expect(await listVerifiedSites(50)).toHaveLength(1);
+
+    // Simulate an out-of-band retention/deletion cleanup that has not yet
+    // reached the denormalized index. The directory must use the same
+    // authoritative resolver as /certificate/[id], not advertise the row.
+    db._store.delete(`audits/${id}`);
+    expect(await listVerifiedSites(50)).toEqual([]);
+    expect(db._store.get("leaderboard/resolver-guard.test")?.exists).toBe(false);
+  });
+
   it("returns [] without a database instead of throwing", async () => {
     db = null as never;
     await expect(listVerifiedSites(10)).resolves.toEqual([]);
@@ -236,9 +249,9 @@ describe("verified-sites listing", () => {
 
 describe("validateDirectoryRow: pure index validation", () => {
   const baseRow = () => ({
-    certificateId: certificateIdForAudit("RKL-AAAAAAAAAAAAAAAA"),
+    certificateId: certificateIdForAudit("RKL-AAAAAAAAAAAA"),
     domain: "pure.test",
-    auditId: "RKL-AAAAAAAAAAAAAAAA",
+    auditId: "RKL-AAAAAAAAAAAA",
     overallScore: 99,
     seoScore: 99,
     aeoScore: 98,
@@ -279,11 +292,10 @@ describe("verified-sites page states", () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
     const id = seedAudit(nextId(), "page.test", 99);
     await reconcileCertificationForAudit(id);
-    const certId = certificateIdForAudit(id);
     const html = renderToStaticMarkup((await VerifiedPage()) as never);
     expect(html).toContain("Verified Sites");
     expect(html).toContain("page.test");
-    expect(html).toContain(`/certificate/${certId}`);
+    expect(html).toContain(`/certificate/${id}`);
     expect(html).toContain(`/certificate/${id}/print`);
     expect(html).toContain("View Certificate");
     expect(html).toContain("Download");

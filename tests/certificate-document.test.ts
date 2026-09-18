@@ -121,8 +121,8 @@ describe("certificate document markup", () => {
     const { getVerifiedCertification } = await import("@/lib/certification/records");
     const cert = await getVerifiedCertification(ID1);
     const html = renderCertificateDocumentHtml(cert!);
-    // Canonical embed contract: verification URL uses the certificate ID.
-    expect(html).toContain(`/certificate/${cert!.certificateId}`);
+    // Canonical embed contract: verification URL uses the audit ID.
+    expect(html).toContain(`/certificate/${cert!.auditId}`);
     expect(html).toContain("does not");
     expect(html).toContain("external platform");
     expect(html).toContain("verification page remains authoritative");
@@ -147,6 +147,10 @@ describe("certificate document markup", () => {
     expect(certificateIdForAudit(ID1)).not.toBe(certificateIdForAudit("RKL-BBBBBBBBBBBB"));
     expect(certificateIdForAudit(ID1)).toMatch(/^RKL-CERT-[0-9A-F]{16}$/);
     expect(normalizeCertificateIdentifier("RKL-CERT-INVALID!").kind).toBe("invalid");
+    expect(normalizeCertificateIdentifier("RKL-0123456789ABCDEF01234567")).toEqual({
+      kind: "audit",
+      value: "RKL-0123456789ABCDEF01234567",
+    });
 
     const legacy = legacyCertificateIdForAudit(ID1);
     (db._store.get(`certifications/${ID1}`)!.data as Record<string, unknown>).certificateId = legacy;
@@ -233,21 +237,18 @@ describe("certificate document page routing", () => {
 
   it("not-founds for missing, private, expired, and superseded certificates", async () => {
     const { default: CertificatePrintPage } = await import("../src/app/certificate/[id]/print/page");
-    const { notFound } = await import("next/navigation");
+    const { renderToStaticMarkup } = await import("react-dom/server");
 
     // Missing.
-    await expect(
-      CertificatePrintPage({ params: Promise.resolve({ id: "RKL-FFFFFFFFFFFF" }) })
-    ).rejects.toMatchObject({ digest: expect.stringMatching(/NEXT_HTTP_ERROR_FALLBACK|NEXT_NOT_FOUND/) });
-    void notFound;
+    const missing = await CertificatePrintPage({ params: Promise.resolve({ id: "RKL-FFFFFFFFFFFF" }) });
+    expect(renderToStaticMarkup(missing as never)).toContain("Certificate not found");
 
     // Private qualifying audits never issue public documents.
     seedQualifyingAudit("RKL-BBBBBBBBBBBB", "private-cert.test");
     const privateDoc = db._store.get("audits/RKL-BBBBBBBBBBBB")!;
     privateDoc.data!.visibility = "private";
-    await expect(
-      CertificatePrintPage({ params: Promise.resolve({ id: "RKL-BBBBBBBBBBBB" }) })
-    ).rejects.toMatchObject({ digest: expect.stringMatching(/NEXT_HTTP_ERROR_FALLBACK|NEXT_NOT_FOUND/) });
+    const privateResult = await CertificatePrintPage({ params: Promise.resolve({ id: "RKL-BBBBBBBBBBBB" }) });
+    expect(renderToStaticMarkup(privateResult as never)).toContain("Certificate not found");
 
     // Superseded: a newer non-qualifying public audit removes validity.
     seedQualifyingAudit("RKL-CCCCCCCCCCCC", DOMAIN);
@@ -279,9 +280,8 @@ describe("certificate document page routing", () => {
       },
     });
     await reconcileCertificationForAudit("RKL-DDDDDDDDDDDD");
-    await expect(
-      CertificatePrintPage({ params: Promise.resolve({ id: "RKL-CCCCCCCCCCCC" }) })
-    ).rejects.toMatchObject({ digest: expect.stringMatching(/NEXT_HTTP_ERROR_FALLBACK|NEXT_NOT_FOUND/) });
+    const superseded = await CertificatePrintPage({ params: Promise.resolve({ id: "RKL-CCCCCCCCCCCC" }) });
+    expect(renderToStaticMarkup(superseded as never)).toContain("Certification superseded");
   });
 
   it("renders authentic founder signature asset, official logo, and issuer credentials without external dependencies", async () => {
@@ -319,7 +319,7 @@ describe("certificate document page routing", () => {
     // Core credentials
     expect(html).toContain(cert!.certificateId);
     expect(html).toContain("100");
-    expect(html).toContain(`/certificate/${cert!.certificateId}`);
+    expect(html).toContain(`/certificate/${cert!.auditId}`);
   });
 
   it("renders graceful fallback text when founder signature asset is missing", async () => {
