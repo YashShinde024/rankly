@@ -64,17 +64,17 @@ function qualifyingReport(overrides: Partial<SeoAuditReport> = {}): SeoAuditRepo
   } as SeoAuditReport;
 }
 
-function seedQualifyingAudit(opts: { createdAtMs?: number; expiresAtMs?: number | null } = {}) {
+function seedQualifyingAudit(opts: { createdAtMs?: number; expiresAtMs?: number | null; userId?: string | null } = {}) {
   const report = qualifyingReport({ id: AUDIT_ID });
   const doc: Record<string, unknown> = {
     auditId: AUDIT_ID,
     reportData: JSON.parse(JSON.stringify(report)),
-    userId: null,
+    userId: opts.userId !== undefined ? opts.userId : "owner-uid-123",
     visibility: "public",
     createdAt: new Date(opts.createdAtMs ?? NOW),
     updatedAt: new Date(opts.createdAtMs ?? NOW),
   };
-  const expiry = opts.expiresAtMs === undefined ? NOW + 7 * 24 * 60 * 60 * 1000 : opts.expiresAtMs;
+  const expiry = opts.expiresAtMs === undefined ? null : opts.expiresAtMs;
   if (expiry !== null) {
     doc.expiresAt = new Date(expiry);
   }

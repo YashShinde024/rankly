@@ -73,6 +73,7 @@ function seedAudit(
     createdAtMs?: number;
     expiresAtMs?: number | null;
     domain?: string;
+    userId?: string | null;
   } = {}
 ) {
   const report = storedReport({
@@ -84,12 +85,12 @@ function seedAudit(
   const doc: Record<string, unknown> = {
     auditId: id,
     reportData: JSON.parse(JSON.stringify(report)),
-    userId: null,
+    userId: opts.userId !== undefined ? opts.userId : "owner-uid-123",
     visibility: opts.visibility ?? "public",
     createdAt: new Date(opts.createdAtMs ?? NOW),
     updatedAt: new Date(opts.createdAtMs ?? NOW),
   };
-  const expiry = opts.expiresAtMs === undefined ? NOW + 7 * 24 * 60 * 60 * 1000 : opts.expiresAtMs;
+  const expiry = opts.expiresAtMs === undefined ? null : opts.expiresAtMs;
   if (expiry !== null) {
     doc.expiresAt = new Date(expiry);
   }
@@ -388,7 +389,7 @@ describe("GET /api/badge/[id] Authoritative Verification Endpoint", () => {
   });
 
   it("returns EXPIRED state when the underlying audit has expired", async () => {
-    seedAudit(ID1, { createdAtMs: NOW - 2000, expiresAtMs: NOW + 100000 });
+    seedAudit(ID1, { createdAtMs: NOW - 2000 });
     await reconcileCertificationForAudit(ID1);
 
     // Expire the underlying audit after certification was granted

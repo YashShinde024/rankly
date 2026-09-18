@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { diagnoseCertificateBadge, diagnosticHttpStatus } from "@/lib/certification/resolver";
+import { SCORE_VERSION } from "@/lib/seo/scorer";
+import { CERTIFICATION_VERIFICATION_VERSION } from "@/lib/certification/eligibility";
 
 export const dynamic = "force-dynamic";
 
@@ -29,9 +31,22 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "INVALID_IDENTIFIER" }, { status: 400 });
   }
   const diagnosis = await diagnoseCertificateBadge(id);
+  const commitSha =
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ||
+    "development";
+  const projectId =
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
+    process.env.FIREBASE_PROJECT_ID ||
+    null;
+
   return NextResponse.json(
     {
       ok: diagnosis.ok,
+      commitSha,
+      projectId,
+      scoreVersion: SCORE_VERSION,
+      verificationVersion: CERTIFICATION_VERIFICATION_VERSION,
       identifierKind: diagnosis.identifierKind,
       diagnostic: diagnosis.diagnostic,
       firstFailure: diagnosis.firstFailure,

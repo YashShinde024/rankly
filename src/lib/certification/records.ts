@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash, randomUUID } from "crypto";
-import { getAdminDb } from "@/lib/firebase/admin";
+import { getAdminDb, FirebaseAdminUnavailableError } from "@/lib/firebase/admin";
 import { getAuditFromFirestore } from "@/lib/firebase/firestore-repo";
 import {
   CERTIFICATION_VERIFICATION_VERSION,
@@ -317,20 +317,21 @@ function isValidCertificationNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
 }
 
-/** Certification's retention invariant.  This is deliberately stricter than
- * display access: malformed records cannot acquire or retain certification. */
-function hasValidCertificationRetention(record: {
+/** Certification's retention invariant. This is deliberately stricter than
+ * display access: malformed records cannot acquire or retain certification.
+ * Enforces: authenticated user + public visibility + non-expiring retention.
+ * Temporary guest audits with TTL cannot acquire or retain permanent certification. */
+export function hasValidCertificationRetention(record: {
   userId: string | null;
   visibility: "public" | "private";
   expiresAtMs: number | null;
 }): boolean {
-  // Guest records are necessarily public and must carry the current guest TTL.
-  if (record.userId === null) {
-    return record.visibility === "public" && record.expiresAtMs !== null && record.expiresAtMs > Date.now();
-  }
-  // Authenticated reports are private by default but may be explicitly shared;
-  // their invariant is non-expiring retention, independent of visibility.
-  return record.expiresAtMs === null;
+  return (
+    typeof record.userId === "string" &&
+    record.userId.length > 0 &&
+    record.visibility === "public" &&
+    record.expiresAtMs === null
+  );
 }
 
 /** Deterministic verified-sites index document ID for a domain (debuggable, stable). */
@@ -410,10 +411,6 @@ export async function reconcileCertificationForAudit(
 
   const certId = certificateIdForAudit(auditId);
 
-  if (!hasValidCertificationRetention(record)) {
-    console.info(`[certification:reconcile] auditId=${auditId} domain=${domain} status=skipped-missing reason="Invalid retention state"`);
-    return { action: "skipped-missing", domain, reason: "Invalid retention state" };
-  }
 
   // domains/{domain}.latestAuditId is written with the authoritative audit.
   // A later *public* audit is terminal for an earlier one, even if the later
@@ -443,14 +440,21 @@ export async function reconcileCertificationForAudit(
     auditExpiresAtMs: record.expiresAtMs,
   };
 
-  const gateReport = evaluateCertificationEligibility(r);
-  if (!gateReport.eligible) {
+  const gateReport = evaluateCertificationEligibility(r, {
+    userId: record.userId,
+    visibility: record.visibility,
+    expiresAtMs: record.expiresAtMs,
+  });
+  if (!hasValidCertificationRetention(record) || !gateReport.eligible) {
     const invalidated = await invalidateIfCurrent(docId, bits.createdAtMs);
     const action: ReconcileAction = invalidated ? "invalidated" : "left-unchanged";
+    const reason = !hasValidCertificationRetention(record)
+      ? "Invalid retention state (must be authenticated, public, and non-expiring)"
+      : gateReport.failures.join("; ");
     console.info(
-      `[certification:reconcile] auditId=${auditId} domain=${domain} status=${action} eligible=false failures=[${gateReport.failures.join("; ")}]`
+      `[certification:reconcile] auditId=${auditId} domain=${domain} status=${action} eligible=false failures=[${reason}]`
     );
-    return { action, domain, certificateId: certId, reason: gateReport.failures.join("; ") };
+    return { action, domain, certificateId: certId, reason };
   }
 
   const now = new Date();
@@ -931,8 +935,13 @@ export async function resolveVerifiedCertificate(
       return invalid("ELIGIBILITY_FAILED");
     }
     // Canonical eligibility is the ONLY policy — no badge/page/document
-    // may restate it. evaluateCertificationEligibility is consumed directly.
-    if (!evaluateCertificationEligibility(r).eligible) {
+    if (
+      !evaluateCertificationEligibility(r, {
+        userId: record.userId,
+        visibility: record.visibility,
+        expiresAtMs: record.expiresAtMs,
+      }).eligible
+    ) {
       return invalid("ELIGIBILITY_FAILED");
     }
 
@@ -1092,10 +1101,9 @@ export function validateDirectoryRow(
   // legacy — never validatable here (callers backfill them via reconcile).
   if (!("visibility" in row) || !("auditExpiresAtMs" in row)) return null;
   if (row.visibility !== "public") return null;
-  // Authenticated-retention audits carry null expiry (never expire); guest
-  // audits carry their exact expiresAt, evaluated against wall-clock now.
-  const expiresMs = toMs(row.auditExpiresAtMs);
-  if (row.auditExpiresAtMs !== null && (expiresMs === null || expiresMs <= Date.now())) {
+  // Authenticated retention requires null expiry (never expires).
+  // Expiring audits (guest audits with 7-day TTL) cannot hold certification.
+  if (row.auditExpiresAtMs !== null) {
     return null;
   }
   if (!isCertificateIdForAudit(row.certificateId, auditId)) return null;
@@ -1161,7 +1169,9 @@ function isLegacyDirectoryRow(row: Partial<VerifiedSiteEntry>): boolean {
  */
 export async function listVerifiedSites(limit = 50): Promise<PublicCertificateView[]> {
   const db = getAdminDb();
-  if (!db) return [];
+  if (!db) {
+    throw new FirebaseAdminUnavailableError("Admin SDK unconfigured or Firestore unavailable");
+  }
   const n = Math.max(1, Math.min(50, Math.floor(limit) || 50));
   const PAGE_SIZE = 50;
   // Hard iteration cap: bounds serverless work even against a pathological
@@ -1235,10 +1245,9 @@ export async function listVerifiedSites(limit = 50): Promise<PublicCertificateVi
           out.push(result.view);
           if (out.length >= n) break;
         } else {
+          const reason = result.status === "valid" ? "INDEX_MISMATCH" : result.diagnostic;
           console.info(
-            `[certification:directory] stale index auditId=${candidate.view.auditId} reason=${
-              result.status === "valid" ? "INDEX_MISMATCH" : result.diagnostic
-            }`
+            `[certification:directory] candidate rejected auditId=${candidate.view.auditId} domain=${candidate.view.domain} reason=${reason}`
           );
           staleRefs.push({ ref: candidate.ref, snapshot: candidate.snapshot });
         }
@@ -1266,3 +1275,66 @@ export async function listVerifiedSites(limit = 50): Promise<PublicCertificateVi
     throw err;
   }
 }
+
+export interface ReconcileDirectorySummary {
+  scanned: number;
+  kept: number;
+  pruned: number;
+  errors: number;
+  details: Array<{ domain: string; auditId: string; action: string; reason?: string }>;
+}
+
+/**
+ * Operator reconciliation sweep for the verified-sites directory and certification records.
+ * Scans existing leaderboard entries, re-evaluates them using reconcileCertificationForAudit,
+ * and prunes any entries that fail retention or eligibility (e.g. expired guest audits),
+ * while preserving valid authenticated certifications.
+ */
+export async function reconcileDirectoryData(limit = 50): Promise<ReconcileDirectorySummary> {
+  const db = getAdminDb();
+  if (!db) {
+    throw new FirebaseAdminUnavailableError("Admin SDK unconfigured or Firestore unavailable");
+  }
+  const n = Math.max(1, Math.min(200, Math.floor(limit) || 50));
+  const snap = await db.collection("leaderboard").limit(n).get();
+  const summary: ReconcileDirectorySummary = {
+    scanned: snap.docs.length,
+    kept: 0,
+    pruned: 0,
+    errors: 0,
+    details: [],
+  };
+
+  for (const doc of snap.docs) {
+    const data = doc.data() as Partial<VerifiedSiteEntry>;
+    const auditId = data.auditId;
+    const domain = doc.id;
+    if (!auditId || typeof auditId !== "string") {
+      await doc.ref.delete().catch(() => {});
+      summary.pruned++;
+      summary.details.push({ domain, auditId: "", action: "pruned", reason: "missing_audit_id" });
+      continue;
+    }
+    try {
+      const result = await reconcileCertificationForAudit(auditId);
+      if (result.action === "certified") {
+        summary.kept++;
+        summary.details.push({ domain, auditId, action: "kept" });
+      } else {
+        summary.pruned++;
+        summary.details.push({ domain, auditId, action: "pruned", reason: result.reason || result.action });
+      }
+    } catch (err) {
+      summary.errors++;
+      summary.details.push({
+        domain,
+        auditId,
+        action: "error",
+        reason: err instanceof Error ? err.message : "unknown",
+      });
+    }
+  }
+
+  return summary;
+}
+

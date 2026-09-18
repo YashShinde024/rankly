@@ -343,7 +343,7 @@ describe("Rankly Comprehensive End-to-End Certification Tests (17 Requirements)"
 
   // 14. Expired audit → invalid
   it("14. Expired audit renders expired inactive badge", async () => {
-    seedAudit(ID1, { createdAtMs: NOW - 2000, expiresAtMs: NOW + 10000 });
+    seedAudit(ID1, { createdAtMs: NOW - 2000 });
     await reconcileCertificationForAudit(ID1);
 
     // Expire audit

@@ -84,11 +84,10 @@ function persistAudit(id: string, domain: string, report: SeoAuditReport, opts: 
     data: {
       auditId: id,
       reportData: JSON.parse(JSON.stringify(report)),
-      userId: opts.visibility === "private" ? "owner-uid" : null,
+      userId: "owner-uid",
       visibility: opts.visibility ?? "public",
       createdAt: new Date(opts.createdAtMs ?? NOW),
       updatedAt: new Date(opts.createdAtMs ?? NOW),
-      ...(opts.visibility === "private" ? {} : { expiresAt: new Date(NOW + 7 * 24 * 60 * 60 * 1000) }),
     },
   });
 }

@@ -168,7 +168,7 @@ vi.mock("@/lib/firebase/firestore-repo", () => ({
         visibility: opts.visibility,
         createdAt: new Date(),
         updatedAt: new Date(),
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        expiresAt: opts.userId ? null : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       },
     });
   }),
@@ -204,8 +204,21 @@ beforeEach(() => {
   fakeDb._store.clear();
 });
 
+function mockAuth(overrides: Partial<import("@/lib/firebase/admin").AuthContext> = {}): import("@/lib/firebase/admin").AuthContext {
+  return {
+    uid: "user-123",
+    email: "user@example.com",
+    name: "Test User",
+    picture: null,
+    provider: "password",
+    emailVerified: true,
+    authTime: Date.now(),
+    ...overrides,
+  };
+}
+
 describe("POST /api/audit — certification creation path", () => {
-  it("a completed qualifying guest audit persists certification from the STORED report", async () => {
+  it("a completed qualifying guest audit does NOT create certification state (7-day TTL retention gate)", async () => {
     // Client attempts to inject scores — the route ignores unknown fields and
     // the reconciler reads only the authoritative stored document.
     const res = await POST(
@@ -215,12 +228,33 @@ describe("POST /api/audit — certification creation path", () => {
     const data = (await res.json()) as { success: boolean; auditId: string };
     expect(data.success).toBe(true);
 
+    expect(fakeDb._store.get(`certifications/${data.auditId}`)?.exists ?? false).toBe(false);
+    const lb = fakeDb._store.get("leaderboard/example.com");
+    expect(!lb || lb.exists === false).toBe(true);
+  });
+
+  it("a completed qualifying authenticated public audit persists certification and verified site entry", async () => {
+    const { verifyAuthToken } = await import("@/lib/firebase/admin");
+    vi.mocked(verifyAuthToken).mockResolvedValueOnce(mockAuth({ emailVerified: true }));
+    const req = new NextRequest("http://localhost:3000/api/audit", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer valid-token",
+      },
+      body: JSON.stringify({ url: "https://example.com", visibility: "public" }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { success: boolean; auditId: string };
+    expect(data.success).toBe(true);
+
     const cert = fakeDb._store.get(`certifications/${data.auditId}`)!;
     expect(cert.exists).toBe(true);
     expect(cert.data!).toMatchObject({
       domain: "example.com",
       auditId: data.auditId,
-      overallScore: ENGINE_OVERALL, // engine's 98 — NOT the client's 100
+      overallScore: ENGINE_OVERALL,
       status: "certified",
       scoreVersion: "3",
       verificationVersion: "3",
@@ -229,6 +263,43 @@ describe("POST /api/audit — certification creation path", () => {
     const lb = fakeDb._store.get("leaderboard/example.com")!;
     expect(lb.exists).toBe(true);
     expect(lb.data!).toMatchObject({ auditId: data.auditId, overallScore: ENGINE_OVERALL });
+  });
+
+  it("a completed private authenticated audit does NOT certify (skipped-private)", async () => {
+    const { verifyAuthToken } = await import("@/lib/firebase/admin");
+    vi.mocked(verifyAuthToken).mockResolvedValueOnce(mockAuth({ emailVerified: true }));
+    const req = new NextRequest("http://localhost:3000/api/audit", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer valid-token",
+      },
+      body: JSON.stringify({ url: "https://example.com" }), // default is private
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { success: boolean; auditId: string };
+    expect(data.success).toBe(true);
+    expect(fakeDb._store.get(`certifications/${data.auditId}`)?.exists ?? false).toBe(false);
+  });
+
+  it("an unverified authenticated user is rejected with 403 EMAIL_NOT_VERIFIED", async () => {
+    const { verifyAuthToken } = await import("@/lib/firebase/admin");
+    vi.mocked(verifyAuthToken).mockResolvedValueOnce(
+      mockAuth({ uid: "user-unverified", email: "unverified@example.com", emailVerified: false })
+    );
+    const req = new NextRequest("http://localhost:3000/api/audit", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer unverified-token",
+      },
+      body: JSON.stringify({ url: "https://example.com" }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error).toBe("EMAIL_NOT_VERIFIED");
   });
 
   it("a completed non-qualifying audit creates no certification state", async () => {

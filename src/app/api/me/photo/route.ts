@@ -13,7 +13,7 @@ import {
   FirestoreUnavailableError,
 } from "@/lib/firebase/firestore-repo";
 import { MAX_PHOTO_BYTES, MAX_PHOTO_BYTES_MB, detectImage } from "@/lib/api/image-validate";
-import { enforceActionRateLimit, requireActiveUser } from "@/lib/account/guard";
+import { enforceActionRateLimit, requireVerifiedEmailUser } from "@/lib/account/guard";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +54,7 @@ function profilePhotoUrl(uid: string): string {
 export async function POST(req: NextRequest) {
   const requestId = randomBytes(8).toString("hex");
   console.log(`[photo] requestId=${requestId} stage=PHOTO_REQUEST_RECEIVED status=ok`);
-  const auth = await requireActiveUser(req);
+  const auth = await requireVerifiedEmailUser(req);
   if ("res" in auth) return auth.res;
   const uid = auth.ctx.uid;
   console.log(`[photo] requestId=${requestId} stage=AUTH_VERIFIED status=ok`);
@@ -249,7 +249,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const auth = await requireActiveUser(req);
+  const auth = await requireVerifiedEmailUser(req);
   if ("res" in auth) return auth.res;
   const uid = auth.ctx.uid;
 

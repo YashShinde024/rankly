@@ -140,6 +140,39 @@ export async function requireActiveUser(
 }
 
 /**
+ * Enforces that the authenticated user has verified their email address.
+ * Returns 403 EMAIL_NOT_VERIFIED when emailVerified is false.
+ * Google and federated providers supply email_verified=true from Firebase.
+ */
+export function enforceEmailVerified(ctx: AuthContext | null | undefined): NextResponse | null {
+  if (!ctx || ctx.emailVerified) return null;
+  return jsonError(
+    403,
+    "EMAIL_NOT_VERIFIED",
+    "Please verify your email address to access this feature.",
+    { stage: "EMAIL_NOT_VERIFIED", emailVerified: false }
+  );
+}
+
+/**
+ * Single server guard for verified product functionality:
+ * 1. Bearer token valid
+ * 2. Account active (not deactivated or deleting)
+ * 3. Email verified
+ */
+export async function requireVerifiedEmailUser(
+  req: NextRequest,
+  opts?: { allowMissing?: boolean }
+): Promise<{ ctx: AuthContext } | { res: NextResponse }> {
+  const auth = await requireActiveUser(req, opts);
+  if ("res" in auth) return auth;
+
+  const blocked = enforceEmailVerified(auth.ctx);
+  if (blocked) return { res: blocked };
+  return { ctx: auth.ctx };
+}
+
+/**
  * Server-side recent-login enforcement using the VERIFIED token's auth_time.
  * Stale sessions must re-authenticate first (fresh sign-in or provider
  * reauthentication); this can never be satisfied by client-supplied data.

@@ -60,8 +60,17 @@ export interface CertificationGateReport {
   noHighSeverityFindings: boolean;
   noActiveCeiling: boolean;
   scoreVersionOk: boolean;
+  authenticatedOk?: boolean;
+  visibilityOk?: boolean;
+  retentionOk?: boolean;
   /** Every failed gate, in stable order — explainable, testable. */
   failures: string[];
+}
+
+export interface CertificationAuditContext {
+  userId?: string | null;
+  visibility?: "public" | "private" | string | null;
+  expiresAtMs?: number | null;
 }
 
 type EligibilityReport = Pick<
@@ -74,7 +83,8 @@ type EligibilityReport = Pick<
  * closed: a report that does not carry the current rubric fields cannot certify.
  */
 export function evaluateCertificationEligibility(
-  report: Partial<EligibilityReport> | null | undefined
+  report: Partial<EligibilityReport> | null | undefined,
+  context?: CertificationAuditContext | null
 ): CertificationGateReport {
   const failures: string[] = [];
 
@@ -153,15 +163,41 @@ export function evaluateCertificationEligibility(
     );
   }
 
+  // Retention & Authentication Policy:
+  // Certification eligibility requires authenticated audit + public visibility + non-expiring retention.
+  const auditUserId = context?.userId !== undefined ? context.userId : (report as { userId?: unknown })?.userId;
+  const auditVisibility = context?.visibility !== undefined ? context.visibility : (report as { visibility?: unknown })?.visibility;
+  const auditExpiresAtMs = context?.expiresAtMs !== undefined ? context.expiresAtMs : (report as { expiresAtMs?: unknown })?.expiresAtMs;
+
+  const authenticatedOk = auditUserId === undefined || (typeof auditUserId === "string" && auditUserId.trim().length > 0);
+  if (!authenticatedOk) {
+    failures.push("Certification requires an authenticated audit (guest audits cannot be certified).");
+  }
+
+  const visibilityOk = auditVisibility === undefined || auditVisibility === "public";
+  if (!visibilityOk) {
+    failures.push("Certification requires public visibility (private audits cannot be certified).");
+  }
+
+  const retentionOk = auditExpiresAtMs === undefined || auditExpiresAtMs === null;
+  if (!retentionOk) {
+    failures.push("Certification requires non-expiring retention (temporary audits cannot be certified).");
+  }
+
+  const eligible =
+    overallOk &&
+    pillarsOk &&
+    confidenceOk &&
+    noCriticalFindings &&
+    noHighSeverityFindings &&
+    noActiveCeiling &&
+    scoreVersionOk &&
+    authenticatedOk &&
+    visibilityOk &&
+    retentionOk;
+
   return {
-    eligible:
-      overallOk &&
-      pillarsOk &&
-      confidenceOk &&
-      noCriticalFindings &&
-      noHighSeverityFindings &&
-      noActiveCeiling &&
-      scoreVersionOk,
+    eligible,
     overallOk,
     pillarsOk,
     confidenceOk,
@@ -169,6 +205,9 @@ export function evaluateCertificationEligibility(
     noHighSeverityFindings,
     noActiveCeiling,
     scoreVersionOk,
+    authenticatedOk,
+    visibilityOk,
+    retentionOk,
     failures,
   };
 }
@@ -179,7 +218,8 @@ export function evaluateCertificationEligibility(
  * never a pillar average, never AI-influenced. Missing inputs fail closed.
  */
 export function isRanklyCertified(
-  report: Partial<EligibilityReport> | null | undefined
+  report: Partial<EligibilityReport> | null | undefined,
+  context?: CertificationAuditContext | null
 ): boolean {
-  return evaluateCertificationEligibility(report).eligible;
+  return evaluateCertificationEligibility(report, context).eligible;
 }

@@ -9,6 +9,7 @@ let db = makeFakeFirestore();
 
 vi.mock("@/lib/firebase/admin", () => ({
   getAdminDb: () => db,
+  FirebaseAdminUnavailableError: class FirebaseAdminUnavailableError extends Error {},
 }));
 
 vi.mock("next/navigation", () => ({
@@ -185,9 +186,9 @@ describe("verified-sites listing", () => {
     expect(db._store.get("leaderboard/resolver-guard.test")?.exists).toBe(false);
   });
 
-  it("returns [] without a database instead of throwing", async () => {
+  it("throws FirebaseAdminUnavailableError without a database instead of returning empty list", async () => {
     db = null as never;
-    await expect(listVerifiedSites(10)).resolves.toEqual([]);
+    await expect(listVerifiedSites(10)).rejects.toThrow();
   });
 
   it("50 stale rows cannot hide a valid row below them", async () => {

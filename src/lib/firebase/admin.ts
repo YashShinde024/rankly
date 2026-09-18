@@ -20,6 +20,7 @@ export interface AuthContext {
   name: string | null;
   picture: string | null;
   provider: string;
+  emailVerified?: boolean;
   /**
    * Time of the user's last sign-in (ms epoch, from the verified token's
    * auth_time claim). Server-side proof of a RECENT login for destructive
@@ -180,6 +181,7 @@ export async function verifyAuthToken(authHeader: string | null): Promise<AuthCo
         decoded.firebase?.sign_in_provider === "google.com"
           ? "google.com"
           : (decoded.firebase?.sign_in_provider ?? "password"),
+      emailVerified: Boolean(decoded.email_verified),
       // auth_time = when the user last authenticated (seconds → ms).
       authTime: typeof decoded.auth_time === "number" ? decoded.auth_time * 1000 : 0,
     };

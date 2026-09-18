@@ -32,7 +32,7 @@ import {
   getUserProfileSubset,
 } from "@/lib/firebase/firestore-repo";
 import { attachGuestCookie, readGuestId, createGuestId } from "@/lib/auth/guest";
-import { enforceActiveStatus } from "@/lib/account/guard";
+import { enforceActiveStatus, enforceEmailVerified } from "@/lib/account/guard";
 import { readJsonBody } from "@/lib/api/validate";
 import { isCooldownBypassDomain } from "@/lib/security/cooldown-bypass";
 import { enqueueCertificationReconciliationRetry, reconcileCertificationForAudit } from "@/lib/certification/records";
@@ -119,10 +119,12 @@ export async function POST(req: NextRequest) {
   // 1. Request body validation — STRICT SCHEMA (Phase 2 Step 5 §1/§2/§10).
   // application/json required, ≤8KB, plain object. Unknown extra fields are
   // ignored; the three accepted fields are strictly typed below.
-  const bodyResult = await readJsonBody<{ url?: unknown; websiteType?: unknown; goals?: unknown }>(
-    req,
-    { maxBytes: 8 * 1024 }
-  );
+  const bodyResult = await readJsonBody<{
+    url?: unknown;
+    websiteType?: unknown;
+    goals?: unknown;
+    visibility?: unknown;
+  }>(req, { maxBytes: 8 * 1024 });
   if (!bodyResult.ok) {
     return NextResponse.json(
       { success: false, stage: "VALIDATING", error: bodyResult.error, message: bodyResult.message },
@@ -130,7 +132,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { url, websiteType, goals } = bodyResult.data;
+  const { url, websiteType, goals, visibility: requestedVisibility } = bodyResult.data;
 
   // url: required, string, sane length (URLs beyond 2KB are rejected by the
   // normalizer anyway — this fails earlier and more clearly).
@@ -166,6 +168,23 @@ export async function POST(req: NextRequest) {
         stage: "VALIDATING",
         error: "INVALID_GOALS",
         message: "Unsupported analysis focus.",
+      },
+      { status: 400 }
+    );
+  }
+
+  // visibility: optional; when present it must be "public" or "private".
+  if (
+    requestedVisibility !== undefined &&
+    requestedVisibility !== "public" &&
+    requestedVisibility !== "private"
+  ) {
+    return NextResponse.json(
+      {
+        success: false,
+        stage: "VALIDATING",
+        error: "INVALID_VISIBILITY",
+        message: "Unsupported visibility setting.",
       },
       { status: 400 }
     );
@@ -262,6 +281,8 @@ export async function POST(req: NextRequest) {
   if (authCtx) {
     const blocked = await enforceActiveStatus(authCtx.uid);
     if (blocked) return blocked;
+    const emailBlocked = enforceEmailVerified(authCtx);
+    if (emailBlocked) return emailBlocked;
   }
 
   const clientIp = antiAbuse.extractClientIp(req);
@@ -898,11 +919,13 @@ export async function POST(req: NextRequest) {
     persistenceState = "ANALYSIS_COMPLETE";
     requireBudget("SAVING_REPORT", PERSISTENCE_RESERVE_MS);
 
-    // VISIBILITY POLICY (server-authoritative, never client-supplied):
-    //   Authenticated user reports → PRIVATE BY DEFAULT (owner-only access,
-    //   not publicly enumerable). Guest reports → public but temporary
+    // VISIBILITY POLICY:
+    //   Authenticated user reports → defaults to "private" (owner-only access),
+    //   or "public" if explicitly requested. Guest reports → public but temporary
     //   (7-day expiry, enforced at read time).
-    const visibility: AuditVisibility = authCtx ? "private" : "public";
+    const visibility: AuditVisibility = authCtx
+      ? (requestedVisibility === "public" ? "public" : "private")
+      : "public";
 
     // Audit settings: use what the client sent, but for authenticated users
     // fall back to the PERSISTED onboarding values — never silently revert to

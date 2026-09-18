@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminDb, getMissingAdminVarNames, isAdminConfigured } from "@/lib/firebase/admin";
+import { SCORE_VERSION } from "@/lib/seo/scorer";
+import { CERTIFICATION_VERIFICATION_VERSION } from "@/lib/certification/eligibility";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +18,14 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const timestamp = new Date().toISOString();
   const adminConfigured = isAdminConfigured();
+  const commitSha =
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ||
+    "development";
+  const projectId =
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
+    process.env.FIREBASE_PROJECT_ID ||
+    null;
 
   let firestoreReachable = false;
   let firestoreError: string | null = null;
@@ -60,6 +70,10 @@ export async function GET() {
       service: "Rankly SEO Intelligence API",
       timestamp,
       version: "1.0.0",
+      commitSha,
+      projectId,
+      scoreVersion: SCORE_VERSION,
+      verificationVersion: CERTIFICATION_VERIFICATION_VERSION,
       checks: {
         firebaseAdmin: adminConfigured ? "configured" : "missing-configuration",
         // Names only — never values. Makes Vercel misconfiguration diagnosable

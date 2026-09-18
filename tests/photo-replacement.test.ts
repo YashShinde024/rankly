@@ -107,8 +107,8 @@ beforeEach(() => {
   globalThis.__blobPath = undefined;
   process.env.BLOB_READ_WRITE_TOKEN = "test-blob-token";
   vi.mocked(verifyAuthToken).mockResolvedValue({
-    uid: "user-uid", email: null, name: null, picture: null,
-    provider: "password", authTime: Date.now() - 1000,
+    uid: "user-uid", email: "user@example.com", name: null, picture: null,
+    provider: "password", authTime: Date.now() - 1000, emailVerified: true,
   });
   blobMock.put.mockResolvedValue({
     url: "https://blob.test/new.png",
