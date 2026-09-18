@@ -3,18 +3,18 @@ import {
   FirebaseAdminUnavailableError,
 } from "@/lib/firebase/admin";
 import { FirestoreUnavailableError, getUserAudits } from "@/lib/firebase/firestore-repo";
-import { requireActiveUser } from "@/lib/account/guard";
+import { requireVerifiedEmailUser } from "@/lib/account/guard";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET /api/me/reports
  * Returns the authenticated user's report history (server-verified).
- * Guarded by requireActiveUser: deactivated/deleting accounts are rejected.
+ * Guarded by requireVerifiedEmailUser: deactivated/deleting and unverified accounts are rejected.
  */
 export async function GET(req: NextRequest) {
   try {
-    const auth = await requireActiveUser(req);
+    const auth = await requireVerifiedEmailUser(req);
     if ("res" in auth) return auth.res;
 
     const reports = await getUserAudits(auth.ctx.uid);

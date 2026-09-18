@@ -104,6 +104,7 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
   /** Submit phase drives honest button states around real Firebase calls. */
   const [phase, setPhase] = useState<"idle" | "verifying" | "entering" | "sending">("idle");
   const [unlocked, setUnlocked] = useState(false);
+  const [verificationStatus, setVerificationStatus] = useState<"idle" | "sent" | "rate-limited" | "failed">("idle");
 
   const isSignup = mode === "signup";
   const isForgot = mode === "forgot";
@@ -165,13 +166,10 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
         setPhase("verifying");
         const created = await signUpEmail(name, email.trim(), password);
         if (!created.emailVerified) {
-          try {
-            await sendVerificationEmail();
-            setResendCooldown(60);
-          } catch {
-            setResendCooldown(30);
-          }
           setMode("verify");
+          setVerificationStatus("sent");
+          setResendCooldown(60);
+          setNotice("Verification email sent. Please check your inbox.");
         } else {
           router.push(next);
         }
@@ -180,7 +178,22 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
         const signedIn = await signInEmail(email.trim(), password);
         if (!signedIn.emailVerified) {
           setMode("verify");
-          setResendCooldown(45);
+          try {
+            await sendVerificationEmail();
+            setVerificationStatus("sent");
+            setResendCooldown(60);
+            setNotice("Verification email sent. Please check your inbox.");
+          } catch (verifErr) {
+            const msg = verifErr instanceof Error ? verifErr.message : String(verifErr);
+            if (/too many attempts|wait a few minutes|auth\/too-many-requests/i.test(msg)) {
+              setVerificationStatus("rate-limited");
+              setResendCooldown(45);
+              setNotice("A verification email was already sent recently. Check your inbox or spam folder.");
+            } else {
+              setVerificationStatus("failed");
+              setFormError("Couldn't send the verification email automatically. Click 'Resend email' below to try again.");
+            }
+          }
         } else {
           // Identity verified → entering the workspace.
           setPhase("entering");
@@ -230,13 +243,23 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
   async function handleResend() {
     if (resendCooldown > 0) return;
     setFormError(null);
+    setNotice(null);
     try {
       await sendVerificationEmail();
-      setNotice("Verification email sent again.");
+      setVerificationStatus("sent");
+      setNotice("Verification email sent again. Please check your inbox.");
       setResendCooldown(60);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Couldn't resend the email right now.");
-      setResendCooldown(20);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/too many attempts|wait a few minutes|auth\/too-many-requests/i.test(msg)) {
+        setVerificationStatus("rate-limited");
+        setResendCooldown(45);
+        setNotice("A verification email was already sent recently. Please wait before requesting another.");
+      } else {
+        setVerificationStatus("failed");
+        setFormError(msg || "Couldn't resend the email right now.");
+        setResendCooldown(20);
+      }
     }
   }
 
@@ -325,7 +348,7 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
           {/* SIGNAL SENT — spectral pulse completing into the envelope marker */}
           <motion.div className="relative mx-auto h-14 w-40" aria-hidden="true">
             <span className="absolute left-0 right-0 top-1/2 h-px bg-[#EFEFEA]" />
-            {!reduce && (
+            {!reduce && verificationStatus !== "failed" && (
               <motion.span
                 className="absolute top-1/2 -translate-y-1/2 h-[3px] w-10 spectrum-line"
                 initial={{ left: "-12%" }}
@@ -337,21 +360,31 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
               <MailOpen className="h-4 w-4 text-[#121214]" aria-hidden="true" />
             </span>
             <span className="absolute left-0 top-1/2 -translate-y-1/2 font-mono text-[9px] tracking-widest text-[#B9B9B4]">
-              SIGNAL
+              {verificationStatus === "failed" ? "ACTION" : "SIGNAL"}
             </span>
           </motion.div>
 
           <div className="space-y-2.5">
             <span className="font-mono text-[10px] uppercase tracking-widest text-[#66666E] block">
-              Signal sent
+              {verificationStatus === "failed" ? "Verification required" : "Signal sent"}
             </span>
             <h2 className="text-2xl sm:text-3xl font-light tracking-tight leading-tight">
               Check your <SpectralEnding>inbox</SpectralEnding>
             </h2>
             <p className="text-xs text-[#66666E] leading-relaxed">
-              We sent a verification link to{" "}
-              <span className="font-mono text-[#121214]">{maskEmail(displayEmail)}</span>.
-              Confirm it to unlock your workspace.
+              {verificationStatus === "failed" ? (
+                <>
+                  We couldn&apos;t automatically send the verification link to{" "}
+                  <span className="font-mono text-[#121214]">{maskEmail(displayEmail)}</span>.
+                  Click &ldquo;Resend email&rdquo; to send one.
+                </>
+              ) : (
+                <>
+                  We sent a verification link to{" "}
+                  <span className="font-mono text-[#121214]">{maskEmail(displayEmail)}</span>.
+                  Confirm it to unlock your workspace.
+                </>
+              )}
             </p>
           </div>
 
@@ -392,6 +425,7 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
             onClick={async () => {
               await signOutUser();
               setMode("signin");
+              setVerificationStatus("idle");
               setPassword("");
               setNotice(null);
             }}

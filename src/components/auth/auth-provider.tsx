@@ -286,8 +286,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   /** Firestore work runs after Firebase has already published the user. */
   const schedulePostAuthProfileWork = useCallback((fbUser: User) => {
     if (inFlightProfileHydrations.has(fbUser.uid)) return;
-    let task: Promise<void> | undefined;
-    task = (async () => {
+    const task: Promise<void> = (async () => {
       try {
         await syncProfile(fbUser);
         const auth = getFirebaseAuth();
@@ -379,6 +378,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (name.trim()) {
           await updateProfile(cred.user, { displayName: name.trim() }).catch(() => {});
         }
+        if (!cred.user.emailVerified) {
+          try {
+            const resendGate = await authGate("verifyResend", cred.user.email ?? email);
+            if (resendGate.allowed) {
+              await sendEmailVerification(cred.user);
+            }
+          } catch (verifErr) {
+            console.warn("[AuthProvider] Immediate verification email send failed on signup:", verifErr);
+          }
+        }
         return await afterAuth(cred.user);
       } catch (err) {
         throw new Error(mapAuthError(err));
@@ -407,6 +416,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const auth = getFirebaseAuth();
     const current = auth?.currentUser;
     if (!current) throw new Error("Your session expired. Please sign in again.");
+    if (current.emailVerified) return;
     const gate = await authGate("verifyResend", current.email ?? "");
     if (!gate.allowed) throw new Error(gate.message ?? "Too many attempts. Please try again later.");
     try {
@@ -422,6 +432,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!current) return false;
     try {
       await reload(current);
+      if (current.emailVerified) {
+        // Refresh the Firebase ID token so server-side endpoints immediately
+        // observe the updated email_verified claim.
+        await current.getIdToken(true).catch(() => null);
+      }
       setUser(toRanklyUser(current));
       return current.emailVerified;
     } catch {

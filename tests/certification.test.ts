@@ -73,6 +73,7 @@ function seedAudit(
     createdAtMs?: number;
     expiresAtMs?: number | null;
     domain?: string;
+    userId?: string | null;
   } = {}
 ) {
   const report = storedReport({
@@ -81,15 +82,18 @@ function seedAudit(
     url: `https://${opts.domain ?? DOMAIN}/`,
     ...opts.report,
   });
+  const userId = opts.userId !== undefined ? opts.userId : "user-seed-123";
   const doc: Record<string, unknown> = {
     auditId: id,
     reportData: JSON.parse(JSON.stringify(report)),
-    userId: null,
+    userId,
     visibility: opts.visibility ?? "public",
     createdAt: new Date(opts.createdAtMs ?? NOW),
     updatedAt: new Date(opts.createdAtMs ?? NOW),
   };
-  const expiry = opts.expiresAtMs === undefined ? NOW + 7 * 24 * 60 * 60 * 1000 : opts.expiresAtMs;
+  const expiry = opts.expiresAtMs !== undefined
+    ? opts.expiresAtMs
+    : (userId ? null : NOW + 7 * 24 * 60 * 60 * 1000);
   if (expiry !== null) {
     doc.expiresAt = new Date(expiry);
   }
@@ -445,6 +449,22 @@ describe("certification persistence integrity", () => {
     seedAudit(ID1, { expiresAtMs: NOW - 1000 });
     const res = await reconcileCertificationForAudit(ID1);
     expect(res.action).toBe("skipped-missing");
+    expectGone(`certifications/${ID1}`);
+    expectGone(`leaderboard/${DOMAIN}`);
+  });
+
+  it("a guest audit with 7-day TTL does NOT create certification state or verified-site row", async () => {
+    seedAudit(ID1, { userId: null });
+    const res = await reconcileCertificationForAudit(ID1);
+    expect(res.action).toBe("left-unchanged");
+    expectGone(`certifications/${ID1}`);
+    expectGone(`leaderboard/${DOMAIN}`);
+  });
+
+  it("an authenticated audit with non-null expiresAt does NOT create certification state", async () => {
+    seedAudit(ID1, { userId: "user-123", expiresAtMs: NOW + 30 * 24 * 60 * 60 * 1000 });
+    const res = await reconcileCertificationForAudit(ID1);
+    expect(res.action).toBe("left-unchanged");
     expectGone(`certifications/${ID1}`);
     expectGone(`leaderboard/${DOMAIN}`);
   });

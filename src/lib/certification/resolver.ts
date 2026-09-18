@@ -19,10 +19,13 @@ export {
   resolveCertificationState,
   certificateIdForAudit,
   legacyCertificateIdForAudit,
+  hasValidCertificationRetention,
+  reconcileDirectoryData,
 } from "./records";
 export type {
   CanonicalCertificateResult,
   CertificateDiagnostic,
   NormalizedIdentifier,
   PublicCertificateView,
+  ReconcileDirectorySummary,
 } from "./records";

@@ -48,11 +48,11 @@ function seedQualifyingAudit(id: string, domain: string): void {
     data: {
       auditId: id,
       reportData: JSON.parse(JSON.stringify(report)),
-      userId: null,
+      userId: "owner-uid-123",
       visibility: "public",
       createdAt: new Date(NOW),
       updatedAt: new Date(NOW),
-      expiresAt: new Date(NOW + 7 * 24 * 60 * 60 * 1000),
+      expiresAt: null,
     },
   });
 }

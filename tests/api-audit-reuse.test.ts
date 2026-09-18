@@ -383,7 +383,7 @@ describe("POST /api/audit — Firestore-first decision & guest accounting", () =
 
   it("still returns 429 for an allowlisted domain when the UID quota is exhausted", async () => {
     process.env.RANKLY_COOLDOWN_BYPASS_DOMAINS = "rankly.nyxen.in";
-    vi.mocked(verifyAuthToken).mockResolvedValue({ uid: "limited-user" } as never);
+    vi.mocked(verifyAuthToken).mockResolvedValue({ uid: "limited-user", emailVerified: true } as never);
     vi.mocked(peekRateLimit).mockImplementation(async (key: string) =>
       key === "audit-uid|limited-user"
         ? { allowed: false, retryAfterSeconds: 60 }
@@ -525,7 +525,7 @@ describe("POST /api/audit — structured 429 contract & pacing regression (repor
    * per-window consumption counts belong to the authenticated windows only.
    */
   function authUser() {
-    vi.mocked(verifyAuthToken).mockResolvedValue({ uid: "auth-user" } as never);
+    vi.mocked(verifyAuthToken).mockResolvedValue({ uid: "auth-user", emailVerified: true } as never);
     vi.mocked(tryClaimGuestAudit).mockClear();
     vi.mocked(finalizeGuestAudit).mockClear();
   }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb, isProductionDeployment } from "@/lib/firebase/admin";
 import { FirestoreUnavailableError, markOnboardingComplete } from "@/lib/firebase/firestore-repo";
-import { requireActiveUser } from "@/lib/account/guard";
+import { requireVerifiedEmailUser } from "@/lib/account/guard";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
  * body is ignored.
  */
 export async function POST(req: NextRequest) {
-  const auth = await requireActiveUser(req);
+  const auth = await requireVerifiedEmailUser(req);
   if ("res" in auth) return auth.res;
   const uid = auth.ctx.uid;
 
