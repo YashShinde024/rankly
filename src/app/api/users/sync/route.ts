@@ -4,6 +4,7 @@ import {
   isProductionDeployment,
 } from "@/lib/firebase/admin";
 import { ensureUserProfile, FirestoreUnavailableError, verifyUserProfileWrite } from "@/lib/firebase/firestore-repo";
+import { reconcileUserAudits } from "@/lib/certification/records";
 import { requireActiveUser } from "@/lib/account/guard";
 import { cleanStringField, readJsonBody, sanitizeProfileLinks } from "@/lib/api/validate";
 
@@ -173,6 +174,15 @@ export async function POST(req: NextRequest) {
     // Read-back: 200 is returned ONLY once users/{uid} verifiably exists in
     // Firestore — never on the strength of a write that "didn't throw".
     if (created || hasProfileChanges) await verifyUserProfileWrite(authCtx.uid);
+
+    // If the authenticated user has verified their email, reconcile any qualifying
+    // public audits they own (e.g. previously linked guest audits). Fail-safe and asynchronous.
+    if (authCtx.emailVerified) {
+      reconcileUserAudits(authCtx.uid, 25).catch((err) =>
+        console.error("[POST /api/users/sync] Background reconcileUserAudits error:", err instanceof Error ? err.message : err)
+      );
+    }
+
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (err) {
     if (err instanceof FirestoreUnavailableError) {

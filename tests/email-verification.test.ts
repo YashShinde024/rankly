@@ -29,6 +29,14 @@ vi.mock("@/lib/firebase/firestore-repo", () => ({
   getUserPhotoPath: vi.fn(async () => null),
   setUserPhoto: vi.fn(async () => {}),
   recordCleanupTask: vi.fn(async () => {}),
+  linkGuestAudits: vi.fn(async () => 0),
+}));
+
+vi.mock("@/lib/auth/guest", () => ({
+  readGuestId: vi.fn((req: NextRequest) => {
+    const raw = req.cookies.get("rankly_guest")?.value;
+    return raw ? "guest-uuid-12345" : null;
+  }),
 }));
 
 function mockAuth(overrides: Partial<AuthContext> = {}): AuthContext {
@@ -225,6 +233,81 @@ describe("Email Verification Server-Side Guards", () => {
       const data = await res.json();
       expect(data.success).toBe(true);
       expect(data.profile.nickname).toBe("Tester");
+    });
+  });
+
+  describe("Guest Linking Certification Alignment", () => {
+    it("POST /api/audits/link-guest links audit for unverified user but does NOT call reconcileCertification", async () => {
+      const { verifyAuthToken } = await import("@/lib/firebase/admin");
+      vi.mocked(verifyAuthToken).mockResolvedValueOnce(
+        mockAuth({ uid: "user-unverified", email: "unverified@example.com", emailVerified: false })
+      );
+
+      const recordsMod = await import("@/lib/certification/records");
+      const reconcileSpy = vi.spyOn(recordsMod, "reconcileCertificationForAudit");
+
+      const repoMod = await import("@/lib/firebase/firestore-repo");
+      vi.spyOn(repoMod, "linkGuestAudits").mockImplementationOnce(async (_gid, _uid, opts) => {
+        opts?.onLinked?.("RKL-TESTLINK1234");
+        return 1;
+      });
+
+      const { POST } = await import("@/app/api/audits/link-guest/route");
+      const req = new NextRequest("http://localhost:3000/api/audits/link-guest", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer token",
+          cookie: "rankly_guest=valid-cookie-val",
+        },
+      });
+
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.success).toBe(true);
+      expect(data.linked).toBe(1);
+
+      // Certification reconciliation MUST NOT be triggered for unverified user
+      expect(reconcileSpy).not.toHaveBeenCalled();
+      reconcileSpy.mockRestore();
+    });
+
+    it("POST /api/audits/link-guest reconciles certification immediately if user is already verified", async () => {
+      const { verifyAuthToken } = await import("@/lib/firebase/admin");
+      vi.mocked(verifyAuthToken).mockResolvedValueOnce(
+        mockAuth({ uid: "user-verified", email: "verified@example.com", emailVerified: true })
+      );
+
+      const recordsMod = await import("@/lib/certification/records");
+      const reconcileSpy = vi.spyOn(recordsMod, "reconcileCertificationForAudit").mockResolvedValueOnce({
+        action: "certified",
+        certificateId: "RKL-CERT-123",
+      });
+
+      const repoMod = await import("@/lib/firebase/firestore-repo");
+      vi.spyOn(repoMod, "linkGuestAudits").mockImplementationOnce(async (_gid, _uid, opts) => {
+        opts?.onLinked?.("RKL-TESTLINK5678");
+        return 1;
+      });
+
+      const { POST } = await import("@/app/api/audits/link-guest/route");
+      const req = new NextRequest("http://localhost:3000/api/audits/link-guest", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer token",
+          cookie: "rankly_guest=valid-cookie-val",
+        },
+      });
+
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.success).toBe(true);
+      expect(data.linked).toBe(1);
+
+      // Certification reconciliation MUST be triggered for verified user
+      expect(reconcileSpy).toHaveBeenCalledWith("RKL-TESTLINK5678");
+      reconcileSpy.mockRestore();
     });
   });
 });

@@ -336,7 +336,7 @@ export function AuthPanel({ initialMode }: { initialMode: Mode }) {
               <Check className="absolute inset-0 m-auto h-5 w-5 text-emerald-600" strokeWidth={2.5} />
             </div>
             <h2 className="text-2xl font-light tracking-tight">Workspace unlocked.</h2>
-            <p className="text-xs text-[#66666E]">Taking you inside…</p>
+            <p className="text-xs text-[#66666E]">Your email is verified. Finalizing your workspace…</p>
           </motion.div>
         </AuthExperience>
       );

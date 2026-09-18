@@ -285,19 +285,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   /** Firestore work runs after Firebase has already published the user. */
   const schedulePostAuthProfileWork = useCallback((fbUser: User) => {
-    if (inFlightProfileHydrations.has(fbUser.uid)) return;
+    const uid = fbUser.uid;
+    if (inFlightProfileHydrations.has(uid)) return;
     const task: Promise<void> = (async () => {
       try {
         await syncProfile(fbUser);
         const auth = getFirebaseAuth();
-        if (auth?.currentUser?.uid === fbUser.uid) await refreshProfile();
+        if (auth?.currentUser?.uid === uid) await refreshProfile();
       } finally {
-        if (task && inFlightProfileHydrations.get(fbUser.uid) === task) {
-          inFlightProfileHydrations.delete(fbUser.uid);
-        }
+        inFlightProfileHydrations.delete(uid);
       }
     })();
-    inFlightProfileHydrations.set(fbUser.uid, task);
+    inFlightProfileHydrations.set(uid, task);
   }, [refreshProfile]);
 
   useEffect(() => {
@@ -436,13 +435,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Refresh the Firebase ID token so server-side endpoints immediately
         // observe the updated email_verified claim.
         await current.getIdToken(true).catch(() => null);
+        // Force a fresh sync so Firestore profile and post-verification audit
+        // reconciliation run against the verified token.
+        syncedUids.delete(current.uid);
+        syncProfile(current).catch(() => null);
+        await refreshProfile().catch(() => null);
       }
       setUser(toRanklyUser(current));
       return current.emailVerified;
     } catch {
       return current.emailVerified;
     }
-  }, []);
+  }, [refreshProfile]);
 
   const signOutUser = useCallback(async () => {
     const auth = getFirebaseAuth();
