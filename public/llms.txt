@@ -27,6 +27,7 @@ Rankly does not guarantee search rankings, AI citations, traffic, or placement i
 - [Technical SEO Audit Guide](https://rankly.nyxen.in/blog/technical-seo-audit-guide)
 - [Generative Engine Optimization (GEO) Guide](https://rankly.nyxen.in/blog/generative-engine-optimization-geo-guide)
 - [SEO vs AEO vs GEO](https://rankly.nyxen.in/blog/seo-vs-aeo-vs-geo-modern-website-visibility)
+- [SEO, AEO and GEO: A Practical Framework](https://rankly.nyxen.in/blog/seo-vs-aeo-vs-geo-guide)
 - [Why We Built Rankly](https://rankly.nyxen.in/blog/why-we-built-rankly)
 - [Why Nyxen Built Rankly](https://rankly.nyxen.in/blog/why-nyxen-built-rankly)
 - [Why Rankly's Scoring System Evolves](https://rankly.nyxen.in/blog/why-rankly-scoring-system-improves-regularly)
