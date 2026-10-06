@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { JsonLd } from "@/components/seo/json-ld";
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { FileText, ArrowRight } from "lucide-react";
@@ -11,11 +12,64 @@ export const metadata: Metadata = {
   description:
     "Practical writing on SEO, AEO, GEO, and website visibility in the AI search era — from the team behind Rankly.",
   alternates: { canonical: "/blog" },
+  robots: { index: true, follow: true },
+  openGraph: {
+    type: "website",
+    url: "https://rankly.nyxen.in/blog",
+    siteName: "Rankly",
+    title: "Editorial Blog — Search, Answers & AI Visibility | Rankly",
+    description:
+      "Practical writing on SEO, AEO, GEO, and website visibility in the AI search era — from the team behind Rankly.",
+    images: [
+      {
+        url: "/branding/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Rankly Editorial Blog — Search, Answers and AI Visibility",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Editorial Blog — Search, Answers & AI Visibility | Rankly",
+    description:
+      "Practical writing on SEO, AEO, GEO, and website visibility in the AI search era.",
+    images: ["/branding/og-image.png"],
+  },
 };
 
 export default function BlogPage() {
+  const blogJsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "CollectionPage",
+        "@id": "https://rankly.nyxen.in/blog#webpage",
+        name: "Rankly Editorial Blog",
+        url: "https://rankly.nyxen.in/blog",
+        description:
+          "Practical writing on search engines, answer engines, generative AI, and website visibility.",
+        isPartOf: { "@id": "https://rankly.nyxen.in/#website" },
+        about: { "@id": "https://rankly.nyxen.in/#organization" },
+      },
+      {
+        "@type": "ItemList",
+        "@id": "https://rankly.nyxen.in/blog#articles",
+        name: "Rankly Editorial Articles",
+        numberOfItems: BLOG_POSTS.length,
+        itemListElement: BLOG_POSTS.map((post, index) => ({
+          "@type": "ListItem",
+          position: index + 1,
+          name: post.title,
+          url: `https://rankly.nyxen.in/blog/${post.slug}`,
+        })),
+      },
+    ],
+  };
+
   return (
     <div className="min-h-screen bg-[#FBFBFA] text-[#121214] flex flex-col justify-between">
+      <JsonLd data={blogJsonLd} />
       <div>
         <Navbar />
         <main className="mx-auto w-full max-w-4xl px-6 py-16 sm:py-24">
