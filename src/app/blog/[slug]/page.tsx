@@ -38,13 +38,23 @@ export async function generateMetadata({
       description: post.description,
       url: canonicalUrl,
       type: "article",
+      siteName: "Rankly",
       publishedTime: post.date,
       authors: [post.author.name],
+      images: [
+        {
+          url: "/branding/og-image.png",
+          width: 1200,
+          height: 630,
+          alt: post.title,
+        },
+      ],
     },
     twitter: {
       card: "summary_large_image",
       title: `${post.title} | Rankly`,
       description: post.description,
+      images: ["/branding/og-image.png"],
     },
     robots: {
       index: true,
@@ -62,20 +72,27 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
     "@context": "https://schema.org",
     "@graph": [
       {
-        "@type": "Article",
+        "@type": "BlogPosting",
+        "@id": `${SITE_URL}/blog/${post.slug}#article`,
         headline: post.title,
         description: post.description,
         datePublished: post.date,
         dateModified: post.date,
+        image: `${SITE_URL}/branding/og-image.png`,
         author: {
+          "@id": `${SITE_URL}/#founder`,
           "@type": "Person",
           name: post.author.name,
+          url: "https://yashshinde.is-a.dev",
         },
         publisher: {
+          "@id": `${SITE_URL}/#organization`,
           "@type": "Organization",
           name: "Rankly",
           url: SITE_URL,
         },
+        isPartOf: { "@id": `${SITE_URL}/#website` },
+        articleSection: post.tag,
         mainEntityOfPage: {
           "@type": "WebPage",
           "@id": `${SITE_URL}/blog/${post.slug}`,
