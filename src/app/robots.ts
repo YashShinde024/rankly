@@ -1,22 +1,45 @@
 import type { MetadataRoute } from "next";
 
 /**
- * Allow public marketing/informational pages (including /resources); keep
- * ephemeral app surfaces (onboarding, API routes) out of crawlers. Audit
- * report pages (/audit/[id]) remain indexable when discovered via shared
- * links — they carry unique per-domain content — but are excluded from the
- * sitemap to avoid thin-content scaling. There is no public audit index.
+ * Public marketing/editorial/resource pages remain crawlable.
+ * Private application surfaces and infrastructure stay out of crawler
+ * frontiers so search and AI retrieval systems can focus on indexable content.
  */
 export default function robots(): MetadataRoute.Robots {
+  const crawlDisallow = [
+    "/api/",
+    "/onboarding",
+    "/account",
+    "/my-reports",
+    "/login",
+    "/signup",
+    "/forgot-password",
+  ];
+
   return {
     rules: [
       {
         userAgent: "*",
         allow: "/",
-        // Private application areas + infrastructure. Public content
-        // (/, /how-it-works, /about, /resources, /contact, /legal, /blog)
-        // remains fully crawlable.
-        disallow: ["/api/", "/onboarding", "/account", "/my-reports", "/login", "/signup", "/forgot-password"],
+        disallow: crawlDisallow,
+      },
+      // Explicit AI-search access. Keep the same private-path boundaries.
+      {
+        userAgent: "OAI-SearchBot",
+        allow: "/",
+        disallow: crawlDisallow,
+      },
+      {
+        userAgent: "PerplexityBot",
+        allow: "/",
+        disallow: crawlDisallow,
+      },
+      // Google-Extended is a robots.txt control token for Gemini training /
+      // grounding decisions; it does not affect Google Search crawling.
+      {
+        userAgent: "Google-Extended",
+        allow: "/",
+        disallow: crawlDisallow,
       },
     ],
     sitemap: "https://rankly.nyxen.in/sitemap.xml",
