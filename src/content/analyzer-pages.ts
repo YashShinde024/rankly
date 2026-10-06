@@ -94,7 +94,7 @@ const AEO_RESOURCES: AnalyzerResourceLink[] = [
   {
     href: "/resources/aeo/answer-ready-content-checklist",
     title: "Answer-ready content checklist",
-    description: "Turn important user questions into direct, self-contained, 40–60 word answer paragraphs.",
+    description: "Turn important user questions into direct, self-contained answer paragraphs that are easy for people and parsers to understand.",
   },
   {
     href: "/resources/aeo/faq-content-structure-guide",
@@ -244,7 +244,7 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
       body:
         "Answer Engine Optimization (AEO) is the process of optimizing website content so that algorithmic answer systems—such as Google AI Overviews, Perplexity, ChatGPT search, and featured snippets—can directly identify, extract, and synthesize self-contained answers to specific user questions.",
       expanded:
-        "While traditional SEO focuses on matching entire documents to keyword queries to earn a click, AEO focuses on information architecture and semantic clarity. Answer engines look for question-formatted headings (What, How, Why, Can) immediately followed by concise 40–60 word summary paragraphs, supported by structured data such as Schema.org FAQPage or QAPage markup.",
+        "While traditional SEO remains the foundation for search visibility, AEO is a useful content-structure lens for answer-oriented experiences. Rankly operationalizes that lens by measuring question-shaped headings, answer proximity, concise self-contained summaries, and relevant structured data such as Schema.org FAQPage or QAPage markup. The exact heuristics are Rankly's diagnostic choices, not a universal requirement imposed by every search or AI system.",
     },
     checksHeading: "What Rankly evaluates for answer readiness",
     checks: [
@@ -284,7 +284,7 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
     commonMistakes: [
       {
         mistake: "Burying direct answers beneath lengthy storytelling or fluff",
-        fix: "Place a clear, direct 40–60 word answer paragraph immediately below each question heading before providing deeper nuance or historical context.",
+        fix: "Place a clear, direct answer immediately below each question heading before adding deeper context. Rankly's current rubric uses a concise 40–60 word range as one answer-readiness heuristic; it is not a universal search-engine rule.",
       },
       {
         mistake: "FAQPage schema that does not match visible page content",
@@ -307,7 +307,7 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
     stepsHeading: "How to optimize your content for answer engines",
     steps: [
       "Identify the core questions your target audience asks and format them as clear H2/H3 subheadings.",
-      "Write a direct, 40–60 word standalone answer paragraph immediately following each question heading.",
+      "Write a direct, self-contained answer immediately following each question heading. Where useful, keep the first summary concise; Rankly's current scoring heuristic uses roughly 40–60 words.",
       "Add Schema.org FAQPage structured data that matches the visible text and audit the URL with Rankly's AEO analyzer.",
     ],
     resources: AEO_RESOURCES,
@@ -316,7 +316,7 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
       {
         question: "What makes content answer-ready for AEO?",
         answer:
-          "Content is answer-ready when an important question is explicitly phrased as a heading (H2/H3) and followed immediately by a concise, factual 40–60 word answer paragraph that provides a complete response without requiring context from other sections of the page.",
+          "Content is more answer-ready when an important question is explicitly phrased as a heading (H2/H3) and followed immediately by a concise, factual answer that stands on its own. Rankly's current rubric uses a roughly 40–60 word summary range as one measurable heuristic alongside answer proximity, semantic structure, and FAQ consistency.",
       },
       {
         question: "Does FAQPage schema improve AEO performance?",
@@ -326,7 +326,7 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
       {
         question: "How does AEO relate to conversational AI and LLMs?",
         answer:
-          "Conversational AI systems use Retrieval-Augmented Generation (RAG) to fetch web pages and synthesize answers. When content is organized in clear question-to-answer units with semantic headings and structured data, RAG chunking algorithms can cleanly isolate and retrieve the relevant factual passage.",
+          "Some conversational and generative search systems use retrieval-augmented workflows to find and synthesize web content. Clear question-to-answer units, semantic headings, and self-contained passages can make relevant information easier for retrieval and extraction systems to interpret, although each platform uses its own pipeline.",
       },
       {
         question: "Can Rankly guarantee my website will appear in AI Overviews?",
@@ -464,7 +464,7 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
       },
       {
         title: "AEO: Answer Engine Optimization & extractability",
-        description: "Question-formatted headings, 40–60 word direct answer blocks, answer proximity, visible FAQ patterns, and Schema.org FAQPage alignment.",
+        description: "Question-formatted headings, concise direct-answer blocks, answer proximity, visible FAQ patterns, and Schema.org FAQPage alignment.",
         detail: "Ensures answer engines and featured snippets can cleanly extract direct factual answers from your content.",
       },
       {
@@ -661,7 +661,7 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
       body:
         "An AEO audit evaluates a web page's question-to-answer architecture, direct answer proximity, paragraph extractability, visible FAQ patterns, and Schema.org FAQPage structured data alignment.",
       expanded:
-        "Rather than evaluating general keyword density, an AEO audit asks: When an answer engine reads this page, can it identify an explicit question? Does an unambiguous, self-contained 40–60 word answer follow immediately? Does the Schema.org markup match what human readers see without contradictions?",
+        "Rather than evaluating general keyword density, an AEO audit asks: Can an answer-oriented system identify an explicit question and a nearby, self-contained response? Does the page provide enough context for the passage to stand on its own? Does the Schema.org markup match what human readers see without contradictions? Rankly also applies its own concise-answer heuristic when scoring these signals.",
     },
     checksHeading: "AEO audit diagnostic checklist",
     checks: [
@@ -672,7 +672,7 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
       },
       {
         title: "Direct answer proximity and summary length",
-        description: "Checks that the paragraph immediately following each question heading is a direct, standalone summary of 40–60 words.",
+        description: "Checks that the paragraph immediately following each question heading is a direct, standalone summary and records its proximity and structure.",
         detail: "Snippet extractors prioritize answers placed immediately beneath the corresponding question heading.",
       },
       {
@@ -729,7 +729,7 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
     steps: [
       "Audit your key informational or product pages with Rankly's AEO audit tool.",
       "Review question coverage and rewrite generic subheadings into natural user questions.",
-      "Add direct 40–60 word answer summaries immediately below headings and synchronize FAQPage JSON-LD schema.",
+      "Add direct answer summaries immediately below important question headings and synchronize FAQPage JSON-LD with the visible content where FAQ markup is appropriate.",
     ],
     resources: AEO_RESOURCES,
     relatedSlugs: ["aeo-analyzer", "website-analyzer", "seo-audit", "geo-audit"],
