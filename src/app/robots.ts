@@ -34,6 +34,11 @@ export default function robots(): MetadataRoute.Robots {
         allow: "/",
         disallow: crawlDisallow,
       },
+      {
+        userAgent: "ClaudeBot",
+        allow: "/",
+        disallow: crawlDisallow,
+      },
       // Google-Extended is a robots.txt control token for Gemini training /
       // grounding decisions; it does not affect Google Search crawling.
       {
