@@ -34,7 +34,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "monthly" as const,
       priority: 0.5,
     })),
-    ...RESOURCE_LIBRARY.map((r) => ({
+    // The library contains first-party aliases that redirect to canonical
+    // /resources destinations. Sitemaps should list canonical URLs only.
+    ...RESOURCE_LIBRARY.filter((r) => r.url.startsWith("http")).map((r) => ({
       url: `${SITE_URL}${libraryHref(r)}`,
       changeFrequency: "monthly" as const,
       priority: 0.5,
@@ -51,7 +53,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.6,
     })),
     { url: `${SITE_URL}/contact`, changeFrequency: "yearly", priority: 0.4 },
-    { url: `${SITE_URL}/legal?tab=privacy`, changeFrequency: "yearly", priority: 0.3 },
-    { url: `${SITE_URL}/legal?tab=terms`, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${SITE_URL}/legal`, changeFrequency: "yearly", priority: 0.3 },
   ];
 }
