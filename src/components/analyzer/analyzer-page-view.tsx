@@ -581,7 +581,7 @@ export function AnalyzerPageView({ slug, nonce }: AnalyzerPageViewProps) {
           {/* SIBLING TOPICAL CLUSTER */
           <section aria-labelledby="cluster-heading" className="space-y-8 border-b border-[#EFEFEA] pb-16">
             <div>
-              <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">07 / Topic Graph</span>
+              <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">08 / Topic Graph</span>
               <h2 id="cluster-heading" className="mt-2 text-2xl sm:text-3xl font-light text-[#121214] tracking-tight">
                 Explore related visibility analyzers
               </h2>
@@ -615,7 +615,7 @@ export function AnalyzerPageView({ slug, nonce }: AnalyzerPageViewProps) {
           {/* FREQUENTLY ASKED QUESTIONS */}
           <section aria-labelledby="faq-heading" className="space-y-8">
             <div>
-              <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">08 / Questions & Clarifications</span>
+              <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">09 / Questions & Clarifications</span>
               <h2 id="faq-heading" className="mt-2 text-2xl sm:text-3xl font-light text-[#121214] tracking-tight">
                 Frequently asked questions
               </h2>
