@@ -34,6 +34,105 @@ interface AnalyzerPageViewProps {
   nonce?: string;
 }
 
+const RESEARCH_LINKS: Record<AnalyzerPageSlug, Array<{ href: string; title: string; description: string }>> = {
+  "seo-analyzer": [
+    {
+      href: "/blog/technical-seo-audit-guide",
+      title: "Technical SEO Audit: A Practical Framework",
+      description: "A deeper framework for crawlability, canonicalization, metadata, sitemaps, headings, and technical visibility.",
+    },
+    {
+      href: "/blog/seo-vs-aeo-vs-geo-modern-website-visibility",
+      title: "SEO vs AEO vs GEO: How the Three Layers Work Together",
+      description: "See where technical SEO fits into the broader modern visibility stack.",
+    },
+  ],
+  "seo-audit": [
+    {
+      href: "/blog/technical-seo-audit-guide",
+      title: "Technical SEO Audit: A Practical Framework",
+      description: "A deeper framework for diagnosing and prioritizing technical search visibility problems.",
+    },
+    {
+      href: "/blog/seo-vs-aeo-vs-geo-modern-website-visibility",
+      title: "SEO vs AEO vs GEO: How the Three Layers Work Together",
+      description: "A cross-pillar view of how search, answers, and generative discovery reinforce each other.",
+    },
+  ],
+  "aeo-analyzer": [
+    {
+      href: "/blog/what-is-answer-engine-optimization-aeo-guide",
+      title: "What Is Answer Engine Optimization (AEO)?",
+      description: "A detailed guide to answer-ready content, extraction, and question-to-answer structure.",
+    },
+    {
+      href: "/blog/seo-vs-aeo-vs-geo-modern-website-visibility",
+      title: "SEO vs AEO vs GEO: How the Three Layers Work Together",
+      description: "Understand how answer readiness complements traditional technical SEO.",
+    },
+  ],
+  "aeo-audit": [
+    {
+      href: "/blog/what-is-answer-engine-optimization-aeo-guide",
+      title: "What Is Answer Engine Optimization (AEO)?",
+      description: "A detailed guide to building content that is easier to extract and understand.",
+    },
+    {
+      href: "/blog/seo-vs-aeo-vs-geo-modern-website-visibility",
+      title: "SEO vs AEO vs GEO: How the Three Layers Work Together",
+      description: "Compare the three visibility layers and how they should be implemented together.",
+    },
+  ],
+  "geo-analyzer": [
+    {
+      href: "/blog/generative-engine-optimization-geo-guide",
+      title: "Generative Engine Optimization (GEO)",
+      description: "A technical guide to entities, context, attribution, and generative visibility.",
+    },
+    {
+      href: "/blog/seo-vs-aeo-vs-geo-modern-website-visibility",
+      title: "SEO vs AEO vs GEO: How the Three Layers Work Together",
+      description: "See how entity clarity fits into the broader visibility architecture.",
+    },
+  ],
+  "geo-audit": [
+    {
+      href: "/blog/generative-engine-optimization-geo-guide",
+      title: "Generative Engine Optimization (GEO)",
+      description: "Explore entity disambiguation, attribution, structured context, and factual consistency.",
+    },
+    {
+      href: "/blog/seo-vs-aeo-vs-geo-modern-website-visibility",
+      title: "SEO vs AEO vs GEO: How the Three Layers Work Together",
+      description: "A practical framework for coordinating SEO, AEO, and GEO work.",
+    },
+  ],
+  "website-analyzer": [
+    {
+      href: "/blog/seo-vs-aeo-vs-geo-modern-website-visibility",
+      title: "SEO vs AEO vs GEO: How the Three Layers Work Together",
+      description: "The broadest editorial guide for understanding Rankly's three-pillar model.",
+    },
+    {
+      href: "/blog/why-we-built-rankly",
+      title: "Why We Built Rankly",
+      description: "The product philosophy behind evidence-first website visibility intelligence.",
+    },
+  ],
+  "ai-visibility": [
+    {
+      href: "/blog/generative-engine-optimization-geo-guide",
+      title: "Generative Engine Optimization (GEO)",
+      description: "Understand the entity and attribution foundations behind generative visibility.",
+    },
+    {
+      href: "/blog/what-is-answer-engine-optimization-aeo-guide",
+      title: "What Is Answer Engine Optimization (AEO)?",
+      description: "Learn how answer readiness complements broader AI visibility work.",
+    },
+  ],
+};
+
 export function AnalyzerPageView({ slug, nonce }: AnalyzerPageViewProps) {
   const page = getAnalyzerPage(slug);
   const router = useRouter();
@@ -447,7 +546,39 @@ export function AnalyzerPageView({ slug, nonce }: AnalyzerPageViewProps) {
             </section>
           )}
 
-          {/* SIBLING TOPICAL CLUSTER */}
+          {/* CONTEXTUAL EDITORIAL RESEARCH */}
+          <section aria-labelledby="research-heading" className="space-y-8 border-b border-[#EFEFEA] pb-16">
+            <div>
+              <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">
+                07 / Editorial Research
+              </span>
+              <h2 id="research-heading" className="mt-2 text-2xl sm:text-3xl font-light text-[#121214] tracking-tight">
+                Read the research behind this topic
+              </h2>
+            </div>
+
+            <div className="grid gap-5 md:grid-cols-2">
+              {RESEARCH_LINKS[slug].map((article) => (
+                <Link
+                  key={article.href}
+                  href={article.href}
+                  className="group border border-[#EFEFEA] bg-white p-5 space-y-2 hover:border-[#B9B9B4] transition-colors"
+                >
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-violet-700 block">
+                    Rankly research
+                  </span>
+                  <h3 className="text-sm sm:text-base font-medium text-[#121214] group-hover:underline underline-offset-2 leading-snug">
+                    {article.title}
+                  </h3>
+                  <p className="text-xs text-[#66666E] leading-relaxed">
+                    {article.description}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          </section>
+
+          {/* SIBLING TOPICAL CLUSTER */
           <section aria-labelledby="cluster-heading" className="space-y-8 border-b border-[#EFEFEA] pb-16">
             <div>
               <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">07 / Topic Graph</span>
