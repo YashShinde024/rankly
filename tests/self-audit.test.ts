@@ -12,6 +12,16 @@ describe("Rankly Self-Optimization & Entity Audit", () => {
       const r = robots();
       expect(r.rules).toBeDefined();
       expect(r.sitemap).toBe("https://rankly.nyxen.in/sitemap.xml");
+
+      const byAgent = (agent: string) =>
+        r.rules.find((rule) => rule.userAgent === agent);
+
+      for (const agent of ["OAI-SearchBot", "PerplexityBot", "Google-Extended"]) {
+        const rule = byAgent(agent);
+        expect(rule).toBeDefined();
+        expect(rule?.allow).toBe("/");
+        expect(rule?.disallow).toEqual(expect.arrayContaining(["/api/", "/account", "/my-reports"]));
+      }
     });
 
     it("generates comprehensive sitemap with all public pages, blog posts, and resources", () => {
@@ -30,6 +40,16 @@ describe("Rankly Self-Optimization & Entity Audit", () => {
       expect(urls).toContain("https://rankly.nyxen.in/ai-visibility");
       expect(urls).toContain("https://rankly.nyxen.in/blog");
       expect(urls).toContain("https://rankly.nyxen.in/resources");
+      expect(urls).toContain("https://rankly.nyxen.in/legal");
+
+      // Sitemap hygiene: canonical public URLs only.
+      expect(urls.every((url) => !url.includes("?"))).toBe(true);
+      expect(urls).not.toContain(
+        "https://rankly.nyxen.in/resources/library/rankly-entity-clarity-guide"
+      );
+      expect(urls).not.toContain(
+        "https://rankly.nyxen.in/resources/library/rankly-ai-discoverability-checklist"
+      );
 
       // Blog posts
       expect(urls).toContain("https://rankly.nyxen.in/blog/why-we-built-rankly");
