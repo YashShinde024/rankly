@@ -344,14 +344,14 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
     eyebrow: "Rankly / GEO analyzer",
     h1: "Check entity clarity and generative visibility readiness.",
     intro:
-      "Generative Engine Optimization (GEO) is the practice of establishing clear entity identity, structured context, and authoritative attribution so that large language models (LLMs) and generative search systems can accurately identify, comprehend, and cite your brand. Rankly evaluates these public discoverability signals deterministically.",
+      "Generative Engine Optimization (GEO) is a term used for practices intended to improve how generative search and AI systems interpret a website's entities, context, and provenance. Rankly focuses on observable public signals—such as entity naming, structured data, attribution, and external profile relationships—rather than claiming to control any model's output or citation decisions.",
     ctaLabel: "Analyze GEO signals",
     definition: {
       heading: "What is Generative Engine Optimization (GEO)?",
       body:
-        "Generative Engine Optimization (GEO) is the process of optimizing a website's entity clarity, knowledge graph corroboration, structured context, and factual attribution so that generative AI models and RAG systems can accurately represent and reference the entity.",
+        "Generative Engine Optimization (GEO) commonly focuses on entity clarity, structured context, factual attribution, and corroboration across a website's public presence. Rankly measures these foundations as readiness signals; a strong score does not guarantee how a particular generative system will represent or cite the entity.",
       expanded:
-        "Unlike traditional keyword-based crawlers, large language models operate on knowledge graphs, entities, and conceptual relationships. GEO ensures your organization name, products, founders, official profiles (sameAs links), and factual claims are unambiguous across your public DOM, metadata, and Schema.org markup.",
+        "Generative systems can combine page content, structured data, retrieved sources, and other signals in platform-specific ways. A useful GEO foundation is to keep your organization name, products, founders, official profiles (sameAs links), and factual claims consistent across visible content, metadata, and Schema.org markup.",
     },
     checksHeading: "What Rankly evaluates for generative visibility readiness",
     checks: [
@@ -368,12 +368,12 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
       {
         title: "Author and publisher attribution",
         description: "Verifies visible bylines, author metadata, publisher organizations, and Schema.org Person/Organization attribution markup.",
-        detail: "Clear attribution signals provide provenance that generative retrieval engines use to determine source reliability.",
+        detail: "Clear attribution and provenance give automated systems useful context about who published the information and when it was produced or updated.",
       },
       {
         title: "Structured context and semantic hierarchy",
         description: "Analyzes semantic HTML tags, data tables (<table>), definition lists (<dl>), and valid JSON-LD graph structures.",
-        detail: "Well-structured data tables and definitions allow RAG pipelines to perform factual lookups without extraction errors.",
+        detail: "Well-structured tables and definitions make factual relationships easier for parsers and retrieval systems to interpret consistently.",
       },
     ],
     methodologyHeading: "Why generative visibility readiness is the honest approach",
@@ -383,8 +383,8 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
         description: "Rankly measures observable public signals—Schema.org types, sameAs arrays, canonical coherence, and attribution markers—rather than making unverifiable claims about influencing black-box LLM weights.",
       },
       {
-        title: "Context Preservation for RAG Ingestion",
-        description: "When RAG systems chunk web pages for vector search, pages with clean semantic boundaries (<main>, <article>, <table>) preserve contextual meaning better than div-soup layouts.",
+        title: "Context Preservation for Retrieval",
+        description: "When retrieval systems segment web pages, clean semantic boundaries (<main>, <article>, <table>) and self-contained passages make relationships and facts easier to interpret than heavily unstructured layouts.",
       },
     ],
     commonMistakesHeading: "Common GEO and entity mistakes",
@@ -423,7 +423,7 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
       {
         question: "Can any tool guarantee citations in ChatGPT or Perplexity?",
         answer:
-          "No. Generative AI systems synthesize answers based on dynamic prompts, vector similarity search, and model probabilities. No tool can guarantee a citation. What you can do is maximize generative visibility readiness by providing clear entity identifiers, sameAs links, structured data, and unambiguous factual statements.",
+          "No. Generative AI systems use platform-specific retrieval, ranking, context, and generation processes, so no tool can guarantee a citation. You can improve the quality of your public entity signals by providing clear identifiers, legitimate sameAs links, structured data, and unambiguous factual statements.",
       },
       {
         question: "Why are sameAs links important for Generative Engine Optimization?",
