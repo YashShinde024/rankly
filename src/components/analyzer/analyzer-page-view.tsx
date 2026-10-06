@@ -62,20 +62,31 @@ export function AnalyzerPageView({ slug, nonce }: AnalyzerPageViewProps) {
     router.push(`/?url=${encodeURIComponent(cleanUrl)}#analyze`);
   };
 
+  const pageUrl = `${RANKLY_SITE_URL}/${page.slug}`;
   const webAppSchema = {
     "@context": "https://schema.org",
-    "@type": "WebApplication",
-    name: `Rankly — ${page.metaTitle.split("—")[0].trim()}`,
-    url: `${RANKLY_SITE_URL}/${page.slug}`,
-    applicationCategory: "BusinessApplication",
-    operatingSystem: "Web",
-    description: page.description,
-    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-    publisher: {
-      "@type": "Organization",
-      name: "Nyxen",
-      url: "https://nyxen.in",
-    },
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": `${pageUrl}/#webpage`,
+        name: page.h1,
+        url: pageUrl,
+        description: page.description,
+        isPartOf: { "@id": `${RANKLY_SITE_URL}/#website` },
+        about: { "@id": `${RANKLY_SITE_URL}/#organization` },
+        mainEntity: { "@id": `${pageUrl}/#app` },
+      },
+      {
+        "@type": "WebApplication",
+        "@id": `${pageUrl}/#app`,
+        name: `Rankly — ${page.metaTitle.split("—")[0].trim()}`,
+        url: pageUrl,
+        applicationCategory: "BusinessApplication",
+        operatingSystem: "Web",
+        description: page.description,
+        publisher: { "@id": `${RANKLY_SITE_URL}/#organization` },
+      },
+    ],
   };
 
   const breadcrumbSchema = {
