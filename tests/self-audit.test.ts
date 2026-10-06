@@ -16,7 +16,7 @@ describe("Rankly Self-Optimization & Entity Audit", () => {
       const byAgent = (agent: string) =>
         r.rules.find((rule) => rule.userAgent === agent);
 
-      for (const agent of ["OAI-SearchBot", "PerplexityBot", "Google-Extended"]) {
+      for (const agent of ["OAI-SearchBot", "PerplexityBot", "ClaudeBot", "Google-Extended"]) {
         const rule = byAgent(agent);
         expect(rule).toBeDefined();
         expect(rule?.allow).toBe("/");
