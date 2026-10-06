@@ -885,8 +885,8 @@ export const ANALYZER_PAGES: Record<AnalyzerPageSlug, AnalyzerPage> = {
       },
       {
         title: "3. Answer readiness and question-oriented architecture",
-        description: "Structures key sections as explicit question subheadings followed immediately by concise 40–60 word direct answers.",
-        detail: "Direct answer proximity enables RAG pipelines to extract factual passages cleanly without picking up irrelevant noise.",
+        description: "Structures key sections as explicit question subheadings followed immediately by concise, direct answer summaries (Rankly uses a 40–60 word range as one measurable readiness heuristic).",
+        detail: "Direct answer proximity helps extraction pipelines isolate self-contained answers without pulling unrelated narrative text.",
       },
       {
         title: "4. Authoritative provenance and attribution",

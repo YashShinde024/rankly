@@ -196,8 +196,8 @@ export const BLOG_POSTS: BlogPost[] = [
         type: "ul",
         items: [
           {
-            strong: "The 40–60 Word Direct Answer Lead:",
-            text: "The opening 1–3 sentences immediately following a question heading should provide a complete, standalone summary. If extracted in total isolation from the rest of the page, this summary must make 100% logical sense to a reader.",
+            strong: "Concise Direct Answer Lead (e.g. 40–60 Words):",
+            text: "The opening 1–3 sentences immediately following a question heading should provide a complete, standalone summary. While different AI engines extract varying passage lengths, keeping an opening declarative summary concise (a common industry and Rankly scoring heuristic is roughly 40–60 words) ensures the core answer is self-contained even if excerpted in isolation.",
           },
           {
             strong: "Noun-First Declarative Construction:",
@@ -906,7 +906,7 @@ export const BLOG_POSTS: BlogPost[] = [
       },
       {
         type: "p",
-        text: "To optimize for generative AI systems, you must understand the architectural stages of a modern Retrieval-Augmented Generation (RAG) search pipeline:",
+        text: "While proprietary AI search engines (like ChatGPT Search, Perplexity, and Google AI Overviews) maintain distinct, non-public retrieval algorithms, many modern AI answer systems follow a common Retrieval-Augmented Generation (RAG) architectural pattern:",
       },
       {
         type: "ul",
@@ -2214,9 +2214,397 @@ export const BLOG_POSTS: BlogPost[] = [
       },
     ],
   },
+  // =========================================================================
+  // ARTICLE 9: Why AI Search Can’t Find Your Website
+  // =========================================================================
+  {
+    slug: "why-ai-search-cant-find-your-website",
+    title: "Why AI Search Can’t Find Your Website: robots.txt, Sitemaps, Canonicals, Structured Data & Entity Signals",
+    description:
+      "A practical engineering guide explaining why websites struggle to be discovered or comprehended by AI search engines, covering crawler access, robots.txt, sitemaps, canonicals, bot protection, structured data, and entity signals.",
+    date: "2026-10-06",
+    readingMinutes: 16,
+    tag: "geo",
+    author: {
+      name: "Yash Shinde",
+      role: "Lead Engineer, Rankly",
+    },
+    blocks: [
+      {
+        type: "p",
+        text: "As search behaviors expand from traditional ten-blue-link results to generative search experiences like ChatGPT Search, Perplexity, Claude, and Google AI Overviews, many engineering and marketing teams face a common frustration: their website ranks for traditional queries, yet AI engines fail to discover, understand, or cite their content.",
+      },
+      {
+        type: "p",
+        text: "Speculative advice often suggests obscure prompts or keyword density tricks. In reality, AI discoverability issues stem almost entirely from observable technical and architectural friction: crawler access controls, indexing hygiene, bot-mitigation hurdles, unrendered JavaScript, broken canonical chains, and ambiguous entity markup.",
+      },
+      {
+        type: "h2",
+        id: "what-ai-search-visibility-means",
+        text: "1. What “AI Search Visibility” Actually Means",
+      },
+      {
+        type: "p",
+        text: "AI search visibility is not a magic algorithm switch or a paid placement guarantee. In practical terms, it describes the likelihood that an AI-powered retrieval system can successfully fetch your clean HTML, parse its semantic hierarchy, resolve the entities and facts you state, and extract verifiable information when answering user queries.",
+      },
+      {
+        type: "p",
+        text: "Unlike traditional search bots that index documents into an inverted index primarily based on lexical terms and link graph authority, AI systems use retrieval-augmented generation (RAG) and neural embeddings. If your technical architecture introduces noise, blocking, or structural ambiguity, retrieval pipelines simply bypass your page in favor of clearer alternatives.",
+      },
+      {
+        type: "h2",
+        id: "can-ai-crawlers-access-your-site",
+        text: "2. Can AI Crawlers Access Your Site?",
+      },
+      {
+        type: "p",
+        text: "Before an AI system can extract information, its automated user-agents must be able to fetch your pages. A surprising number of websites inadvertently block AI crawlers through blanket firewall rules or legacy robots.txt declarations.",
+      },
+      {
+        type: "p",
+        text: "AI platforms operate distinct crawlers for web search retrieval versus model training datasets. If you intend for users to discover your content during active AI search sessions, verify that real-time search crawlers are permitted in your access policies.",
+      },
+      {
+        type: "h2",
+        id: "robotstxt-vs-noindex",
+        text: "3. robots.txt vs. noindex Directives",
+      },
+      {
+        type: "p",
+        text: "A frequent architectural mistake is confusing robots.txt disallow rules with noindex meta tags. These two mechanisms operate at fundamentally different stages of the crawler lifecycle:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "robots.txt Disallow:",
+            text: "Instructs the crawler not to fetch the URL at all. The crawler cannot read on-page metadata, HTML headings, or schema.",
+          },
+          {
+            strong: "Meta noindex:",
+            text: "Permits the crawler to fetch and render the page, but instructs the search engine indexer not to index or display it.",
+          },
+        ],
+      },
+      {
+        type: "p",
+        text: "If you place a `noindex` tag on a page but block the page in robots.txt, crawlers may never see the noindex tag, leaving old or orphaned index references lingering in search indices without updated content.",
+      },
+      {
+        type: "h2",
+        id: "googlebot-oai-searchbot-and-crawlers",
+        text: "4. Googlebot, OAI-SearchBot and AI Search Crawlers",
+      },
+      {
+        type: "p",
+        text: "Different AI systems deploy dedicated user-agents with different responsibilities. Major bots include:",
+      },
+      {
+        type: "table",
+        headers: ["Crawler User-Agent", "Primary Organization", "Primary Function", "Search vs. Training Scope"],
+        rows: [
+          [
+            "Googlebot",
+            "Google",
+            "Core search crawling and indexing",
+            "Feeds both classical Google Search and AI Overviews retrieval.",
+          ],
+          [
+            "OAI-SearchBot",
+            "OpenAI",
+            "ChatGPT Search real-time web retrieval",
+            "Used exclusively for search queries; not used to train foundation models.",
+          ],
+          [
+            "PerplexityBot",
+            "Perplexity AI",
+            "Real-time answer engine search indexer",
+            "Crawls public web pages to supply citations and source grounding.",
+          ],
+          [
+            "ClaudeBot",
+            "Anthropic",
+            "Web retrieval and citation indexing",
+            "Fetches authoritative public references for conversational reasoning.",
+          ],
+          [
+            "Google-Extended",
+            "Google",
+            "Control token for training/grounding",
+            "Controls AI model training data usage; does not affect Googlebot search crawling.",
+          ],
+        ],
+      },
+      {
+        type: "h2",
+        id: "why-a-valid-sitemap-matters",
+        text: "5. Why a Valid XML Sitemap Matters",
+      },
+      {
+        type: "p",
+        text: "AI crawlers prioritize high-efficiency discovery paths. A valid XML sitemap acts as your canonical blueprint, informing crawlers exactly which URLs are permanent, canonical, and indexable.",
+      },
+      {
+        type: "p",
+        text: "Common sitemap pitfalls include including URL redirect aliases, query-string tracking parameters, staging URLs, or ephemeral audit results. A clean sitemap should only list 200 OK canonical destinations.",
+      },
+      {
+        type: "h2",
+        id: "canonical-urls-and-duplicate-content",
+        text: "6. Canonical URLs and Duplicate Content",
+      },
+      {
+        type: "p",
+        text: "When an AI engine processes multiple versions of a page (such as HTTP vs. HTTPS, www vs. non-www, or trailing-slash variations), ambiguous canonicalization causes signal dilution. If the system cannot determine the authoritative source document, confidence scores drop.",
+      },
+      {
+        type: "p",
+        text: "Every public page should declare a self-referential canonical `<link rel=\"canonical\" href=\"...\">` tag pointing to its authoritative, permanent URL.",
+      },
+      {
+        type: "h2",
+        id: "server-status-403-429-bot-protection",
+        text: "7. Server Status, 403/429 Errors and Bot Protection",
+      },
+      {
+        type: "p",
+        text: "Even if your robots.txt allows AI crawlers, perimeter security layers often silently block them. Web Application Firewalls (WAFs), Cloudflare Bot Management, and automated rate limiters frequently return HTTP 403 Forbidden or 429 Too Many Requests to automated user-agents.",
+      },
+      {
+        type: "p",
+        text: "Inspect your edge logs for requests from verified search bot reverse-DNS ranges. If your edge proxies challenge or drop verified crawlers, no on-page optimization will resolve your discoverability gap.",
+      },
+      {
+        type: "h2",
+        id: "javascript-rendering-and-crawlable-html",
+        text: "8. JavaScript Rendering and Crawlable HTML",
+      },
+      {
+        type: "p",
+        text: "While Googlebot executes client-side JavaScript through a headless rendering pipeline, many specialized AI crawlers and fast RAG fetchers rely on rapid raw HTML parsing. If critical answers, navigation links, or entity declarations require client-side execution to appear in the DOM, lightweight parsers see an empty container.",
+      },
+      {
+        type: "p",
+        text: "Ensure primary content, heading hierarchies, semantic tables, and JSON-LD structured data blocks are rendered in the initial server response.",
+      },
+      {
+        type: "h2",
+        id: "structured-data-and-entity-clarity",
+        text: "9. Structured Data and Entity Clarity",
+      },
+      {
+        type: "p",
+        text: "AI models excel at reasoning over structured entity graphs. Deploying Schema.org JSON-LD gives machines a deterministic ontology that bridges raw text and knowledge base entities.",
+      },
+      {
+        type: "p",
+        text: "Avoid schema decoration for vanity purposes. Ensure your structured data directly mirrors visible page content. Disconnected or misleading schemas undermine machine trust and fail automated consistency checks.",
+      },
+      {
+        type: "h2",
+        id: "organization-person-product-consistency",
+        text: "10. Organization, Person and Product Identity Consistency",
+      },
+      {
+        type: "p",
+        text: "Ambiguity around who built what is one of the most common reasons AI engines hallucinate or fail to cite a brand. Use stable Schema.org `@id` URI identifiers to connect your entities:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "Organization Entity:",
+            text: "Declare a single canonical `@id` (e.g., `https://rankly.nyxen.in/#organization`) with verified sameAs profiles (GitHub, LinkedIn, X).",
+          },
+          {
+            strong: "Parent Organization:",
+            text: "Explicitly link parent companies (e.g., Nyxen) rather than duplicating conflicting organization identities.",
+          },
+          {
+            strong: "Person Entity:",
+            text: "Tie authors and founders to stable profile identifiers and personal websites.",
+          },
+          {
+            strong: "Product / WebApplication:",
+            text: "Represent tools and software as products or WebApplications published by your Organization, not duplicate corporate entities.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "author-and-publisher-attribution",
+        text: "11. Author and Publisher Attribution",
+      },
+      {
+        type: "p",
+        text: "AI search engines are heavily calibrated against misinformation and hallucinations. When retrieving answers, they look for verifiable provenance signals: who wrote the content, what is their background, when was it published, and when was it last modified.",
+      },
+      {
+        type: "p",
+        text: "Every editorial guide should feature visible author bylines, ISO 8601 `datePublished` and `dateModified` timestamps, and corresponding Person schema.",
+      },
+      {
+        type: "h2",
+        id: "internal-linking-and-topical-context",
+        text: "12. Internal Linking and Topical Context",
+      },
+      {
+        type: "p",
+        text: "Isolated single-topic pages struggle in AI retrieval because language models look for corroborating context across a domain's topic cluster. Connect core concepts with logical internal links that demonstrate breadth and technical coherence.",
+      },
+      {
+        type: "p",
+        text: "For instance, linking a technical diagnostic tool to in-depth research articles reinforces the semantic relationship between the concept and the tool.",
+      },
+      {
+        type: "h2",
+        id: "why-ai-citation-cannot-be-guaranteed",
+        text: "13. Why AI Citation Cannot Be Guaranteed",
+      },
+      {
+        type: "p",
+        text: "It is critical to distinguish between observable discoverability readiness and guaranteed citations. No tool, consultant, or schema markup can guarantee that an AI search system will cite your site in any given answer.",
+      },
+      {
+        type: "p",
+        text: "AI generation depends on non-deterministic sampling, proprietary real-time rerankers, user prompt nuances, and competitor relevance. What you can control is your website's readiness: removing technical barriers so that when your content is relevant, AI models can discover, parse, and verify it without friction.",
+      },
+      {
+        type: "h2",
+        id: "practical-ai-discoverability-checklist",
+        text: "14. A Practical AI-Search Discoverability Checklist",
+      },
+      {
+        type: "ol",
+        items: [
+          {
+            strong: "Check robots.txt:",
+            text: "Ensure OAI-SearchBot, PerplexityBot, ClaudeBot, and Googlebot are not blocked from public content.",
+          },
+          {
+            strong: "Verify Clean Sitemaps:",
+            text: "List only 200 OK canonical URLs; eliminate redirects, private routes, and query parameters.",
+          },
+          {
+            strong: "Audit Firewall & Edge Rules:",
+            text: "Check that Cloudflare or WAF rate limits do not return 403 or 429 status codes to verified AI user-agents.",
+          },
+          {
+            strong: "Deliver Server-Rendered HTML:",
+            text: "Ensure headings, paragraphs, and data tables exist in the raw HTML response before client-side hydration.",
+          },
+          {
+            strong: "Implement Canonical JSON-LD:",
+            text: "Declare unified Organization, Person, and WebSite schemas using stable @id references.",
+          },
+          {
+            strong: "Structure Answers Directly:",
+            text: "Use clear question subheadings followed immediately by concise declarative answer summaries.",
+          },
+        ],
+      },
+      {
+        type: "h2",
+        id: "how-to-audit-signals-with-rankly",
+        text: "15. How to Audit These Signals with Rankly",
+      },
+      {
+        type: "p",
+        text: "Rankly was built to inspect these exact observable foundations without relying on hype or black-box guesswork. You can test your site's readiness using our dedicated free analyzers:",
+      },
+      {
+        type: "ul",
+        items: [
+          {
+            strong: "SEO Analyzer:",
+            text: "Audit technical crawlability, status codes, canonicals, robots.txt, sitemaps, and headings.",
+            link: { href: "/seo-analyzer", label: "Inspect technical SEO signals →" },
+          },
+          {
+            strong: "AEO Analyzer:",
+            text: "Evaluate question-heading coverage, direct answer proximity, and FAQ consistency.",
+            link: { href: "/aeo-analyzer", label: "Inspect answer readiness →" },
+          },
+          {
+            strong: "GEO Analyzer:",
+            text: "Check Schema.org entity graphs, sameAs profiles, and machine-readable attribution.",
+            link: { href: "/geo-analyzer", label: "Inspect entity signals →" },
+          },
+          {
+            strong: "Full Website Analyzer:",
+            text: "Run a unified multi-pillar audit across SEO, AEO, and GEO in one pass.",
+            link: { href: "/website-analyzer", label: "Run comprehensive audit →" },
+          },
+        ],
+      },
+      {
+        type: "callout",
+        title: "Test Your Site's AI Discoverability",
+        text: "Review your website's crawlability, answer structure, and entity graphs with Rankly's deterministic analyzer.",
+        link: { href: "/ai-visibility", label: "Explore AI Visibility on Rankly →" },
+      },
+    ],
+    faq: [
+      {
+        question: "Why is my website missing from AI search engine answers?",
+        answer:
+          "The most common reasons include blocking AI crawlers in robots.txt, firewall/WAF 403 or 429 blocks, client-side JavaScript rendering issues that leave raw HTML empty, ambiguous canonicals, or lacking clear Schema.org entity declarations.",
+      },
+      {
+        question: "Does unblocking AI search bots mean my content will be used to train models?",
+        answer:
+          "Not necessarily. Providers increasingly separate search retrieval bots (such as OAI-SearchBot) from general training crawlers (such as GPTBot). Allowing search bots enables citation in real-time answers without granting training permissions.",
+      },
+      {
+        question: "Can structured data guarantee that ChatGPT or Perplexity cites my website?",
+        answer:
+          "No tool or schema can guarantee citations. Structured data provides clear, unambiguous machine-readable context that helps models verify facts, but citations remain dynamic and competitive.",
+      },
+    ],
+    relatedAnalyzers: [
+      {
+        href: "/seo-analyzer",
+        label: "SEO Analyzer",
+        description: "Inspect technical crawlability, canonicals, robots directives, and response latency.",
+      },
+      {
+        href: "/aeo-analyzer",
+        label: "AEO Analyzer",
+        description: "Measure question-heading density and answer extraction proximity.",
+      },
+      {
+        href: "/geo-analyzer",
+        label: "GEO Analyzer",
+        description: "Verify Schema.org entity graphs, sameAs links, and attribution markers.",
+      },
+      {
+        href: "/website-analyzer",
+        label: "Website Analyzer",
+        description: "Run a full multi-pillar diagnostic across search, answers, and generative AI.",
+      },
+    ],
+    relatedResources: [
+      {
+        href: "/resources/seo/technical-seo-checklist",
+        label: "Technical SEO Checklist",
+        source: "Rankly",
+      },
+      {
+        href: "/resources/geo/ai-discoverability-checklist",
+        label: "AI Discoverability Checklist",
+        source: "Rankly",
+      },
+      {
+        href: "/ai-visibility",
+        label: "AI Visibility Overview",
+        source: "Rankly",
+      },
+    ],
+  },
 ];
 
 export function getBlogPost(slug: string): BlogPost | undefined {
   return BLOG_POSTS.find((p) => p.slug === slug);
 }
+
 

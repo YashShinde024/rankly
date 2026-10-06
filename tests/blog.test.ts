@@ -4,16 +4,16 @@ import { generateMetadata } from "@/app/blog/[slug]/page";
 import sitemap from "@/app/sitemap";
 
 describe("Rankly Editorial Blog & Content Authority Cluster", () => {
-  it("contains all 8 articles (4 foundational/product + 4 long-form authority articles)", () => {
-    expect(BLOG_POSTS).toHaveLength(8);
+  it("contains all 9 articles (4 foundational/product + 5 long-form authority articles)", () => {
+    expect(BLOG_POSTS).toHaveLength(9);
   });
 
   it("each article has unique slug, title, description, and author", () => {
     const slugs = new Set(BLOG_POSTS.map((p) => p.slug));
     const titles = new Set(BLOG_POSTS.map((p) => p.title.toLowerCase()));
 
-    expect(slugs.size).toBe(8);
-    expect(titles.size).toBe(8);
+    expect(slugs.size).toBe(9);
+    expect(titles.size).toBe(9);
 
     for (const post of BLOG_POSTS) {
       expect(post.slug.length).toBeGreaterThan(5);
@@ -185,6 +185,41 @@ describe("Rankly Editorial Blog & Content Authority Cluster", () => {
     expect(analyzerHrefs).toContain("/seo-analyzer");
     expect(analyzerHrefs).toContain("/aeo-analyzer");
     expect(analyzerHrefs).toContain("/geo-analyzer");
+  });
+
+  it("Article 9 (Why AI Search Can't Find Your Website) covers technical discoverability and linking", () => {
+    const p = getBlogPost("why-ai-search-cant-find-your-website");
+    expect(p).toBeDefined();
+    expect(p!.title).toContain("Why AI Search Can’t Find Your Website");
+    expect(p!.tag).toBe("geo");
+    expect(p!.readingMinutes).toBeGreaterThanOrEqual(14);
+    expect(p!.faq).toBeDefined();
+    expect(p!.faq!.length).toBeGreaterThanOrEqual(3);
+
+    const headings = p!.blocks.filter((b) => b.type === "h2").map((h) => (h as { text: string }).text);
+    expect(headings.some((h) => h.includes("What “AI Search Visibility” Actually Means"))).toBe(true);
+    expect(headings.some((h) => h.includes("robots.txt vs. noindex"))).toBe(true);
+    expect(headings.some((h) => h.includes("Googlebot, OAI-SearchBot and AI Search Crawlers"))).toBe(true);
+    expect(headings.some((h) => h.includes("Why a Valid XML Sitemap Matters"))).toBe(true);
+    expect(headings.some((h) => h.includes("Canonical URLs and Duplicate Content"))).toBe(true);
+    expect(headings.some((h) => h.includes("Server Status, 403/429 Errors"))).toBe(true);
+    expect(headings.some((h) => h.includes("JavaScript Rendering"))).toBe(true);
+    expect(headings.some((h) => h.includes("Structured Data and Entity Clarity"))).toBe(true);
+    expect(headings.some((h) => h.includes("Organization, Person and Product Identity Consistency"))).toBe(true);
+    expect(headings.some((h) => h.includes("Author and Publisher Attribution"))).toBe(true);
+    expect(headings.some((h) => h.includes("Why AI Citation Cannot Be Guaranteed"))).toBe(true);
+    expect(headings.some((h) => h.includes("Practical AI-Search Discoverability Checklist"))).toBe(true);
+    expect(headings.some((h) => h.includes("How to Audit These Signals with Rankly"))).toBe(true);
+
+    const analyzerHrefs = p!.relatedAnalyzers.map((a) => a.href);
+    expect(analyzerHrefs).toContain("/seo-analyzer");
+    expect(analyzerHrefs).toContain("/aeo-analyzer");
+    expect(analyzerHrefs).toContain("/geo-analyzer");
+    expect(analyzerHrefs).toContain("/website-analyzer");
+
+    const resourceHrefs = p!.relatedResources.map((r) => r.href);
+    expect(resourceHrefs).toContain("/resources/seo/technical-seo-checklist");
+    expect(resourceHrefs).toContain("/resources/geo/ai-discoverability-checklist");
   });
 
   it("generates correct metadata for all blog post pages", async () => {

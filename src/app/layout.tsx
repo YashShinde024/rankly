@@ -99,6 +99,12 @@ const jsonLd = {
   "@graph": [
     {
       "@type": "Organization",
+      "@id": "https://nyxen.in/#organization",
+      name: "Nyxen",
+      url: "https://nyxen.in",
+    },
+    {
+      "@type": "Organization",
       "@id": `${SITE_URL}/#organization`,
       name: "Rankly",
       url: SITE_URL,
@@ -107,11 +113,7 @@ const jsonLd = {
       description:
         "Rankly is a website intelligence platform by Nyxen that measures technical SEO, answer readiness, and generative visibility signals.",
       founder: { "@id": `${SITE_URL}/#founder` },
-      parentOrganization: {
-        "@type": "Organization",
-        name: "Nyxen",
-        url: "https://nyxen.in",
-      },
+      parentOrganization: { "@id": "https://nyxen.in/#organization" },
     },
     {
       "@type": "Person",

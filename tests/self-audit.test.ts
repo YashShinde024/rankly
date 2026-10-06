@@ -13,8 +13,9 @@ describe("Rankly Self-Optimization & Entity Audit", () => {
       expect(r.rules).toBeDefined();
       expect(r.sitemap).toBe("https://rankly.nyxen.in/sitemap.xml");
 
+      const rules = Array.isArray(r.rules) ? r.rules : [r.rules];
       const byAgent = (agent: string) =>
-        r.rules.find((rule) => rule.userAgent === agent);
+        rules.find((rule) => rule.userAgent === agent);
 
       for (const agent of ["OAI-SearchBot", "PerplexityBot", "ClaudeBot", "Google-Extended"]) {
         const rule = byAgent(agent);

@@ -173,17 +173,7 @@ export function AnalyzerPageView({ slug, nonce }: AnalyzerPageViewProps) {
         description: page.description,
         isPartOf: { "@id": `${RANKLY_SITE_URL}/#website` },
         about: { "@id": `${RANKLY_SITE_URL}/#organization` },
-        mainEntity: { "@id": `${pageUrl}/#app` },
-      },
-      {
-        "@type": "WebApplication",
-        "@id": `${pageUrl}/#app`,
-        name: `Rankly — ${page.metaTitle.split("—")[0].trim()}`,
-        url: pageUrl,
-        applicationCategory: "BusinessApplication",
-        operatingSystem: "Web",
-        description: page.description,
-        publisher: { "@id": `${RANKLY_SITE_URL}/#organization` },
+        mainEntity: { "@id": `${RANKLY_SITE_URL}/#app` },
       },
     ],
   };
@@ -578,7 +568,7 @@ export function AnalyzerPageView({ slug, nonce }: AnalyzerPageViewProps) {
             </div>
           </section>
 
-          {/* SIBLING TOPICAL CLUSTER */
+          {/* SIBLING TOPICAL CLUSTER */}
           <section aria-labelledby="cluster-heading" className="space-y-8 border-b border-[#EFEFEA] pb-16">
             <div>
               <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">08 / Topic Graph</span>

@@ -79,10 +79,12 @@ export default async function LibraryDetailPage({ params }: DetailParams) {
     "@graph": [
       {
         "@type": "WebPage",
+        "@id": `${SITE_URL}${libraryHref(resource)}#webpage`,
         name: `${resource.title} — ${resource.source}`,
         description: resource.description,
         url: `${SITE_URL}${libraryHref(resource)}`,
-        isPartOf: { "@type": "CollectionPage", name: "Rankly Resource Library", url: `${SITE_URL}/resources` },
+        isPartOf: { "@id": `${SITE_URL}/resources#webpage` },
+        about: { "@id": `${SITE_URL}/#organization` },
       },
       {
         "@type": "BreadcrumbList",

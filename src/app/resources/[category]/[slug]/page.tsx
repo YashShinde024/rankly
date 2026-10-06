@@ -55,11 +55,13 @@ export default async function ResourceDetailPage({ params }: DetailParams) {
     "@graph": [
       {
         "@type": "Article",
+        "@id": `${SITE_URL}${resourceHref(resource)}#article`,
         headline: resource.title,
         description: resource.description,
         url: `${SITE_URL}${resourceHref(resource)}`,
-        author: { "@type": "Organization", name: "Rankly" },
-        publisher: { "@type": "Organization", name: "Rankly" },
+        isPartOf: { "@id": `${SITE_URL}/#website` },
+        author: { "@id": `${SITE_URL}/#organization` },
+        publisher: { "@id": `${SITE_URL}/#organization` },
         about: `${CATEGORY_LABELS[resource.category]} — ${resource.type}`,
       },
       {
