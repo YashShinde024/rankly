@@ -1,0 +1,78 @@
+# Rankly
+
+> Rankly is a website intelligence platform by Nyxen that audits public website signals across technical SEO, answer readiness, and generative AI visibility. Rankly uses deterministic checks for measured signals and an optional AI layer for explaining verified findings.
+
+Rankly does not guarantee search rankings, AI citations, traffic, or placement in any third-party AI answer system.
+
+## Primary Product Pages
+
+- [Rankly](https://rankly.nyxen.in/): Website intelligence for Search, Answers, and AI visibility.
+- [Website Analyzer](https://rankly.nyxen.in/website-analyzer): Comprehensive website analysis across SEO, AEO, and GEO.
+- [SEO Analyzer](https://rankly.nyxen.in/seo-analyzer): Technical SEO crawlability, metadata, canonical, robots, sitemap, headings, links, images, and structured-data checks.
+- [AEO Analyzer](https://rankly.nyxen.in/aeo-analyzer): Answer-readiness, question-to-answer structure, FAQ consistency, and extractability diagnostics.
+- [GEO Analyzer](https://rankly.nyxen.in/geo-analyzer): Entity clarity, structured context, attribution, and legitimate sameAs relationships.
+- [AI Visibility](https://rankly.nyxen.in/ai-visibility): Guidance on website visibility in generative search experiences.
+- [How Rankly Works](https://rankly.nyxen.in/how-it-works): Audit workflow, scoring philosophy, evidence model, and verification boundaries.
+
+## Audits
+
+- [SEO Audit](https://rankly.nyxen.in/seo-audit)
+- [AEO Audit](https://rankly.nyxen.in/aeo-audit)
+- [GEO Audit](https://rankly.nyxen.in/geo-audit)
+
+## Editorial Research
+
+- [Rankly Blog](https://rankly.nyxen.in/blog): Editorial research covering SEO, AEO, GEO, search systems, and website visibility.
+- [What Is AEO?](https://rankly.nyxen.in/blog/what-is-answer-engine-optimization-aeo-guide)
+- [Technical SEO Audit Guide](https://rankly.nyxen.in/blog/technical-seo-audit-guide)
+- [Generative Engine Optimization (GEO) Guide](https://rankly.nyxen.in/blog/generative-engine-optimization-geo-guide)
+- [SEO vs AEO vs GEO](https://rankly.nyxen.in/blog/seo-vs-aeo-vs-geo-modern-website-visibility)
+- [SEO, AEO and GEO: A Practical Framework](https://rankly.nyxen.in/blog/seo-vs-aeo-vs-geo-guide)
+- [Why We Built Rankly](https://rankly.nyxen.in/blog/why-we-built-rankly)
+- [Why Nyxen Built Rankly](https://rankly.nyxen.in/blog/why-nyxen-built-rankly)
+- [Why Rankly's Scoring System Evolves](https://rankly.nyxen.in/blog/why-rankly-scoring-system-improves-regularly)
+
+## Resources
+
+- [Resource Library](https://rankly.nyxen.in/resources): Curated official documentation, standards, free tools, guides, and references for SEO, AEO, GEO, accessibility, performance, and structured data.
+- [Technical SEO Checklist](https://rankly.nyxen.in/resources/seo/technical-seo-checklist)
+- [Metadata Checklist](https://rankly.nyxen.in/resources/seo/metadata-checklist)
+- [Structured Data Basics](https://rankly.nyxen.in/resources/seo/structured-data-basics)
+- [Answer-Ready Content Checklist](https://rankly.nyxen.in/resources/aeo/answer-ready-content-checklist)
+- [FAQ & Content Structure Guide](https://rankly.nyxen.in/resources/aeo/faq-content-structure-guide)
+- [Question Coverage Checklist](https://rankly.nyxen.in/resources/aeo/question-coverage-checklist)
+- [Entity Clarity Guide](https://rankly.nyxen.in/resources/geo/entity-clarity-guide)
+- [AI-Discoverability Checklist](https://rankly.nyxen.in/resources/geo/ai-discoverability-checklist)
+- [Content Context Guide](https://rankly.nyxen.in/resources/geo/content-context-guide)
+
+## Entity
+
+Rankly is an independent product by [Nyxen](https://nyxen.in).
+
+Founder and Lead Engineer: [Yash Shinde](https://yashshinde.is-a.dev).
+
+Founder profiles:
+- https://github.com/YashShinde024
+- https://x.com/yash_shinde_024
+
+Official Rankly product profile:
+- https://www.producthunt.com/products/rankly
+
+## Technical Scope
+
+Rankly analyzes publicly reachable HTML and crawl-related assets. Depending on the audit, measured signals include HTTP status, transport security, metadata, canonical declarations, robots directives, XML sitemaps, heading hierarchy, links, images, Open Graph metadata, visible question/answer structure, FAQ/schema consistency, entity graphs, attribution, and other deterministic checks.
+
+Rankly cannot inspect private model indices, private analytics, private Search Console data, or guarantee how an external search or AI system will rank, retrieve, summarize, or cite a page.
+
+## Canonical Sources
+
+For Search behavior and generative AI features in Google Search, consult Google Search Central:
+https://developers.google.com/search/
+
+For ChatGPT search crawler policy, consult OpenAI:
+https://developers.openai.com/api/docs/bots
+
+For Schema.org vocabulary:
+https://schema.org/
+
+This file is a supplemental machine-readable index for systems that choose to consume llms.txt. It is not required for Google Search and is not a substitute for crawlability, indexability, useful content, or valid structured data.

@@ -10,7 +10,7 @@ export const HOMEPAGE_FAQS: FaqItem[] = [
   },
   {
     q: "What is the difference between SEO, AEO, and GEO?",
-    a: "SEO (Search Engine Optimization) measures traditional search crawlability, indexing health, metadata, and structural code for search bots. AEO (Answer Engine Optimization) evaluates whether content is structured into explicit question-and-answer pairs for direct snippet and zero-click extraction. GEO (Generative Engine Optimization) evaluates entity clarity, sameAs profile corroboration, and structured context so AI assistants and RAG pipelines can accurately comprehend and cite your brand.",
+    a: "SEO (Search Engine Optimization) remains the foundation: it covers crawlability, indexing, metadata, links, and page structure. AEO and GEO are useful optimization lenses for newer discovery experiences. AEO focuses on clear, extractable answers to real questions, while GEO focuses on entity clarity, attribution, and context that help generative systems interpret a site accurately. Rankly evaluates all three without claiming any guaranteed ranking or citation outcome.",
   },
   {
     q: "How does Rankly calculate its website visibility score?",
@@ -18,7 +18,7 @@ export const HOMEPAGE_FAQS: FaqItem[] = [
   },
   {
     q: "What makes a website answer-ready for Answer Engine Optimization (AEO)?",
-    a: "A website is answer-ready when important topics are introduced with explicit question-shaped headings (H2/H3) and followed immediately by a concise 40–60 word direct answer summary, supported by matching Schema.org FAQPage structured data and clean semantic HTML.",
+    a: "A website is more answer-ready when important topics use clear question-shaped headings and are followed by concise, self-contained answers with supporting context and semantic HTML. Rankly also measures answer proximity, visible FAQ structure, and FAQ schema consistency; its 40–60 word range is a scoring heuristic, not a universal search-engine requirement.",
   },
   {
     q: "Can Rankly guarantee AI citations or top search rankings?",

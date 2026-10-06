@@ -92,6 +92,8 @@ export const metadata: Metadata = {
  * @id references. Entities, names, URLs, and sameAs profile links below
  * describe real Rankly/Nyxen identities only.
  */
+const FOUNDER_URL = "https://yashshinde.is-a.dev";
+
 const jsonLd = {
   "@context": "https://schema.org",
   "@graph": [
@@ -103,18 +105,23 @@ const jsonLd = {
       logo: `${SITE_URL}/favicons/web-app-manifest-512x512.png`,
       image: `${SITE_URL}/branding/og-image.png`,
       description:
-        "Rankly is a website intelligence platform by Nyxen that audits websites for SEO, AEO and GEO visibility.",
-      founder: {
-        "@type": "Person",
-        name: "Yash Shinde",
-        url: "https://yashshinde.is-a.dev",
+        "Rankly is a website intelligence platform by Nyxen that measures technical SEO, answer readiness, and generative visibility signals.",
+      founder: { "@id": `${SITE_URL}/#founder` },
+      parentOrganization: {
+        "@type": "Organization",
+        name: "Nyxen",
+        url: "https://nyxen.in",
       },
-      parentOrganization: { "@type": "Organization", name: "Nyxen", url: "https://nyxen.in" },
+    },
+    {
+      "@type": "Person",
+      "@id": `${SITE_URL}/#founder`,
+      name: "Yash Shinde",
+      jobTitle: "Founder & Lead Engineer",
+      url: FOUNDER_URL,
       sameAs: [
-        "https://x.com/buildnyxen",
-        "https://www.instagram.com/buildnyxen",
-        "https://www.youtube.com/@buildnyxen",
-        "https://nyxen.in",
+        "https://github.com/YashShinde024",
+        "https://x.com/yash_shinde_024",
       ],
     },
     {
@@ -123,8 +130,9 @@ const jsonLd = {
       name: "Rankly",
       url: SITE_URL,
       description:
-        "Audit your website's visibility across search engines, answer engines, and generative AI systems.",
+        "Website intelligence for Search, Answers, and AI visibility.",
       publisher: { "@id": `${SITE_URL}/#organization` },
+      inLanguage: "en",
     },
     {
       "@type": "WebApplication",
@@ -134,18 +142,21 @@ const jsonLd = {
       applicationCategory: "BusinessApplication",
       operatingSystem: "Web",
       description:
-        "Website intelligence tool auditing SEO, AEO (answer engine optimization), and GEO (generative engine optimization) signals with deterministic checks and AI-assisted prioritization.",
-      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-      author: {
-        "@type": "Person",
-        name: "Yash Shinde",
-        url: "https://yashshinde.is-a.dev",
-      },
-      publisher: {
-        "@type": "Organization",
-        name: "Nyxen",
-        url: "https://nyxen.in",
-      },
+        "Website intelligence tool auditing SEO, AEO, and GEO signals with deterministic checks and AI-assisted prioritization.",
+      author: { "@id": `${SITE_URL}/#founder` },
+      publisher: { "@id": `${SITE_URL}/#organization` },
+      sameAs: ["https://www.producthunt.com/products/rankly"],
+    },
+    {
+      "@type": "WebPage",
+      "@id": `${SITE_URL}/#webpage`,
+      name: "Rankly — Website Audit for SEO, AEO & GEO Visibility",
+      url: SITE_URL,
+      description:
+        "Understand how your website performs across Search, Answers, and AI with Rankly.",
+      isPartOf: { "@id": `${SITE_URL}/#website` },
+      about: { "@id": `${SITE_URL}/#organization` },
+      mainEntity: { "@id": `${SITE_URL}/#app` },
     },
   ],
 };
