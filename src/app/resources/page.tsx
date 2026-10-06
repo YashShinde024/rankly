@@ -115,12 +115,31 @@ function StartHereCard({ resource, index }: { resource: LibraryResource; index: 
 export default function ResourcesPage() {
   const collectionJsonLd = {
     "@context": "https://schema.org",
-    "@type": "CollectionPage",
-    name: "Rankly Resource Library",
-    description:
-      "A curated collection of free tools, official documentation, standards, and educational guides for Search, Answers, AI visibility, and technical website quality.",
-    url: `${SITE_URL}/resources`,
-    numberOfItems: RESOURCE_LIBRARY.length,
+    "@graph": [
+      {
+        "@type": "CollectionPage",
+        "@id": `${SITE_URL}/resources#webpage`,
+        name: "Rankly Resource Library",
+        description:
+          "A curated collection of free tools, official documentation, standards, and educational guides for Search, Answers, AI visibility, and technical website quality.",
+        url: `${SITE_URL}/resources`,
+        numberOfItems: RESOURCE_LIBRARY.length,
+        isPartOf: { "@id": `${SITE_URL}/#website` },
+        about: { "@id": `${SITE_URL}/#organization` },
+      },
+      {
+        "@type": "ItemList",
+        "@id": `${SITE_URL}/resources#items`,
+        name: "Rankly SEO, AEO and GEO resources",
+        numberOfItems: RESOURCE_LIBRARY.length,
+        itemListElement: RESOURCE_LIBRARY.map((resource, index) => ({
+          "@type": "ListItem",
+          position: index + 1,
+          name: resource.title,
+          url: `${SITE_URL}${resource.url.startsWith("http") ? "/resources/library/" + resource.id : resource.url}`,
+        })),
+      },
+    ],
   };
 
   return (
