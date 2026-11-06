@@ -18,6 +18,7 @@ import {
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { Reveal } from "@/components/ui/reveal";
 import { NYXEN_SOCIALS } from "@/components/ui/social-icons";
+import { ResponsiveLeaderboardPair } from "@/components/ads/banner-ad";
 
 /**
  * ABOUT — editorial product story + technical manifesto.
@@ -528,12 +529,18 @@ function Founder() {
 const NYXEN_PRODUCTS = [
   {
     n: "01",
+    name: "Audify",
+    desc: "AI audio, voice, and sound experiences.",
+    href: "https://audify.nyxen.in",
+  },
+  {
+    n: "02",
     name: "NyChat",
     desc: "A privacy-focused communication experience.",
     href: "https://nychat.nyxen.in",
   },
   {
-    n: "02",
+    n: "03",
     name: "Venz AI",
     desc: "AI-powered tools and experiences.",
     href: "https://venzai.tech",
@@ -729,6 +736,9 @@ export function AboutExperience() {
         <Founder />
         <NyxenSection />
         <OfficialLinks />
+        <div className="mx-auto max-w-5xl px-5 sm:px-6 my-10">
+          <ResponsiveLeaderboardPair />
+        </div>
         <Close />
       </main>
     </div>

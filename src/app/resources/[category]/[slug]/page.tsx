@@ -5,6 +5,8 @@ import { JsonLd } from "@/components/seo/json-ld";
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
+import { BannerAd } from "@/components/ads/banner-ad";
+import { NativeAd } from "@/components/ads/native-ad";
 import {
   CATEGORY_LABELS,
   RESOURCES,
@@ -85,7 +87,8 @@ export default async function ResourceDetailPage({ params }: DetailParams) {
       <JsonLd data={jsonLd} />
       <Navbar />
       <main className="flex-1">
-        <div className="mx-auto w-full max-w-3xl px-6 pt-12 pb-20">
+        <div className="mx-auto w-full max-w-5xl px-6 pt-12 pb-20 lg:grid lg:grid-cols-[1fr_160px] lg:gap-12 items-start">
+          <div className="w-full max-w-3xl">
           {/* Breadcrumb */}
           <nav aria-label="Breadcrumb" className="font-mono text-[11px] uppercase tracking-widest text-[#66666E]">
             <ol className="flex flex-wrap items-center gap-2">
@@ -135,6 +138,9 @@ export default async function ResourceDetailPage({ params }: DetailParams) {
             </Link>
           </div>
 
+          {/* Contextual 300x250 rectangle after content */}
+          <NativeAd slotType="rectangle" className="mt-12" />
+
           {/* Related */}
           {related.length > 0 && (
             <nav aria-label={`More ${CATEGORY_LABELS[resource.category]} resources`} className="mt-14 pt-8 border-t border-[#EFEFEA]">
@@ -161,8 +167,14 @@ export default async function ResourceDetailPage({ params }: DetailParams) {
             <SpectralEnding className="sr-only">.</SpectralEnding>
           </div>
         </div>
-      </main>
-      <Footer />
+
+        {/* 160x300 vertical side placement on sufficiently wide screens */}
+        <aside className="hidden lg:flex flex-col items-center sticky top-24 pt-8" aria-label="Sidebar advertisement">
+          <BannerAd slotType="small-vertical" />
+        </aside>
+      </div>
+    </main>
+    <Footer />
     </div>
   );
 }

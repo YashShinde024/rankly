@@ -55,6 +55,11 @@ export const FIREBASE_AUTH_FRAME_ORIGINS = [
   "https://rankly-752d1.firebaseapp.com",
 ] as const;
 
+/** Exact Adsterra ad serving origins used by the advertising system. */
+export const ADSTERRA_ORIGINS = [
+  "https://bicea.org",
+] as const;
+
 /** Request header Proxy uses to hand the nonce to server components. */
 export const CSP_NONCE_HEADER = "x-nonce";
 
@@ -83,13 +88,11 @@ export function buildContentSecurityPolicy(nonce: string, isDev: boolean): strin
     // React inline style attributes (style={{…}}) and Next.js inline <style>
     // require 'unsafe-inline' for styles. Only script-src is nonce-gated.
     "style-src 'self' 'unsafe-inline'",
-    `connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")}`,
-    // No third-party image origins: avatars are custom uploads served through
-    // the authenticated proxy (blob:/object-URL at runtime) or deterministic
-    // initials (no image at all); the onboarding favicon is a local monogram.
-    `img-src 'self' blob: data:`,
+    `connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")} ${ADSTERRA_ORIGINS.join(" ")}`,
+    // Avatars are custom uploads or deterministic initials; ad creatives may load images from bicea.org
+    `img-src 'self' blob: data: ${ADSTERRA_ORIGINS.join(" ")}`,
     "font-src 'self'",
-    `frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")}`,
+    `frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")} ${ADSTERRA_ORIGINS.join(" ")}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "object-src 'none'",

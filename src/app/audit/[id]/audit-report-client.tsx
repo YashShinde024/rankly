@@ -26,6 +26,7 @@ import {
   WhyNotHigherSection,
 } from "@/components/audit/report-intelligence-sections";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
+import { NativeAd } from "@/components/ads/native-ad";
 import {
   authenticatedFetch,
   AuthenticationTokenError,
@@ -297,6 +298,10 @@ export function AuditReportClient({ auditId, variant }: Props) {
             <DetailedChecksTable checks={byCategory(s.cat)} />
           </section>
         ))}
+        {/* Single advertisement only after all completed sections and before footer */}
+        <div className="pt-8 border-t border-[#EFEFEA]">
+          <NativeAd slotType="rectangle" className="my-0" />
+        </div>
       </>
     );
   }
@@ -363,6 +368,11 @@ export function AuditReportClient({ auditId, variant }: Props) {
 
       {/* 11. Server & Crawler Directives Matrix */}
       <TechnicalDetailsSection technical={report.technicalDetails} />
+
+      {/* Single advertisement only after the entire completed report content and before footer */}
+      <div className="pt-8 border-t border-[#EFEFEA]">
+        <NativeAd slotType="rectangle" className="my-0" />
+      </div>
     </>
   );
 }

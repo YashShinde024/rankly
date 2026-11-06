@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import React from "react";
 import Link from "next/link";
 import { JsonLd } from "@/components/seo/json-ld";
 import { Navbar } from "@/components/navbar/navbar";
@@ -6,6 +7,8 @@ import { Footer } from "@/components/footer/footer";
 import { FileText, ArrowRight } from "lucide-react";
 import { BLOG_POSTS } from "@/content/blog";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
+import { BannerAd, ResponsiveLeaderboardPair, ResponsiveCompactPair } from "@/components/ads/banner-ad";
+import { NativeAd } from "@/components/ads/native-ad";
 
 export const metadata: Metadata = {
   title: "Editorial Blog — Search, Answers & AI Visibility",
@@ -85,48 +88,75 @@ export default function BlogPage() {
             </p>
           </header>
 
+          {/* Mobile banner after introductory section */}
+          <BannerAd slotType="mobile-banner" mobileOnly className="my-6" />
+
+          {/* 1. 728x90 leaderboard after page introduction on desktop */}
+          <BannerAd slotType="desktop-leaderboard" className="my-6" />
+
           {BLOG_POSTS.length > 0 ? (
-            <ul className="mt-14 border-t border-[#EFEFEA] divide-y divide-[#EFEFEA]">
-              {BLOG_POSTS.map((post) => (
-                <li key={post.slug}>
-                  <Link
-                    href={`/blog/${post.slug}`}
-                    className="group flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-8 py-7"
-                  >
-                    <time
-                      dateTime={post.date}
-                      className="font-mono text-[11px] text-[#8C8C94] shrink-0 sm:w-28"
-                    >
-                      {new Date(post.date).toLocaleDateString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                      })}
-                    </time>
-                    <span className="min-w-0">
-                      <div className="flex items-center gap-2 mt-1 mb-1">
-                        <span className="font-mono text-[10px] uppercase tracking-wider text-[#66666E] border border-[#EFEFEA] bg-white px-1.5 py-0.5">
-                          {post.tag}
+            <div className="mt-10 lg:grid lg:grid-cols-[1fr_180px] lg:gap-10 items-start">
+              <ul className="border-t border-[#EFEFEA] divide-y divide-[#EFEFEA]">
+                {BLOG_POSTS.map((post, idx) => (
+                  <React.Fragment key={post.slug}>
+                    <li>
+                      <Link
+                        href={`/blog/${post.slug}`}
+                        className="group flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-8 py-7"
+                      >
+                        <time
+                          dateTime={post.date}
+                          className="font-mono text-[11px] text-[#8C8C94] shrink-0 sm:w-28"
+                        >
+                          {new Date(post.date).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })}
+                        </time>
+                        <span className="min-w-0">
+                          <div className="flex items-center gap-2 mt-1 mb-1">
+                            <span className="font-mono text-[10px] uppercase tracking-wider text-[#66666E] border border-[#EFEFEA] bg-white px-1.5 py-0.5">
+                              {post.tag}
+                            </span>
+                            <span className="font-mono text-[10px] text-[#8C8C94]">
+                              {post.readingMinutes} min read
+                            </span>
+                          </div>
+                          <span className="block text-base font-medium text-[#121214] group-hover:underline underline-offset-4 decoration-[#D4D4D0]">
+                            {post.title}
+                          </span>
+                          <span className="mt-1 block text-xs text-[#66666E] leading-relaxed max-w-xl">
+                            {post.description}
+                          </span>
+                          <span className="mt-2 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-violet-700">
+                            Read
+                            <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                          </span>
                         </span>
-                        <span className="font-mono text-[10px] text-[#8C8C94]">
-                          {post.readingMinutes} min read
-                        </span>
-                      </div>
-                      <span className="block text-base font-medium text-[#121214] group-hover:underline underline-offset-4 decoration-[#D4D4D0]">
-                        {post.title}
-                      </span>
-                      <span className="mt-1 block text-xs text-[#66666E] leading-relaxed max-w-xl">
-                        {post.description}
-                      </span>
-                      <span className="mt-2 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-violet-700">
-                        Read
-                        <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+                      </Link>
+                    </li>
+                    {/* Mobile 300x250 rectangle between content items */}
+                    {idx === 1 && (
+                      <li className="block md:hidden py-4 list-none">
+                        <NativeAd slotType="rectangle" className="my-2" />
+                      </li>
+                    )}
+                    {/* 4. 468x60 compact banner between major article groups */}
+                    {idx === 2 && (
+                      <li className="py-4 list-none">
+                        <ResponsiveCompactPair className="my-2" />
+                      </li>
+                    )}
+                  </React.Fragment>
+                ))}
+              </ul>
+
+              {/* Desktop 160x600 skyscraper side rail on large screens */}
+              <aside className="hidden lg:flex flex-col items-center sticky top-24 pt-4" aria-label="Sidebar advertisements">
+                <BannerAd slotType="large-vertical" />
+              </aside>
+            </div>
           ) : (
             <div className="mt-14 border border-dashed border-[#D4D4D0] bg-white p-12 text-center space-y-4 max-w-lg mx-auto">
               <FileText className="h-7 w-7 text-[#C9C9C4] mx-auto" aria-hidden="true" />
@@ -152,6 +182,9 @@ export default function BlogPage() {
               </Link>
             </div>
           )}
+
+          {/* Lower content leaderboard banner */}
+          <ResponsiveLeaderboardPair className="mt-14" />
         </main>
       </div>
       <Footer />

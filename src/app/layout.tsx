@@ -3,6 +3,9 @@ import { headers } from "next/headers";
 import "./globals.css";
 import { PageProgress } from "@/components/ui/page-progress";
 import { AuthProvider } from "@/components/auth/auth-provider";
+import { CookieConsentProvider } from "@/components/cookie-consent/cookie-provider";
+import { CookieBanner } from "@/components/cookie-consent/cookie-banner";
+import { AdProvider } from "@/components/ads/ad-provider";
 import { CSP_NONCE_HEADER } from "@/lib/csp/policy";
 
 export const SITE_URL = "https://rankly.nyxen.in";
@@ -184,10 +187,15 @@ export default async function RootLayout({
         />
       </head>
       <body className="min-h-full flex flex-col bg-[#FBFBFA] text-[#121214]">
-        <AuthProvider>
-          <PageProgress />
-          {children}
-        </AuthProvider>
+        <CookieConsentProvider>
+          <AuthProvider>
+            <AdProvider nonce={nonce}>
+              <PageProgress />
+              {children}
+              <CookieBanner />
+            </AdProvider>
+          </AuthProvider>
+        </CookieConsentProvider>
       </body>
     </html>
   );

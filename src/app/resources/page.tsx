@@ -6,6 +6,8 @@ import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { ResourceLibrary, SourceMark } from "@/components/resources/resource-library";
+import { BannerAd } from "@/components/ads/banner-ad";
+import { NativeAd } from "@/components/ads/native-ad";
 import {
   RESOURCE_LIBRARY,
   START_HERE,
@@ -179,8 +181,16 @@ export default function ResourcesPage() {
                 <StartHereCard key={r.id} resource={r} index={i} />
               ))}
             </ol>
+
+            {/* Mobile banner after introductory resource group */}
+            <BannerAd slotType="mobile-banner" mobileOnly className="mt-8" />
           </div>
         </section>
+
+        {/* 728x90 desktop banner after featured resources */}
+        <div className="mx-auto max-w-6xl px-5 sm:px-6">
+          <BannerAd slotType="desktop-leaderboard" className="my-8" />
+        </div>
 
         {/* Full curated library */}
         <section aria-labelledby="library-heading" className="mx-auto w-full max-w-6xl px-5 sm:px-6 pt-10 sm:pt-14 pb-12">
@@ -195,6 +205,9 @@ export default function ResourcesPage() {
           <div className="mt-6">
             <ResourceLibrary />
           </div>
+
+          {/* 300x250 rectangle between resource groups */}
+          <NativeAd slotType="rectangle" className="mt-12" />
         </section>
 
         {/* Compact apply-it CTA */}

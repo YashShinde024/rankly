@@ -2,6 +2,7 @@ import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { AuditHeader } from "@/components/audit/audit-header";
 import { DetailedChecksTable } from "@/components/audit/detailed-checks-table";
+import { NativeAd } from "@/components/ads/native-ad";
 import { DEMO_AUDIT } from "@/lib/demo-data";
 import { normalizeAuditIdParam } from "@/lib/api/validate";
 import type { Metadata } from "next";
@@ -76,6 +77,10 @@ export default async function AuditDetailsPage({ params }: AuditDetailsPageProps
                 <DetailedChecksTable checks={s.checks} />
               </section>
             ))}
+            {/* Single advertisement only after all completed sections */}
+            <div className="pt-8 border-t border-[#EFEFEA]">
+              <NativeAd slotType="rectangle" className="my-0" />
+            </div>
           </main>
         </div>
         <Footer />

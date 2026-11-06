@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Clock, User, List } from "lucide-react";
@@ -7,6 +8,8 @@ import { Footer } from "@/components/footer/footer";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 import { BLOG_POSTS, getBlogPost, BlogHeading } from "@/content/blog";
 import { JsonLd } from "@/components/seo/json-ld";
+import { BannerAd, ResponsiveLeaderboardPair, ResponsiveCompactPair } from "@/components/ads/banner-ad";
+import { NativeAd } from "@/components/ads/native-ad";
 
 const SITE_URL = "https://rankly.nyxen.in";
 
@@ -153,7 +156,8 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
       <JsonLd data={articleJsonLd} />
       <div>
         <Navbar />
-        <main className="mx-auto w-full max-w-3xl px-6 py-12 sm:py-20">
+        <div className="mx-auto w-full max-w-6xl px-6 py-12 sm:py-20 xl:grid xl:grid-cols-[1fr_160px] xl:gap-12 items-start">
+          <main className="mx-auto w-full max-w-3xl">
           {/* Back link & Breadcrumb */}
           <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-mono text-[#66666E]">
             <Link
@@ -193,6 +197,9 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
             </div>
           </header>
 
+          {/* Placement 1: Top Ad below title and metadata (Leaderboard / Mobile Banner) */}
+          <ResponsiveLeaderboardPair className="my-8" />
+
           {/* Table of Contents */}
           {h2Headings.length >= 3 && (
             <nav aria-label="Table of contents" className="my-8 border border-[#EFEFEA] bg-white p-5">
@@ -219,19 +226,35 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
           {/* Article Content Blocks */}
           <article className="mt-10 space-y-7 text-[#27272A] leading-relaxed">
             {post.blocks.map((block, idx) => {
+              // Placements:
+              // idx === 2: after ~3rd paragraph/content block -> 300x250 rectangle
+              // idx === 5: after ~6th paragraph/content block -> 468x60 compact banner (320x50 on mobile)
+              // idx === 8: after ~9th paragraph/content block on longer articles -> 300x250 rectangle
+              let inArticleAd: React.ReactNode = null;
+              if (idx === 2) {
+                inArticleAd = <NativeAd key={`rect-1-${idx}`} slotType="rectangle" className="my-8" />;
+              } else if (idx === 5) {
+                inArticleAd = <ResponsiveCompactPair key={`compact-1-${idx}`} className="my-8" />;
+              } else if (idx === 8 && post.blocks.length > 10) {
+                inArticleAd = <NativeAd key={`rect-2-${idx}`} slotType="rectangle" className="my-8" />;
+              }
+
               if (block.type === "p") {
                 return (
-                  <p key={idx} className="text-sm sm:text-base leading-relaxed text-[#3B3B40]">
-                    {block.text}
-                    {block.link && (
-                      <Link
-                        href={block.link.href}
-                        className="font-medium text-violet-700 hover:text-violet-900 underline underline-offset-2 ml-1 inline-block"
-                      >
-                        {block.link.label}
-                      </Link>
-                    )}
-                  </p>
+                  <React.Fragment key={idx}>
+                    <p className="text-sm sm:text-base leading-relaxed text-[#3B3B40]">
+                      {block.text}
+                      {block.link && (
+                        <Link
+                          href={block.link.href}
+                          className="font-medium text-violet-700 hover:text-violet-900 underline underline-offset-2 ml-1 inline-block"
+                        >
+                          {block.link.label}
+                        </Link>
+                      )}
+                    </p>
+                    {inArticleAd}
+                  </React.Fragment>
                 );
               }
               if (block.type === "h2") {
@@ -381,6 +404,9 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
             </section>
           )}
 
+          {/* Ad before related content / analyzers */}
+          <ResponsiveCompactPair className="my-10" />
+
           {/* Related Analyzers */}
           {post.relatedAnalyzers && post.relatedAnalyzers.length > 0 && (
             <section className="mt-14 border-t border-[#EFEFEA] pt-10">
@@ -458,9 +484,18 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </section>
+
+          {/* Bottom Ad before footer */}
+          <ResponsiveLeaderboardPair className="my-10" />
         </main>
+
+        {/* Desktop 160x600 dedicated side rail */}
+        <aside className="hidden xl:flex flex-col items-center sticky top-24 pt-12" aria-label="Sidebar advertisement">
+          <BannerAd slotType="large-vertical" />
+        </aside>
       </div>
-      <Footer />
+    </div>
+    <Footer />
     </div>
   );
 }

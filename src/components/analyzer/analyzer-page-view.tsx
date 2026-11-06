@@ -17,6 +17,8 @@ import {
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
+import { ResponsiveLeaderboardPair, ResponsiveCompactPair } from "@/components/ads/banner-ad";
+import { NativeAd } from "@/components/ads/native-ad";
 import {
   ANALYZER_PAGES,
   type AnalyzerPageSlug,
@@ -343,6 +345,9 @@ export function AnalyzerPageView({ slug, nonce }: AnalyzerPageViewProps) {
             </div>
           </section>
 
+          {/* Primary responsive banner: 728x90 desktop / 320x50 mobile after intro & submission area */}
+          <ResponsiveLeaderboardPair className="py-2" />
+
           {/* WHAT RANKLY CHECKS */}
           <section aria-labelledby="checks-heading" className="space-y-8 border-b border-[#EFEFEA] pb-16">
             <div>
@@ -374,6 +379,12 @@ export function AnalyzerPageView({ slug, nonce }: AnalyzerPageViewProps) {
               ))}
             </div>
           </section>
+
+          {/* 2. Responsive 468x60 compact banner after introductory / explanatory content */}
+          <ResponsiveCompactPair className="py-2" />
+
+          {/* 3. 300x250 rectangle between long educational sections */}
+          <NativeAd slotType="rectangle" className="my-10" />
 
           {/* METHODOLOGY & DISTINCTIONS (If present) */}
           {page.methodology && page.methodology.length > 0 && (
@@ -603,6 +614,8 @@ export function AnalyzerPageView({ slug, nonce }: AnalyzerPageViewProps) {
           </section>
 
           {/* FREQUENTLY ASKED QUESTIONS */}
+          <NativeAd slotType="rectangle" className="my-10" />
+
           <section aria-labelledby="faq-heading" className="space-y-8">
             <div>
               <span className="font-mono text-xs text-[#8C8C94] uppercase tracking-widest block">09 / Questions & Clarifications</span>
@@ -642,6 +655,9 @@ export function AnalyzerPageView({ slug, nonce }: AnalyzerPageViewProps) {
               })}
             </div>
           </section>
+
+          {/* 4. 728x90 leaderboard before the final informational section */}
+          <ResponsiveLeaderboardPair className="my-10" />
 
           {/* FINAL CALL TO ACTION */}
           <section className="border border-[#EFEFEA] bg-white p-8 sm:p-12 text-center space-y-6">

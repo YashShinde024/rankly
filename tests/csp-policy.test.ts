@@ -65,13 +65,13 @@ describe("buildContentSecurityPolicy", () => {
     expect(prod).toContain("style-src 'self' 'unsafe-inline'");
   });
 
-  it("uses a self-only default and explicitly lists the enabled Firebase resources", () => {
+  it("uses a self-only default and explicitly lists the enabled Firebase and Adsterra resources", () => {
     expect(prod).toContain("default-src 'self'");
     expect(prod).toContain(
-      `connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")}`
+      `connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")} https://bicea.org`
     );
-    expect(prod).toContain("img-src 'self' blob: data:");
-    expect(prod).toContain(`frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")}`);
+    expect(prod).toContain("img-src 'self' blob: data: https://bicea.org");
+    expect(prod).toContain(`frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")} https://bicea.org`);
     expect(prod).not.toMatch(/(?:connect-src|img-src|frame-src)[^;]*\*/);
 
     // No Google image origins remain allowlisted (provider avatars and the
@@ -79,7 +79,7 @@ describe("buildContentSecurityPolicy", () => {
     expect(prod).not.toContain("googleusercontent.com");
     expect(prod).not.toContain("www.google.com");
 
-    // Monetag and all ad networks completely absent from policy
+    // Monetag and unwanted networks completely absent from policy
     expect(prod).not.toContain("n6wxm.com");
     expect(prod).not.toContain("rtmark.net");
     expect(prod).not.toContain("ldrws.com");

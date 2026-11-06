@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import fs from "fs";
 import path from "path";
 
-describe("Ad-Free Verification & Regression Suite", () => {
+describe("Monetag Ad-Free Verification & Regression Suite", () => {
   const rootDir = path.resolve(__dirname, "..");
   const srcDir = path.join(rootDir, "src");
   const layoutPath = path.join(srcDir, "app", "layout.tsx");
@@ -26,7 +26,7 @@ describe("Ad-Free Verification & Regression Suite", () => {
     "monetag-ad",
   ];
 
-  it("ensures src directory contains zero forbidden ad identifiers or hosts", () => {
+  it("ensures src directory contains zero forbidden Monetag identifiers or hosts", () => {
     function scanDirectory(dir: string): string[] {
       const files = fs.readdirSync(dir);
       let matchedFiles: string[] = [];
@@ -51,38 +51,22 @@ describe("Ad-Free Verification & Regression Suite", () => {
     expect(violations).toEqual([]);
   });
 
-  it("verifies RootLayout has no ad scripts, other monetag metadata, or forced reload boundary", () => {
+  it("verifies RootLayout has no Monetag scripts, metadata, or forced reload boundary", () => {
     const layoutContent = fs.readFileSync(layoutPath, "utf-8");
-    expect(layoutContent).not.toContain("Script");
     expect(layoutContent).not.toContain("monetag");
     expect(layoutContent).not.toContain("MonetagRouteBoundary");
     expect(layoutContent).not.toContain("data-zone");
   });
 
-  it("verifies Homepage contains no ad component or placeholder", () => {
-    const homeContent = fs.readFileSync(homePagePath, "utf-8");
-    expect(homeContent).not.toContain("MonetagAd");
-    expect(homeContent).not.toContain("monetag");
-    expect(homeContent).not.toContain("Advertisement");
-    expect(homeContent).not.toContain("250px");
+  it("verifies Monetag components are completely absent from key pages", () => {
+    for (const pagePath of [homePagePath, blogPagePath, resourcesPagePath]) {
+      const content = fs.readFileSync(pagePath, "utf-8");
+      expect(content).not.toContain("MonetagAd");
+      expect(content).not.toContain("monetag");
+    }
   });
 
-  it("verifies Blog Post page contains no ad component or placeholder", () => {
-    const blogContent = fs.readFileSync(blogPagePath, "utf-8");
-    expect(blogContent).not.toContain("MonetagAd");
-    expect(blogContent).not.toContain("monetag");
-    expect(blogContent).not.toContain("Advertisement");
-  });
-
-  it("verifies Resources page contains no ad component or placeholder", () => {
-    const resContent = fs.readFileSync(resourcesPagePath, "utf-8");
-    expect(resContent).not.toContain("MonetagAd");
-    expect(resContent).not.toContain("monetag");
-    expect(resContent).not.toContain("Advertisement");
-  });
-
-  it("verifies ads and monetag directories are completely deleted from src", () => {
-    expect(fs.existsSync(path.join(srcDir, "components", "ads"))).toBe(false);
+  it("verifies monetag directory is completely deleted from src/lib", () => {
     expect(fs.existsSync(path.join(srcDir, "lib", "monetag"))).toBe(false);
   });
 });

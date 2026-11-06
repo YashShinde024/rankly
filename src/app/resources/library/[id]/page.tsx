@@ -6,6 +6,7 @@ import { JsonLd } from "@/components/seo/json-ld";
 import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { SourceMark } from "@/components/resources/resource-library";
+import { NativeAd } from "@/components/ads/native-ad";
 import {
   getLibraryResource,
   libraryHref,
@@ -190,6 +191,9 @@ export default async function LibraryDetailPage({ params }: DetailParams) {
                 Hosted externally by {resource.source}. Rankly summarizes this resource and links directly to the official provider.
               </p>
             </div>
+
+            {/* Contextual 300x250 rectangle advertisement */}
+            <NativeAd slotType="rectangle" className="pt-4" />
           </section>
 
           {/* Related resources */}

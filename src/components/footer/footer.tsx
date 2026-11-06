@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { RanklyLogo } from "@/components/ui/rankly-logo";
+import { CookieSettingsButton } from "@/components/cookie-consent/cookie-settings-button";
 import {
   NYXEN_SOCIALS,
   NYXEN_SUPPORT_URL,
@@ -31,9 +32,12 @@ const COMPANY_LINKS = [
   { href: "/contact", label: "Contact" },
   { href: "/legal?tab=privacy", label: "Privacy" },
   { href: "/legal?tab=terms", label: "Terms" },
+  { href: "/legal?tab=cookies", label: "Cookie Policy" },
+  { href: "/legal?tab=advertising", label: "Advertising Info" },
 ];
 
 const NYXEN_PRODUCTS = [
+  { href: "https://audify.nyxen.in", label: "Audify", external: true },
   { href: "https://venzai.tech", label: "Venz AI", external: true },
   { href: "https://nychat.nyxen.in", label: "NyChat", external: true },
 ];
@@ -155,6 +159,9 @@ export function Footer() {
                 </Link>
               </li>
             ))}
+            <li>
+              <CookieSettingsButton className="text-left font-normal" />
+            </li>
           </FooterColumn>
 
           <FooterColumn title="Support">

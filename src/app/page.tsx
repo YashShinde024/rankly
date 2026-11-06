@@ -19,6 +19,8 @@ import { HOMEPAGE_FAQS } from "@/content/homepage-faqs";
 import { FinalCta } from "@/components/cta/final-cta";
 import { Footer } from "@/components/footer/footer";
 import { Reveal } from "@/components/ui/reveal";
+import { ResponsiveLeaderboardPair, ResponsiveCompactPair } from "@/components/ads/banner-ad";
+import { NativeAd } from "@/components/ads/native-ad";
 
 export const metadata: Metadata = {
   title: "Rankly — Website Audit for SEO, AEO & GEO Visibility",
@@ -77,10 +79,16 @@ export default function HomePage() {
         <PillarsSection />
       </Reveal>
 
+      {/* Primary responsive ad placement after product pillar introduction */}
+      <ResponsiveLeaderboardPair className="py-4" />
+
       {/* 5. How Rankly thinks about visibility — discovery progression */}
       <Reveal>
         <DiscoveryChanged />
       </Reveal>
+
+      {/* 2. Responsive compact banner between feature sections */}
+      <ResponsiveCompactPair className="py-2" />
 
       {/* 7. What Rankly checks — the analysis pipeline */}
       <Reveal>
@@ -91,6 +99,9 @@ export default function HomePage() {
       <Reveal>
         <ReportExplorer />
       </Reveal>
+
+      {/* 3. 300x250 rectangle after the main product feature showcase */}
+      <NativeAd slotType="rectangle" className="py-2" />
 
       {/* Meet Rankly — interactive workflow (sample insight/actions) */}
       <Reveal>
@@ -128,6 +139,9 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* 4. 728x90 leaderboard after the educational/product explanation section */}
+      <ResponsiveLeaderboardPair className="py-4" />
+
       {/* Transparency */}
       <Reveal>
         <TrustSection />
@@ -137,6 +151,9 @@ export default function HomePage() {
       <Reveal>
         <VerificationScopeSection />
       </Reveal>
+
+      {/* 5. Responsive compact banner before final CTA */}
+      <ResponsiveCompactPair className="py-2" />
 
       <Reveal>
         <FaqAccordion />

@@ -81,6 +81,7 @@ const PIPELINE = [
 
 const SHELF = [
   { href: "/", title: "Rankly", desc: "Website intelligence for the AI search era.", here: true },
+  { href: "https://audify.nyxen.in", title: "Audify", desc: "AI audio, voice, and sound experiences.", here: false },
   { href: "https://venzai.tech", title: "Venz AI", desc: "AI-powered tools and experiences.", here: false },
   { href: "https://nychat.nyxen.in", title: "NyChat", desc: "A privacy-focused communication experience.", here: false },
 ];

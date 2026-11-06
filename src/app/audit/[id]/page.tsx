@@ -10,6 +10,7 @@ import { DetailedChecksTable } from "@/components/audit/detailed-checks-table";
 import { AiRecommendations } from "@/components/audit/ai-recommendations";
 import { NextStepsSection } from "@/components/audit/next-steps-section";
 import { TechnicalDetailsSection } from "@/components/audit/technical-details-section";
+import { NativeAd } from "@/components/ads/native-ad";
 import { DEMO_AUDIT } from "@/lib/demo-data";
 import { normalizeAuditIdParam } from "@/lib/api/validate";
 import type { Metadata } from "next";
@@ -80,6 +81,10 @@ export default async function AuditPage({ params }: AuditPageProps) {
             <AiRecommendations recommendations={report.recommendations} isAvailable={report.aiInsight.isAvailable} />
             <NextStepsSection steps={report.nextSteps} />
             <TechnicalDetailsSection technical={report.technicalDetails} />
+            {/* Single advertisement only after the entire completed report content */}
+            <div className="pt-8 border-t border-[#EFEFEA]">
+              <NativeAd slotType="rectangle" className="my-0" />
+            </div>
           </main>
         </div>
         <Footer />

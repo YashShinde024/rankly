@@ -8,6 +8,7 @@ import {
   NextStepsCTA,
 } from "@/components/how-it-works/pipeline";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
+import { ResponsiveLeaderboardPair } from "@/components/ads/banner-ad";
 import Link from "next/link";
 import { ArrowRight, ArrowDown } from "lucide-react";
 import type { Metadata } from "next";
@@ -70,6 +71,11 @@ export default function HowItWorksPage() {
 
         {/* ─── EXISTING REPORT REUSE DEMO ─── */}
         <ReuseDemoSection />
+
+        {/* Lower content leaderboard banner */}
+        <div className="mx-auto max-w-6xl px-5 sm:px-6 my-10">
+          <ResponsiveLeaderboardPair />
+        </div>
       </div>
 
       {/* ─── FINAL CTA ─── */}

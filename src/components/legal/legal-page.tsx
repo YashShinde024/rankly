@@ -4,13 +4,14 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { ArrowRight, Check, Eye, Globe, Lock, Mail, ScrollText, ServerCog, Sparkles, ShieldCheck, XCircle } from "lucide-react";
+import { ArrowRight, Check, Eye, Globe, Lock, Mail, ScrollText, ServerCog, Sparkles, ShieldCheck, XCircle, Cookie, Megaphone } from "lucide-react";
+import { CookieSettingsButton } from "@/components/cookie-consent/cookie-settings-button";
 import { AiAccent } from "@/components/ui/ai-accent";
 import { SpectralEnding } from "@/components/ui/spectral-ending";
 
 const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "";
 
-type Tab = "privacy" | "terms";
+type Tab = "privacy" | "terms" | "cookies" | "advertising";
 
 interface LegalSection {
   id: string;
@@ -309,7 +310,8 @@ const PRIVACY_SECTIONS: LegalSection[] = [
         <><strong>Authenticated reports</strong> are stored in Firestore under your account and remain available in your workspace unless a future retention policy changes this.</>
         <>The public index keeps a maximum of the 500 most recent audits; older records are removed first.</>
         <>A domain can only be re-audited every 7 days; cooldown records carry a matching 7-day window.</>
-        <>We use a small number of browser cookies/localStorage entries strictly for product function: your onboarding state, a signed identifier that ties your one free guest analysis to this browser, and your session when signed in. We do not use advertising or cross-site tracking cookies.</>
+        <>We use a small number of browser cookies/localStorage entries strictly for product function: your onboarding state, a signed identifier that ties your one free guest analysis to this browser, and your session when signed in.</>
+        <><strong>Advertising &amp; Third-Party Services:</strong> To support Rankly&apos;s free website analysis tools, we display advertisements on selected public pages via Adsterra and its delivery network (bicea.org). Adsterra and its advertising partners may use cookies, device identifiers, and similar technologies to serve advertisements based on your visits to this and other websites. These third-party requests may collect technical connection data (including IP address, browser user-agent, and general geolocation). You can control or opt out of personalized advertising through your browser settings or industry opt-out mechanisms.</>
         <>No analytics service is currently enabled.</>
       </L>
     ),
@@ -643,20 +645,211 @@ const TERMS_SECTIONS: LegalSection[] = [
   },
 ];
 
+
+/* ─────────────── Cookies Sections ─────────────── */
+
+const COOKIE_SECTIONS: LegalSection[] = [
+  {
+    id: "cookies-overview",
+    title: "Cookies and Local Storage Overview",
+    icon: <Cookie className="h-3.5 w-3.5" />,
+    body: (
+      <>
+        <P>
+          Rankly uses first-party cookies and modern browser storage technologies (such as localStorage)
+          to ensure essential service security, preserve your verified session state, remember your
+          interface preferences, and maintain your consent choices.
+        </P>
+        <P>
+          We believe in strict data minimization: we do not set unnecessary tracking cookies, we do not
+          sell your personal data, and we provide immediate granular control over optional cookie categories
+          at any time via our Cookie Settings modal.
+        </P>
+        <div className="mt-4">
+          <CookieSettingsButton className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#EFEFEA] bg-white text-xs font-medium text-[#121214] hover:border-[#121214] transition-colors" />
+        </div>
+      </>
+    ),
+  },
+  {
+    id: "cookie-categories",
+    title: "Cookie Categories and Lifespans",
+    icon: <Lock className="h-3.5 w-3.5" />,
+    body: (
+      <>
+        <P>We group cookies and client storage mechanisms into four distinct tiers:</P>
+        <div className="space-y-4 pt-2">
+          <div className="border border-[#EFEFEA] bg-white p-4 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-xs font-semibold text-[#121214]">1. Strictly Essential (Always Active)</span>
+              <span className="font-mono text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 border border-emerald-200">Required</span>
+            </div>
+            <p className="text-xs text-[#66666E] leading-relaxed">
+              Required for the fundamental security and operation of the website. Includes session authentication tokens,
+              CSRF protection, Content Security Policy nonces, and your consent choice record (<code>rankly_cookie_consent</code>, 365-day lifespan).
+              These cookies cannot be disabled.
+            </p>
+          </div>
+
+          <div className="border border-[#EFEFEA] bg-white p-4 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-xs font-semibold text-[#121214]">2. Functional and Preferences</span>
+              <span className="font-mono text-[10px] text-[#66666E] bg-[#F6F6F4] px-2 py-0.5 border border-[#EFEFEA]">Optional</span>
+            </div>
+            <p className="text-xs text-[#66666E] leading-relaxed">
+              Remembers your interface selections, active report view filters, compact table density preferences,
+              and accessibility settings across your browsing sessions.
+            </p>
+          </div>
+
+          <div className="border border-[#EFEFEA] bg-white p-4 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-xs font-semibold text-[#121214]">3. Privacy-Conscious Analytics</span>
+              <span className="font-mono text-[10px] text-[#66666E] bg-[#F6F6F4] px-2 py-0.5 border border-[#EFEFEA]">Optional</span>
+            </div>
+            <p className="text-xs text-[#66666E] leading-relaxed">
+              Collects aggregated, anonymous usage statistics to help us detect analyzer performance bottlenecks,
+              unhandled crawl exceptions, and platform reliability issues. No cross-site profiling or tracking across
+              external domains is conducted.
+            </p>
+          </div>
+
+          <div className="border border-[#EFEFEA] bg-white p-4 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-xs font-semibold text-[#121214]">4. Advertising and Personalization</span>
+              <span className="font-mono text-[10px] text-[#66666E] bg-[#F6F6F4] px-2 py-0.5 border border-[#EFEFEA]">Optional</span>
+            </div>
+            <p className="text-xs text-[#66666E] leading-relaxed">
+              Rankly is a free platform sustained by advertising partners (including Adsterra / bicea.org).
+              When this category is enabled, partners may use anonymized identifiers to tailor relevant advertisements.
+              When disabled, advertisements remain visible but are served strictly in non-personalized mode (<code>npa=1</code>).
+            </p>
+          </div>
+        </div>
+      </>
+    ),
+  },
+  {
+    id: "managing-cookies",
+    title: "Managing and Revoking Consent",
+    icon: <Globe className="h-3.5 w-3.5" />,
+    body: (
+      <>
+        <P>
+          You have full control over your cookie settings. You may update or withdraw your consent at any time
+          by clicking the <strong>Cookie Settings</strong> button located in the footer of any page on Rankly,
+          or by using the button above.
+        </P>
+        <P>
+          You can also clear cookies directly in your browser settings. If you delete your browser cookies,
+          your stored preferences will reset, and Rankly will present the consent banner upon your next visit.
+        </P>
+      </>
+    ),
+  },
+];
+
+/* ─────────────── Advertising Sections ─────────────── */
+
+const ADVERTISING_SECTIONS: LegalSection[] = [
+  {
+    id: "ad-supported-model",
+    title: "Our Free Ad-Supported Philosophy",
+    icon: <Megaphone className="h-3.5 w-3.5" />,
+    body: (
+      <>
+        <P>
+          Rankly is built to make deep website intelligence, technical SEO audits, and generative AI search
+          optimization diagnostics universally accessible to creators, engineers, and independent builders without
+          expensive subscriptions or mandatory paywalls.
+        </P>
+        <P>
+          To maintain high-speed deterministic crawling infrastructure, AI reasoning models, and server capacity
+          free of charge, Rankly displays carefully placed advertisements across public discovery pages.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "ad-partners-networks",
+    title: "Advertising Partners and Networks",
+    icon: <Globe className="h-3.5 w-3.5" />,
+    body: (
+      <>
+        <P>
+          Rankly partners with verified programmatic advertising networks, primarily Adsterra (served via <code>bicea.org</code>).
+          Our engineering team isolates ad units in sandboxed, friendly iframes to protect your page security, prevent DOM
+          tampering, and maintain zero Cumulative Layout Shift (CLS).
+        </P>
+        <P>
+          Adsterra scripts run strictly in their designated ad containers. They have no access to your audit data,
+          submitted source code, or private authentication tokens.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "personalization-and-npa",
+    title: "Personalization and Non-Personalized Ads (NPA)",
+    icon: <ShieldCheck className="h-3.5 w-3.5" />,
+    body: (
+      <>
+        <P>
+          When you grant consent for advertising cookies, our partners may use browser characteristics to present
+          relevant offers. If you decline optional advertising consent, Rankly immediately switches all ad units
+          to <strong>Non-Personalized Ads (NPA)</strong> mode by setting the parameter <code>npa: 1</code>.
+        </P>
+        <P>
+          In NPA mode, ads are selected based solely on general page context rather than personal browsing history
+          or cross-site cookies.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: "placement-and-boundaries",
+    title: "Placement Policy and Ethical Boundaries",
+    icon: <Lock className="h-3.5 w-3.5" />,
+    body: (
+      <>
+        <P>
+          We enforce strict boundaries to protect your focus and user experience:
+        </P>
+        <L>
+          <><strong>No ads in input forms:</strong> Advertisements will never overlay or obstruct website submission bars or audit forms.</>
+          <><strong>No ads during analysis:</strong> We never show ads, popups, or deceptive countdowns while your website is actively being audited.</>
+          <><strong>No ads in private accounts:</strong> Authenticated account management pages, onboarding flows, and security settings are 100% ad-free.</>
+          <><strong>Clear disclosure:</strong> Every ad slot features an unambiguous, accessible &quot;ADVERTISEMENT&quot; marker.</>
+        </L>
+      </>
+    ),
+  },
+];
+
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: "privacy", label: "Privacy Policy", icon: <ShieldCheck className="h-3.5 w-3.5" /> },
   { id: "terms", label: "Terms of Service", icon: <ScrollText className="h-3.5 w-3.5" /> },
+  { id: "cookies", label: "Cookie Policy", icon: <Cookie className="h-3.5 w-3.5" /> },
+  { id: "advertising", label: "Advertising Info", icon: <Megaphone className="h-3.5 w-3.5" /> },
 ];
 
 export function LegalPage() {
   const params = useSearchParams();
-  const initialTab = params.get("tab") === "terms" ? "terms" : "privacy";
+  const rawTab = params.get("tab");
+  const initialTab: Tab = (rawTab === "terms" || rawTab === "cookies" || rawTab === "advertising") ? rawTab : "privacy";
   const [tab, setTab] = useState<Tab>(initialTab);
   const [activeSection, setActiveSection] = useState<string>("");
   const reduce = useReducedMotion();
   const contentRef = useRef<HTMLDivElement>(null);
 
-  const sections = tab === "privacy" ? PRIVACY_SECTIONS : TERMS_SECTIONS;
+  const sections =
+    tab === "privacy"
+      ? PRIVACY_SECTIONS
+      : tab === "terms"
+      ? TERMS_SECTIONS
+      : tab === "cookies"
+      ? COOKIE_SECTIONS
+      : ADVERTISING_SECTIONS;
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -692,7 +885,7 @@ export function LegalPage() {
       <header className="pt-16 pb-10 border-b border-[#EFEFEA]">
         <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-[#66666E]">
           <ShieldCheck className="h-3.5 w-3.5 text-violet-600" />
-          <span>Rankly / {tab === "privacy" ? "Privacy" : "Terms"}</span>
+          <span>Rankly / {tab === "privacy" ? "Privacy" : tab === "terms" ? "Terms" : tab === "cookies" ? "Cookies" : "Advertising"}</span>
           <span className="text-[#D4D4D0]">·</span>
           <span>Last updated August 2026</span>
         </div>
