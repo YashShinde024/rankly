@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useCallback } from "react";
 import {
   type CookieConsentPreferences,
   CONSENT_COOKIE_NAME,
+  CONSENT_STORAGE_KEY,
   CURRENT_CONSENT_VERSION,
   CONSENT_RETENTION_DAYS,
   DEFAULT_CONSENT,
@@ -34,19 +35,24 @@ const CookieConsentContext = createContext<CookieConsentContextValue>({
 });
 
 export function readStoredConsent(): CookieConsentPreferences | null {
-  if (typeof document === "undefined") return null;
+  if (typeof window === "undefined" || typeof document === "undefined") return null;
 
   try {
-    // 1. Try reading from cookie
-    const cookies = document.cookie.split(";").map((c) => c.trim());
-    const match = cookies.find((c) => c.startsWith(`${CONSENT_COOKIE_NAME}=`));
-
+    // 1. Try reading from primary key in localStorage ('pref')
     let rawValue: string | null = null;
-    if (match) {
-      rawValue = decodeURIComponent(match.substring(CONSENT_COOKIE_NAME.length + 1));
-    } else {
-      // 2. Fallback to localStorage
-      rawValue = localStorage.getItem(CONSENT_COOKIE_NAME);
+    try {
+      rawValue = localStorage.getItem(CONSENT_STORAGE_KEY) || localStorage.getItem(CONSENT_COOKIE_NAME);
+    } catch {
+      // Storage restricted
+    }
+
+    // 2. Fallback to 1st-party cookie
+    if (!rawValue) {
+      const cookies = document.cookie.split(";").map((c) => c.trim());
+      const match = cookies.find((c) => c.startsWith(`${CONSENT_COOKIE_NAME}=`));
+      if (match) {
+        rawValue = decodeURIComponent(match.substring(CONSENT_COOKIE_NAME.length + 1));
+      }
     }
 
     if (!rawValue) return null;
@@ -69,7 +75,7 @@ export function readStoredConsent(): CookieConsentPreferences | null {
 }
 
 export function persistConsent(prefs: CookieConsentPreferences) {
-  if (typeof document === "undefined") return;
+  if (typeof window === "undefined" || typeof document === "undefined") return;
 
   try {
     const jsonStr = JSON.stringify(prefs);
@@ -80,8 +86,13 @@ export function persistConsent(prefs: CookieConsentPreferences) {
       isSecure ? "; Secure" : ""
     }`;
 
-    // Mirror to localStorage for redundancy
-    localStorage.setItem(CONSENT_COOKIE_NAME, jsonStr);
+    // Store in localStorage under 'pref' as requested, plus legacy key for backward compatibility
+    try {
+      localStorage.setItem(CONSENT_STORAGE_KEY, jsonStr);
+      localStorage.setItem(CONSENT_COOKIE_NAME, jsonStr);
+    } catch {
+      // Storage quota or restriction
+    }
   } catch {
     // Handled gracefully if storage is restricted
   }

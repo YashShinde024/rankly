@@ -166,7 +166,7 @@ describe("Ad loader execution and isolation (renderAdsterraUnit)", () => {
 describe("Cookie Consent and Preferences", () => {
   it("persists consent preferences to document.cookie and localStorage", async () => {
     const { persistConsent, readStoredConsent } = await import("../src/components/cookie-consent/cookie-provider");
-    const { CONSENT_COOKIE_NAME, CURRENT_CONSENT_VERSION } = await import("../src/components/cookie-consent/cookie-consent-config");
+    const { CONSENT_COOKIE_NAME, CONSENT_STORAGE_KEY, CURRENT_CONSENT_VERSION } = await import("../src/components/cookie-consent/cookie-consent-config");
 
     const state = {
       essential: true as const,
@@ -185,5 +185,6 @@ describe("Cookie Consent and Preferences", () => {
     expect(stored?.analytics).toBe(false);
     expect(stored?.advertising).toBe(true);
     expect(document.cookie).toContain(CONSENT_COOKIE_NAME);
+    expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toContain('"advertising":true');
   });
 });

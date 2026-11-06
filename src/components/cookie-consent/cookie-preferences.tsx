@@ -10,7 +10,13 @@ import { COOKIE_CATEGORIES, type CookieCategory } from "./cookie-consent-config"
  * Accessible Modal dialog for granular cookie and advertising tracking choices.
  */
 export function CookiePreferencesDialog() {
-  const { consent, isSettingsOpen, closeSettings, saveCustomPreferences, acceptAll, rejectOptional } =
+  const { isSettingsOpen } = useCookieConsent();
+  if (!isSettingsOpen) return null;
+  return <CookiePreferencesDialogContent />;
+}
+
+function CookiePreferencesDialogContent() {
+  const { consent, closeSettings, saveCustomPreferences, acceptAll, rejectOptional } =
     useCookieConsent();
 
   const [prefs, setPrefs] = useState({
@@ -18,8 +24,6 @@ export function CookiePreferencesDialog() {
     analytics: consent?.analytics ?? false,
     advertising: consent?.advertising ?? false,
   });
-
-  if (!isSettingsOpen) return null;
 
   const handleToggle = (cat: Exclude<CookieCategory, "essential">) => {
     setPrefs((prev) => ({ ...prev, [cat]: !prev[cat] }));

@@ -67,6 +67,7 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
   iframe.style.overflow = "hidden";
   iframe.style.width = `${config.width}px`;
   iframe.style.height = `${config.height}px`;
+  iframe.style.maxWidth = "100%";
   iframe.style.display = "block";
 
   container.appendChild(iframe);

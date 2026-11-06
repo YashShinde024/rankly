@@ -14,6 +14,7 @@ export interface CookieConsentPreferences {
 }
 
 export const CONSENT_COOKIE_NAME = "rankly_cookie_consent";
+export const CONSENT_STORAGE_KEY = "pref";
 export const CURRENT_CONSENT_VERSION = 1;
 export const CONSENT_RETENTION_DAYS = 365;
 
