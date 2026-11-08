@@ -30,7 +30,7 @@ Each audit produces a shareable report (`/audit/RKL-XXXX…`) with per-check fin
 | Linting | ESLint 9 + eslint-config-next |
 | Configuration & Security | [`docs/ENVIRONMENT_VARIABLES.md`](docs/ENVIRONMENT_VARIABLES.md), [`docs/SECURITY_AND_SECRETS.md`](docs/SECURITY_AND_SECRETS.md) |
 
-Requires **Node.js >= 22.12.0** (see [`.nvmrc`](.nvmrc)).
+Requires **Node.js >= 22.22.2** (see [`.nvmrc`](.nvmrc)).
 
 ## Vercel Cron Schedules & Maintenance
 

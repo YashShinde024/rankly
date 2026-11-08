@@ -19,11 +19,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Run Gitleaks secret scan
+      - name: Install Gitleaks
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
+          GITLEAKS_ENABLE_SUMMARY: true
+
+      - name: Run complete Git history secret scan
+        run: |
+          gitleaks git --config=.gitleaks.toml --verbose
 
   validate:
     name: Build & Test Validation
@@ -47,7 +53,7 @@ jobs:
         run: npm ls --all
 
       - name: Dependency vulnerability audit
-        run: npm audit --omit=dev || true
+        run: npm audit --omit=dev
 
       - name: Run linter
         run: npm run lint
