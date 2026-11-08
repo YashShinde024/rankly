@@ -309,5 +309,44 @@ describe("Email Verification Server-Side Guards", () => {
       expect(reconcileSpy).toHaveBeenCalledWith("RKL-TESTLINK5678");
       reconcileSpy.mockRestore();
     });
+
+    it("POST /api/audits/link-guest enqueues retry if reconcileCertificationForAudit fails", async () => {
+      const { verifyAuthToken } = await import("@/lib/firebase/admin");
+      vi.mocked(verifyAuthToken).mockResolvedValueOnce(
+        mockAuth({ uid: "user-verified-retry", email: "verified@example.com", emailVerified: true })
+      );
+
+      const recordsMod = await import("@/lib/certification/records");
+      const reconcileSpy = vi.spyOn(recordsMod, "reconcileCertificationForAudit").mockRejectedValueOnce(
+        new Error("simulated firestore outage")
+      );
+      const enqueueRetrySpy = vi.spyOn(recordsMod, "enqueueCertificationReconciliationRetry").mockResolvedValueOnce();
+
+      const repoMod = await import("@/lib/firebase/firestore-repo");
+      vi.spyOn(repoMod, "linkGuestAudits").mockImplementationOnce(async (_gid, _uid, opts) => {
+        opts?.onLinked?.("RKL-FAILRETRY1234");
+        return 1;
+      });
+
+      const { POST } = await import("@/app/api/audits/link-guest/route");
+      const req = new NextRequest("http://localhost:3000/api/audits/link-guest", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer token",
+          cookie: "rankly_guest=valid-cookie-val",
+        },
+      });
+
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.success).toBe(true);
+      expect(data.linked).toBe(1);
+
+      // Verify enqueueCertificationReconciliationRetry was called with the linked audit ID
+      expect(enqueueRetrySpy).toHaveBeenCalledWith("RKL-FAILRETRY1234");
+      reconcileSpy.mockRestore();
+      enqueueRetrySpy.mockRestore();
+    });
   });
 });

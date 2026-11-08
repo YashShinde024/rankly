@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FirestoreUnavailableError, linkGuestAudits } from "@/lib/firebase/firestore-repo";
-import { reconcileCertificationForAudit } from "@/lib/certification/records";
+import { enqueueCertificationReconciliationRetry, reconcileCertificationForAudit } from "@/lib/certification/records";
 import { requireActiveUser } from "@/lib/account/guard";
 import { readGuestId } from "@/lib/auth/guest";
 
@@ -44,9 +44,19 @@ export async function POST(req: NextRequest) {
     // but certification is deferred until the email address is verified.
     if (auth.ctx.emailVerified) {
       for (const auditId of linkedIds.slice(0, 25)) {
-        await reconcileCertificationForAudit(auditId).catch((err) =>
-          console.error("[POST /api/audits/link-guest] post-link reconcile failed:", err instanceof Error ? err.message : err)
-        );
+        await reconcileCertificationForAudit(auditId).catch(async (err) => {
+          console.error(
+            "[POST /api/audits/link-guest] post-link reconcile failed:",
+            err instanceof Error ? err.message : err
+          );
+          // Durably enqueue retry so any intermittent Firestore glitch is recovered
+          await enqueueCertificationReconciliationRetry(auditId).catch((enqueueErr) => {
+            console.error(
+              "[POST /api/audits/link-guest] failed to enqueue reconcile retry:",
+              enqueueErr instanceof Error ? enqueueErr.message : enqueueErr
+            );
+          });
+        });
       }
     } else {
       console.info(
