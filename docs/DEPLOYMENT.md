@@ -53,7 +53,7 @@ Configure recurring jobs in `vercel.json`:
   "crons": [
     {
       "path": "/api/cron/certification-reconciliation?mode=all",
-      "schedule": "0 */2 * * *"
+      "schedule": "0 2 * * *"
     },
     {
       "path": "/api/cron/account-cleanup",
@@ -62,6 +62,12 @@ Configure recurring jobs in `vercel.json`:
   ]
 }
 ```
+
+> [!NOTE]
+> **Vercel Hobby Plan vs Pro Scheduler**:
+> Vercel Hobby limits cron jobs to daily frequency (maximum once per 24 hours). Setting `0 */2 * * *` will trigger deployment rejection: `Hobby accounts are limited to daily cron jobs`.
+> The repository `vercel.json` configures daily schedules (`0 2 * * *` for reconciliation, `0 3 * * *` for account cleanup).
+> For teams requiring sub-daily (e.g. 2-hourly) reconciliation on Hobby, configure an external runner (GitHub Actions scheduled workflow or Cron-job.org) targeting `GET https://rankly.nyxen.in/api/cron/certification-reconciliation?mode=all` with `Authorization: Bearer <CRON_SECRET>`. On Vercel Pro, `0 */2 * * *` can be restored directly.
 
 ### Important Cron Operational Behaviors:
 - **Invocation Method**: Vercel Cron triggers schedules via HTTP `GET`. Both `/api/cron/account-cleanup` and `/api/cron/certification-reconciliation` implement dual `GET` and `POST` handlers delegating to the same authenticated execution logic.

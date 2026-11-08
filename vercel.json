@@ -3,7 +3,7 @@
   "crons": [
     {
       "path": "/api/cron/certification-reconciliation?mode=all",
-      "schedule": "0 */2 * * *"
+      "schedule": "0 2 * * *"
     },
     {
       "path": "/api/cron/account-cleanup",

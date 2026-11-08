@@ -35,7 +35,7 @@ Requires **Node.js >= 20.9**.
 ## Vercel Cron Schedules & Maintenance
 
 Rankly configures scheduled background maintenance in [`vercel.json`](vercel.json):
-- `/api/cron/certification-reconciliation?mode=all`: Reconciles queued certification retries and audits (runs every 2 hours).
+- `/api/cron/certification-reconciliation?mode=all`: Reconciles queued certification retries and audits (runs daily at 02:00 UTC under Vercel Hobby plan constraints; can be triggered sub-daily via external scheduler or on Vercel Pro).
 - `/api/cron/account-cleanup`: Executes permanent deletion for accounts whose 30-day grace period has elapsed (runs daily at 03:00 UTC). Supports both `GET` (Vercel Cron standard) and `POST`.
 
 > [!IMPORTANT]
