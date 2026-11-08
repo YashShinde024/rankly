@@ -5,9 +5,11 @@
  * 1. Each slot receives its exact publisher configuration (key, format, width, height, params).
  * 2. Configuration is initialized immediately before loading the script.
  * 3. Prevents concurrent modification of the shared global `atOptions` variable.
- * 4. Supports friendly iframe sandboxing when needed so that each ad unit's
+ * 4. Supports friendly iframe isolation so that each ad unit's
  *    window/document context is completely isolated, preventing any global collision
  *    even when multiple ad units render on the same page.
+ *    NOTE: Friendly iframes isolate globals and script environments, but are same-origin
+ *    and deliberately not HTML5 sandbox restricted so that ad scripts can function.
  * 5. Handles cleanup when components unmount.
  * 6. Prevents re-running during React re-renders or navigation.
  */
@@ -46,6 +48,8 @@ export type AdLifecycleState =
  *  - `window.atOptions` is completely isolated to this specific unit.
  *  - `window.atOptions.key` matches this exact ad unit.
  *  - The script executes in its own document scope without interfering with any other unit.
+ *  - Friendly iframes isolate JavaScript execution contexts without applying HTML5 sandbox
+ *    restrictions (which would break third-party ad script execution and redirects).
  *  - Cleanup on component unmount simply destroys the iframe.
  *  - The top-level Rankly page remains pristine, secure, and resilient.
  */
@@ -61,6 +65,7 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
 
   let cleanedUp = false;
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  let loadedReported = false;
   onStateChange?.("mounted");
 
   // Clear existing children in container
@@ -82,42 +87,9 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
   iframe.style.maxWidth = "100%";
   iframe.style.display = "block";
 
-  // Attach load and error listeners on the iframe element
-  iframe.onload = () => {
-    if (!cleanedUp) {
-      // Find the injected script tag in the inner document to attach direct event listeners
-      try {
-        const innerDoc = iframe.contentWindow?.document;
-        const scriptEl = innerDoc?.querySelector(`script[src="${config.scriptUrl}"]`) as HTMLScriptElement | null;
-        if (scriptEl) {
-          // If the script already finished executing or failed
-          scriptEl.addEventListener("load", () => {
-            if (!cleanedUp) {
-              if (timeoutId) {
-                clearTimeout(timeoutId);
-                timeoutId = null;
-              }
-              onStateChange?.("script_loaded");
-              onStateChange?.("render_state_unknown");
-              onLoaded?.();
-            }
-          });
-          scriptEl.addEventListener("error", (e) => {
-            if (!cleanedUp) {
-              if (timeoutId) {
-                clearTimeout(timeoutId);
-                timeoutId = null;
-              }
-              onStateChange?.("error");
-              onError?.(new Error(`Adsterra script failed to load: ${String(e)}`));
-            }
-          });
-        }
-      } catch {
-        // Fallback if cross-origin boundary is encountered
-      }
-
-      // If document write finished, signal script_requested/loaded
+  const markScriptLoaded = () => {
+    if (!cleanedUp && !loadedReported) {
+      loadedReported = true;
       if (timeoutId) {
         clearTimeout(timeoutId);
         timeoutId = null;
@@ -128,14 +100,27 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
     }
   };
 
-  iframe.onerror = (e) => {
-    if (!cleanedUp) {
+  const markScriptError = (err: unknown) => {
+    if (!cleanedUp && !loadedReported) {
       if (timeoutId) {
         clearTimeout(timeoutId);
         timeoutId = null;
       }
       onStateChange?.("error");
-      onError?.(new Error(`Ad iframe network or script load error: ${String(e)}`));
+      onError?.(err instanceof Error ? err : new Error(`Adsterra script failed: ${String(err)}`));
+    }
+  };
+
+  // Attach load and error listeners on the iframe element
+  iframe.onload = () => {
+    if (!cleanedUp) {
+      markScriptLoaded();
+    }
+  };
+
+  iframe.onerror = (e) => {
+    if (!cleanedUp) {
+      markScriptError(e);
     }
   };
 
@@ -145,6 +130,16 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
     const doc = iframe.contentWindow?.document;
     if (!doc) {
       throw new Error("Unable to access iframe document for ad rendering");
+    }
+
+    // Expose lifecycle bridge callbacks on the iframe window before writing content
+    const win = iframe.contentWindow as unknown as {
+      __rklAdLoaded?: () => void;
+      __rklAdError?: (e: unknown) => void;
+    };
+    if (win) {
+      win.__rklAdLoaded = markScriptLoaded;
+      win.__rklAdError = markScriptError;
     }
 
     doc.open();
@@ -183,7 +178,7 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
   <script type="text/javascript"${nonceAttr}>
     window.atOptions = ${configJson};
   </script>
-  <script type="text/javascript"${nonceAttr} src="${config.scriptUrl}"></script>
+  <script type="text/javascript"${nonceAttr} src="${config.scriptUrl}" onload="window.__rklAdLoaded && window.__rklAdLoaded()" onerror="window.__rklAdError && window.__rklAdError(event)"></script>
 </body>
 </html>`;
 
@@ -191,7 +186,7 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
 
     // 15s timeout to detect stalled script fetches
     timeoutId = setTimeout(() => {
-      if (!cleanedUp) {
+      if (!cleanedUp && !loadedReported) {
         onStateChange?.("timeout");
       }
     }, 15000);
@@ -199,12 +194,7 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
     doc.write(htmlContent);
     doc.close();
   } catch (err) {
-    if (timeoutId) {
-      clearTimeout(timeoutId);
-      timeoutId = null;
-    }
-    onStateChange?.("error");
-    onError?.(err instanceof Error ? err : new Error(String(err)));
+    markScriptError(err);
   }
 
   return () => {

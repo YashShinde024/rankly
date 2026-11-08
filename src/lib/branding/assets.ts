@@ -14,8 +14,6 @@ import path from "path";
 let cachedLogoBase64: string | null = null;
 let cachedByNyxenBase64: string | null = null;
 let cachedNyxenBase64: string | null = null;
-let cachedSignatureBase64: string | null = null;
-let signatureAssetChecked = false;
 
 function readAssetBase64(filename: string): string | null {
   try {
@@ -54,36 +52,27 @@ export function getOfficialNyxenLogoDataUri(): string {
 }
 
 /**
- * Official Founder Signature integration point.
+ * Official Certification Authority Attribution.
  *
  * Founder: Yash Shinde, Founder, Nyxen
- * Asset: public/branding/yash-shinde-signature.png
+ * Authority: Rankly Certification Authority · Nyxen
  *
  * Requirements:
- * - Transparent background, high resolution, monochrome/print-safe.
- * - If missing, returns null so caller renders an authentic, dignified
- *   typographic credential block with accessible fallback.
+ * - Employs a dignified typographic credential authority block.
+ * - Zero external graphic or handwritten signature asset dependency.
  * - NEVER synthesizes or fabricates a faux script font or fake handwriting.
  */
 export function getFounderSignatureDataUri(): string | null {
-  if (!signatureAssetChecked) {
-    cachedSignatureBase64 = readAssetBase64("yash-shinde-signature.png");
-    signatureAssetChecked = true;
-    if (!cachedSignatureBase64 && process.env.NODE_ENV !== "test") {
-      console.warn("[branding] yash-shinde-signature.png missing in public/branding — certificate will render dignified typographic fallback.");
-    }
-  }
-  return cachedSignatureBase64 ? `data:image/png;base64,${cachedSignatureBase64}` : null;
+  return null;
 }
 
 export function isFounderSignatureConfigured(): boolean {
-  return getFounderSignatureDataUri() !== null;
+  return false;
 }
 
-/** Test/diagnostic helper to simulate missing or reloaded signature asset. */
-export function _setCachedSignatureForTesting(value: string | null): void {
-  cachedSignatureBase64 = value;
-  signatureAssetChecked = true;
+/** Diagnostic helper preserved for test compatibility. */
+export function _setCachedSignatureForTesting(_value: string | null): void {
+  // Typographic authority block is always active
 }
 
 /**

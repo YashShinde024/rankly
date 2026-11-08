@@ -66,7 +66,6 @@ export function renderCertificateDocumentHtml(cert: PublicCertificateView): stri
   const logoUri = getOfficialLogoDataUri();
   const certSealSvg = renderOfficialCertificationSeal(124, overall);
   const nyxenSealSvg = renderOfficialNyxenIssuerSeal(88);
-  const signatureUri = getFounderSignatureDataUri();
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -164,13 +163,12 @@ export function renderCertificateDocumentHtml(cert: PublicCertificateView): stri
   .rkl-meta .k { color: #8C8C94; letter-spacing: 0.12em; }
   .rkl-meta .v { color: #121214; font-weight: 700; text-align: right; word-break: break-all; }
 
-  /* Founder signature block */
-  .rkl-sig-block { text-align: center; width: 195px; flex-shrink: 0; }
-  .rkl-sig-img { width: auto; max-width: 185px; height: 46px; object-fit: contain; margin: 0 auto 2px auto; display: block; }
-  .rkl-sig-fallback { height: 38px; border-bottom: 1px solid #D4D4D0; margin: 0 auto 4px auto; width: 140px; }
-  .rkl-sig-line { border-top: 1px solid #121214; padding-top: 3px; }
-  .rkl-sig-name { font-family: "Courier New", monospace; font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; color: #121214; }
-  .rkl-sig-title { font-family: "Courier New", monospace; font-size: 7.5px; letter-spacing: 0.14em; color: #8C8C94; margin-top: 1px; }
+  /* Authority attribution block */
+  .rkl-sig-block { text-align: center; width: 210px; flex-shrink: 0; }
+  .rkl-sig-authority { font-family: "Courier New", monospace; font-size: 8px; letter-spacing: 0.2em; color: #2563EB; font-weight: 700; text-transform: uppercase; margin-bottom: 6px; }
+  .rkl-sig-line { border-top: 1px solid #121214; padding-top: 4px; }
+  .rkl-sig-name { font-family: "Courier New", monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: #121214; }
+  .rkl-sig-title { font-family: "Courier New", monospace; font-size: 8px; letter-spacing: 0.14em; color: #66666E; margin-top: 2px; }
 
   .rkl-verify { text-align: right; }
   .rkl-verify .k { font-family: "Courier New", monospace; font-size: 7.5px; letter-spacing: 0.28em; color: #059669; font-weight: 700; }
@@ -275,13 +273,9 @@ export function renderCertificateDocumentHtml(cert: PublicCertificateView): stri
             <div class="issuer">Product Issuer: Nyxen · rankly.nyxen.in</div>
           </div>
 
-          <!-- Official Founder Signature Block -->
+          <!-- Official Authority Attribution Block -->
           <div class="rkl-sig-block">
-            ${
-              signatureUri
-                ? `<img src="${signatureUri}" alt="Yash Shinde — Founder, Nyxen" class="rkl-sig-img" />`
-                : `<div class="rkl-sig-fallback" aria-hidden="true"></div>`
-            }
+            <div class="rkl-sig-authority">&#x2713; Verified Authority</div>
             <div class="rkl-sig-line">
               <div class="rkl-sig-name">Yash Shinde</div>
               <div class="rkl-sig-title">Founder, Nyxen</div>

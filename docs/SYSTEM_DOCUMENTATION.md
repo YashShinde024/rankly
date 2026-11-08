@@ -565,7 +565,7 @@ Certification means the website met every gate under the measured deterministic 
   - `Rankly by Nyxen` (`public/branding/rankly-by-nyxen.png`): Used in navigation headers and studio attribution.
   - `Rankly Certification Seal` (`renderOfficialCertificationSeal` in `src/lib/branding/assets.ts`): Institutional vector seal embedded directly into printable certificates and reports.
   - `Nyxen Issuer Seal` (`renderOfficialNyxenIssuerSeal` in `src/lib/branding/assets.ts`): Dedicated vector issuer seal signifying "Issued by Nyxen" as a product credential (without implying external institutional or governmental accreditation).
-  - `Yash Shinde Founder Signature` (`public/branding/yash-shinde-signature.png`): Authentic digitized founder signature rendered with title "Yash Shinde / Founder, Nyxen" (never fake handwritten CSS/script fonts).
+  - `Founder Authority Attribution`: Dignified typographic credential authority block rendered with title "Yash Shinde · Founder, Nyxen" (never fake handwritten CSS/script fonts or missing image dependencies).
 - **Public Launch & Platforms**:
   - Rankly Public Launch Date: **September 7, 2026**
   - Product Hunt: `https://www.producthunt.com/products/rankly`

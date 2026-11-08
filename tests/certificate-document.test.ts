@@ -284,7 +284,7 @@ describe("certificate document page routing", () => {
     expect(renderToStaticMarkup(superseded as never)).toContain("Certification superseded");
   });
 
-  it("renders authentic founder signature asset, official logo, and issuer credentials without external dependencies", async () => {
+  it("renders authentic authority attribution block, official logo, and issuer credentials without external dependencies", async () => {
     seedQualifyingAudit(ID1, DOMAIN);
     await reconcileCertificationForAudit(ID1);
     const { getVerifiedCertification } = await import("@/lib/certification/records");
@@ -303,15 +303,14 @@ describe("certificate document page routing", () => {
     expect(html).toContain("NYXEN");
     expect(html).toContain("PRODUCT ISSUER");
 
-    // Official Founder Signature block
-    expect(html).toContain('alt="Yash Shinde — Founder, Nyxen"');
+    // Official Authority Attribution block
+    expect(html).toContain("Verified Authority");
     expect(html).toContain("Yash Shinde");
     expect(html).toContain("Founder, Nyxen");
 
-    // Self-contained data URL assertions
-    expect(html).not.toContain("https://rankly.nyxen.in/branding/yash-shinde-signature.png");
+    // Self-contained data URL assertions — no personal signature files
+    expect(html).not.toContain("yash-shinde-signature.png");
     expect(html).not.toContain("http://localhost");
-    expect(html).not.toMatch(/public[/\\]branding[/\\]yash-shinde-signature\.png/); // No raw server filesystem path
 
     // No fake SVG or fake script font handwriting
     expect(html).not.toMatch(/font-family:[^;]*('Dancing Script'|'Brush Script'|'Caveat'|'Great Vibes'|cursive)/i);
@@ -322,24 +321,16 @@ describe("certificate document page routing", () => {
     expect(html).toContain(`/certificate/${cert!.auditId}`);
   });
 
-  it("renders graceful fallback text when founder signature asset is missing", async () => {
+  it("renders dignified typographic authority block consistently", async () => {
     seedQualifyingAudit(ID1, DOMAIN);
     await reconcileCertificationForAudit(ID1);
     const { getVerifiedCertification } = await import("@/lib/certification/records");
     const cert = await getVerifiedCertification(ID1);
 
-    const { _setCachedSignatureForTesting, getFounderSignatureDataUri } = await import("@/lib/branding/assets");
-    const originalSig = getFounderSignatureDataUri();
-    _setCachedSignatureForTesting(null);
-
-    try {
-      const html = renderCertificateDocumentHtml(cert!);
-      expect(html).toContain("rkl-sig-fallback");
-      expect(html).toContain("Yash Shinde");
-      expect(html).toContain("Founder, Nyxen");
-      expect(html).not.toContain('alt="Yash Shinde — Founder, Nyxen"');
-    } finally {
-      _setCachedSignatureForTesting(originalSig ? originalSig.replace(/^data:image\/png;base64,/, "") : null);
-    }
+    const html = renderCertificateDocumentHtml(cert!);
+    expect(html).toContain("rkl-sig-authority");
+    expect(html).toContain("Yash Shinde");
+    expect(html).toContain("Founder, Nyxen");
+    expect(html).not.toContain("yash-shinde-signature.png");
   });
 });

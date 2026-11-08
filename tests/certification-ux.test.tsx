@@ -211,7 +211,7 @@ describe("Rankly Comprehensive End-to-End Certification Tests (17 Requirements)"
     expect(html).toContain("Nyxen Product Issuer Official Seal");
     expect(html).toContain("Yash Shinde");
     expect(html).toContain("Founder, Nyxen");
-    expect(html).toContain("Yash Shinde — Founder, Nyxen");
+    expect(html).toContain("Verified Authority");
     expect(html).toContain(`https://rankly.nyxen.in/certificate/${ID1}`);
   });
 

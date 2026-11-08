@@ -47,8 +47,23 @@ next-env.d.ts
 # local persistent storage
 .data/
 
+# diagnostic and execution outputs
+eslint-out*.txt
+lint-out*.txt
+lint*.txt
+test*.txt
+tsc-out*.txt
+*.log
+
+# IDE & OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
 # firebase service account credentials — never commit
 serviceAccount*.json
 firebase-service-account*.json
 *serviceAccountKey*.json
 firestore-service-account*/
+
