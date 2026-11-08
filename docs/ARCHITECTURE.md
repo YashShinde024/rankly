@@ -32,7 +32,7 @@ flowchart TD
 
 ## 2. Technology Stack
 
-- **Framework**: Next.js 16.3.4 (App Router, Turbopack, Server Actions & Server Components)
+- **Framework**: Next.js 16.4.5 (App Router, Turbopack, Server Actions & Server Components)
 - **UI & Styling**: React 19, Tailwind CSS v4, Framer Motion, Lucide Icons
 - **Language**: TypeScript 5 with strict mode enabled
 - **Database**: Google Cloud Firestore via `firebase-admin` (Server-only)
@@ -41,6 +41,7 @@ flowchart TD
 - **AI Advisory**: Google Gemini 2.5 (`@google/genai`) for structured recommendations
 - **HTTP Fetching**: Undici custom DNS-pinned dispatcher for SSRF-safe crawling
 - **Testing**: Vitest with jsdom environment (640+ unit and integration test suites)
+- **Security & Secrets**: Timing-safe HMAC signing, fail-closed access controls ([Security Runbook](SECURITY_AND_SECRETS.md), [Environment Variables](ENVIRONMENT_VARIABLES.md))
 - **Monetization**: Adsterra (6 standard IAB formats in isolated scopes) + Custom GDPR Cookie Consent
 
 ---

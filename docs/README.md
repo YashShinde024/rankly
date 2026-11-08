@@ -14,6 +14,8 @@ Welcome to the comprehensive technical documentation for **Rankly** (`https://ra
 | [Certification & Verified Sites](CERTIFICATION.md) | Authoritative certification rules, resolver pipeline, HMAC badge verification, and directory reconciliation lifecycle | Security Engineers, Compliance, Core Devs |
 | [Advertising & Monetization](ADVERTISING.md) | Adsterra multi-unit configuration, single-flight queuing, friendly iframe sandboxing, and Cookie Consent integration | Frontend Engineers, Monetization Ops |
 | [Deployment & Operations](DEPLOYMENT.md) | Step-by-step Vercel, Firebase Admin, and DNS configuration, production runbooks, and troubleshooting procedures | DevOps, Platform Engineers, Operators |
+| [Environment Variables](ENVIRONMENT_VARIABLES.md) | Detailed specification, scoping, and security boundaries of all client and server variables | DevOps, Security, Operators |
+| [Security & Secrets Management](SECURITY_AND_SECRETS.md) | Secret boundaries, credential rotation procedures, Git hygiene rules, and threat mitigation models | Security Engineers, Platform Operators |
 
 ---
 

@@ -6,6 +6,10 @@ This guide outlines requirements, configurations, and verification steps for dep
 
 ## 1. Environment Variable Reference
 
+For complete specifications, variable classification, and rotation instructions, see:
+- 📖 [Environment Variables Specification](ENVIRONMENT_VARIABLES.md)
+- 🔐 [Security & Secrets Management Runbook](SECURITY_AND_SECRETS.md)
+
 Set these variables in the **Vercel Dashboard → Project Settings → Environment Variables**:
 
 ### Server Secrets (Never expose with `NEXT_PUBLIC_`)

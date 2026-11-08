@@ -18,7 +18,7 @@ Each audit produces a shareable report (`/audit/RKL-XXXX…`) with per-check fin
 
 | Layer | Technology |
 | --- | --- |
-| Framework | Next.js 16.3.4 (App Router, Turbopack dev server) |
+| Framework | Next.js 16.4.5 (App Router, Turbopack dev server) |
 | UI | React 19, Tailwind CSS v4, Framer Motion, lucide-react |
 | Language | TypeScript 5 |
 | HTML parsing | cheerio |
@@ -28,6 +28,7 @@ Each audit produces a shareable report (`/audit/RKL-XXXX…`) with per-check fin
 | HTTP fetching | undici (DNS-pinned SSRF-safe dispatcher) |
 | Testing | Vitest |
 | Linting | ESLint 9 + eslint-config-next |
+| Configuration & Security | [`docs/ENVIRONMENT_VARIABLES.md`](docs/ENVIRONMENT_VARIABLES.md), [`docs/SECURITY_AND_SECRETS.md`](docs/SECURITY_AND_SECRETS.md) |
 
 Requires **Node.js >= 20.9**.
 
