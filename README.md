@@ -30,7 +30,7 @@ Each audit produces a shareable report (`/audit/RKL-XXXX…`) with per-check fin
 | Linting | ESLint 9 + eslint-config-next |
 | Configuration & Security | [`docs/ENVIRONMENT_VARIABLES.md`](docs/ENVIRONMENT_VARIABLES.md), [`docs/SECURITY_AND_SECRETS.md`](docs/SECURITY_AND_SECRETS.md) |
 
-Requires **Node.js >= 20.9**.
+Requires **Node.js >= 22.12.0** (see [`.nvmrc`](.nvmrc)).
 
 ## Vercel Cron Schedules & Maintenance
 
@@ -330,12 +330,17 @@ See `firestore.rules` and `FIREBASE-SETUP.md` for the full policy.
 ## Testing
 
 ```bash
-npm test              # full suite: 45 files, 410 tests
+npm test              # full Vitest test suite (58 files, 648 tests)
 npm run lint          # ESLint, 0 errors
 npx tsc --noEmit      # strict typecheck, 0 errors
 npm run build         # production build
-npm audit --omit=dev  # 0 production vulnerabilities
+npm audit --omit=dev  # production dependency audit
 ```
+
+## License
+
+Rankly is proprietary software. Copyright (c) 2026 Yash Shinde · Nyxen. All rights reserved.
+Public repository visibility does not grant permission to copy, modify, redistribute, sublicense, or commercially reuse the code without explicit prior written authorization. See [`LICENSE`](LICENSE).
 
 Suites cover the self-audit 100/100 pipeline (`rankly-self-audit`), full PDF content and certification rules, certification eligibility/persistence/verification and verified-sites ordering/privacy/APIs (`certification`, `verified-sites`), SSRF defenses (`ssrf`), anti-abuse/rate limiting (`anti-abuse`), Firestore repository behavior (`firestore-repo`), persistence layers (`persistence`), audit API contracts (`api-audit`, `api-audit-reuse`, `api-validation`), PDF access control (`pdf-auth`), image upload validation, SEO checks, AI fallback, ad-free enforcement (`ad-free`), profile links, resource library, URL normalization, and more. Config: `vitest.config.ts` (`@` alias → `src`, `server-only` stubbed).
 

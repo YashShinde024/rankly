@@ -2,7 +2,7 @@
 useDefault = true
 
 [allowlist]
-description = "Global allowlist for public Adsterra publisher keys"
+description = "Global allowlist for public Adsterra publisher keys and external worktrees"
 regexes = [
     '''16dcb35002b38c1f5d8a200f0165ef46''',
     '''85e9bf61508a26e68ce2fab5e0313dce''',
@@ -11,3 +11,9 @@ regexes = [
     '''51b82f11a81576f70182ab97559c87d7''',
     '''c338df2ed99efc7f70235fcf9bb9ede2'''
 ]
+paths = [
+    '''\.kilo''',
+    '''node_modules''',
+    '''\.next'''
+]
+

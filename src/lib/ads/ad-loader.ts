@@ -65,7 +65,7 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
 
   let cleanedUp = false;
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
-  let loadedReported = false;
+  let terminalStateReached = false;
   onStateChange?.("mounted");
 
   // Clear existing children in container
@@ -88,40 +88,43 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
   iframe.style.display = "block";
 
   const markScriptLoaded = () => {
-    if (!cleanedUp && !loadedReported) {
-      loadedReported = true;
-      if (timeoutId) {
-        clearTimeout(timeoutId);
-        timeoutId = null;
-      }
-      onStateChange?.("script_loaded");
-      onStateChange?.("render_state_unknown");
-      onLoaded?.();
+    if (cleanedUp || terminalStateReached) return;
+    terminalStateReached = true;
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
     }
+    onStateChange?.("script_loaded");
+    onStateChange?.("render_state_unknown");
+    onLoaded?.();
   };
 
   const markScriptError = (err: unknown) => {
-    if (!cleanedUp && !loadedReported) {
-      if (timeoutId) {
-        clearTimeout(timeoutId);
-        timeoutId = null;
-      }
-      onStateChange?.("error");
-      onError?.(err instanceof Error ? err : new Error(`Adsterra script failed: ${String(err)}`));
+    if (cleanedUp || terminalStateReached) return;
+    terminalStateReached = true;
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
     }
+    onStateChange?.("error");
+    onError?.(err instanceof Error ? err : new Error(`Adsterra script failed: ${String(err)}`));
   };
 
-  // Attach load and error listeners on the iframe element
-  iframe.onload = () => {
-    if (!cleanedUp) {
-      markScriptLoaded();
+  const markTimeout = () => {
+    if (cleanedUp || terminalStateReached) return;
+    terminalStateReached = true;
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
     }
+    onStateChange?.("timeout");
   };
 
+  // Note: We do NOT use iframe.onload as proof of external script execution.
+  // The iframe itself finishes loading its initial blank/doc.write structure almost immediately,
+  // whereas the external script load/error events trigger via direct script listeners or bridge callbacks.
   iframe.onerror = (e) => {
-    if (!cleanedUp) {
-      markScriptError(e);
-    }
+    markScriptError(e);
   };
 
   container.appendChild(iframe);
@@ -186,9 +189,7 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
 
     // 15s timeout to detect stalled script fetches
     timeoutId = setTimeout(() => {
-      if (!cleanedUp && !loadedReported) {
-        onStateChange?.("timeout");
-      }
+      markTimeout();
     }, 15000);
 
     doc.write(htmlContent);

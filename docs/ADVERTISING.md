@@ -29,19 +29,22 @@ Adsterra publisher snippets assign configurations to a global `window.atOptions`
 - Each unit possesses its own isolated `window` and `document` scope.
 - `window.atOptions` is set cleanly inside the iframe scope without affecting other units.
 - External scripts are loaded with the per-request CSP nonce.
-- Note: This iframe is *friendly* (same-origin, un-sandboxed) rather than HTML5 `sandbox`-restricted, because Adsterra publisher scripts require unconstrained script execution, top-navigation for clicked sponsors, and cookie/storage access to function.
-- Load and error listeners are attached prior to document streaming to guarantee event capture.
-- Clean unmounting removes the iframe and releases resources.
+### Iframe Security Assessment & Same-Origin Trust Model
+- The iframe created by `renderAdsterraUnit()` is a **friendly iframe** (same-origin, unrestricted).
+- **Isolation Scope**: It provides JavaScript execution and DOM namespace isolation between multiple ad slots, preventing collision over `window.atOptions`.
+- **Security Limitation**: It is **not** an HTML5 security sandbox (`sandbox="..."` attribute is intentionally omitted). Adsterra's script loaders require unrestricted DOM manipulation, communication with parent windows, third-party redirects on sponsor clicks, and storage access. Applying HTML5 sandbox restrictions renders the third-party ad tags dysfunctional.
+- **Trust Boundary**: Adsterra scripts and their downstream creatives execute with same-origin privileges in the friendly iframe. Security and network boundaries are governed at the perimeter by Rankly's Content Security Policy (`script-src`, `connect-src`, `frame-src`, and `img-src` origin allowlists in `src/proxy.ts`).
 
-### Ad Lifecycle Diagnostics
-Each `AdSlot` tracks and reflects its operational status via `data-ad-state`:
+### Ad Lifecycle Diagnostics & State Machine
+Each `AdSlot` tracks and reflects its operational status via a terminal-state guarded lifecycle state machine (`data-ad-state`):
 - `mounted`: AdSlot React component rendered in DOM.
 - `visible`: IntersectionObserver triggered within 250px viewport margin.
-- `script_requested`: Friendly iframe created and Adsterra script tag injected.
-- `script_loaded`: Script execution completed in the frame context.
-- `render_state_unknown`: Reported following frame load. Because Adsterra publisher scripts dynamically load external creatives and exchange tags without exposing standard impression/render callbacks, true creative fill and impression registration cannot be authoritatively verified by client JavaScript alone.
-- `timeout`: Triggered if script execution exceeds 15 seconds.
-- `error`: Initialization error, invalid configuration, or network failure.
+- `script_requested`: Friendly iframe created and Adsterra script tag injected with pre-bound bridge and direct script event listeners.
+- `script_loaded`: Script execution completed in the frame context (verified directly via script element events, never assumed from generic iframe load).
+- `render_state_unknown`: Reported following script load. Because Adsterra publisher scripts dynamically stream external creatives and exchange tags without exposing standardized programmatic render callbacks, true creative delivery cannot be authoritatively detected by client-side code alone.
+- `timeout`: Triggered if script execution exceeds 15 seconds. Terminal state.
+- `error`: Initialization error, invalid configuration, or network failure. Terminal state.
+- **Terminal State Guard**: Once an `error` or `timeout` terminal state occurs, late script events are discarded to prevent state corruption. Unmount cleanup clears timers and detaches DOM nodes immediately.
 
 ---
 

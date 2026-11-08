@@ -181,14 +181,53 @@ describe("Ad loader execution and isolation (renderAdsterraUnit)", () => {
     const iframe = container.querySelector("iframe");
     expect(iframe).not.toBeNull();
 
-    // Trigger frame load event manually to verify callback flow
-    iframe?.dispatchEvent(new Event("load"));
+    // Trigger the pre-bound bridge load callback to verify callback flow
+    const win = iframe?.contentWindow as unknown as { __rklAdLoaded?: () => void };
+    expect(typeof win?.__rklAdLoaded).toBe("function");
+    win.__rklAdLoaded?.();
 
     expect(states).toContain("script_loaded");
     expect(states).toContain("render_state_unknown");
     // Ensure we do NOT falsely assert creative_rendered
     expect(states).not.toContain("creative_rendered");
     expect(loadedCalled).toBe(true);
+
+    cleanup();
+  });
+
+  it("enforces terminal-state guard: once error or timeout occurs, late success is ignored", () => {
+    const states: string[] = [];
+    let loadedCalled = false;
+    let errorCalled = false;
+
+    const cleanup = renderAdsterraUnit({
+      container,
+      slotType: "rectangle",
+      onStateChange: (state) => states.push(state),
+      onLoaded: () => {
+        loadedCalled = true;
+      },
+      onError: () => {
+        errorCalled = true;
+      },
+    });
+
+    const iframe = container.querySelector("iframe");
+    const win = iframe?.contentWindow as unknown as {
+      __rklAdLoaded?: () => void;
+      __rklAdError?: (e: unknown) => void;
+    };
+
+    // Trigger error first
+    win?.__rklAdError?.(new Error("Network failed"));
+
+    expect(states).toContain("error");
+    expect(errorCalled).toBe(true);
+
+    // Late success event must NOT overwrite terminal error state
+    win?.__rklAdLoaded?.();
+    expect(states).not.toContain("script_loaded");
+    expect(loadedCalled).toBe(false);
 
     cleanup();
   });

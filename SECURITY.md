@@ -2,16 +2,16 @@
 
 ## Reporting Security Vulnerabilities
 
-If you discover a security vulnerability within Rankly, please send an email to:
+If you discover a security vulnerability within Rankly, please report it via our monitored support channel:
 
-**security@nyxen.in** (or `support@nyxen.in`)
+**support@nyxen.in**
 
 Please include:
 - A detailed description of the vulnerability.
 - Step-by-step reproduction steps or proof-of-concept payload.
 - Potential impact and affected endpoints or components.
 
-We ask that you do not disclose security issues publicly until they have been reviewed and addressed. We take all reports seriously and will acknowledge receipt within 48 hours.
+We ask that you do not disclose security issues publicly until they have been reviewed and addressed. All legitimate reports will receive an acknowledgment upon review.
 
 ## Security Architecture Highlights
 

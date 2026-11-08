@@ -415,11 +415,11 @@ npm run build
 
 ### CI / CD Verification Checklist
 Before deploying to production:
-1. `npm test` — Ensure all test suites pass (currently 45 files, 410 tests).
+1. `npm test` — Ensure all test suites pass (58 files, 648 tests).
 2. `npx tsc --noEmit` — Ensure 0 type errors.
 3. `npm run lint` — Ensure 0 ESLint errors.
 4. `npm run build` — Verify the production compilation succeeds.
-5. `npm audit --omit=dev` — Ensure 0 production dependency vulnerabilities.
+5. `npm audit --omit=dev` — Review production dependency vulnerability status.
 6. Deploy to Vercel with configured environment variables.
 7. Check `GET /api/health`, then run a fresh real audit against `https://rankly.nyxen.in/` and verify no production-only failures — the self-audit (see §12) is the strongest final verification of scoring and parser changes.
 
