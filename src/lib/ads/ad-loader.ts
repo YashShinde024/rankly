@@ -82,18 +82,47 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
   iframe.style.maxWidth = "100%";
   iframe.style.display = "block";
 
-  // Attach load and error listeners BEFORE appending and initiating document stream
+  // Attach load and error listeners on the iframe element
   iframe.onload = () => {
     if (!cleanedUp) {
+      // Find the injected script tag in the inner document to attach direct event listeners
+      try {
+        const innerDoc = iframe.contentWindow?.document;
+        const scriptEl = innerDoc?.querySelector(`script[src="${config.scriptUrl}"]`) as HTMLScriptElement | null;
+        if (scriptEl) {
+          // If the script already finished executing or failed
+          scriptEl.addEventListener("load", () => {
+            if (!cleanedUp) {
+              if (timeoutId) {
+                clearTimeout(timeoutId);
+                timeoutId = null;
+              }
+              onStateChange?.("script_loaded");
+              onStateChange?.("render_state_unknown");
+              onLoaded?.();
+            }
+          });
+          scriptEl.addEventListener("error", (e) => {
+            if (!cleanedUp) {
+              if (timeoutId) {
+                clearTimeout(timeoutId);
+                timeoutId = null;
+              }
+              onStateChange?.("error");
+              onError?.(new Error(`Adsterra script failed to load: ${String(e)}`));
+            }
+          });
+        }
+      } catch {
+        // Fallback if cross-origin boundary is encountered
+      }
+
+      // If document write finished, signal script_requested/loaded
       if (timeoutId) {
         clearTimeout(timeoutId);
         timeoutId = null;
       }
       onStateChange?.("script_loaded");
-      // Adsterra iframe publisher scripts inject third-party nested elements or exchange creatives
-      // without exposing standard impression/render callbacks. A successful frame load proves
-      // the container script executed, but actual creative fill and impression status cannot be
-      // authoritatively verified client-side. We report render_state_unknown.
       onStateChange?.("render_state_unknown");
       onLoaded?.();
     }

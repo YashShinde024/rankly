@@ -39,12 +39,13 @@ NEXT_PUBLIC_FIREBASE_APP_ID="1:...:web:..."
 
 ---
 
-## 2. Vercel Cron Configuration
+## 2. Vercel Cron Configuration & Failure Recovery
 
 Configure recurring jobs in `vercel.json`:
 
 ```json
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     {
       "path": "/api/cron/certification-reconciliation?mode=all",
@@ -58,7 +59,13 @@ Configure recurring jobs in `vercel.json`:
 }
 ```
 
-*Note: Vercel Cron automatically signs requests with the project's `CRON_SECRET` Bearer header.*
+### Important Cron Operational Behaviors:
+- **Invocation Method**: Vercel Cron triggers schedules via HTTP `GET`. Both `/api/cron/account-cleanup` and `/api/cron/certification-reconciliation` implement dual `GET` and `POST` handlers delegating to the same authenticated execution logic.
+- **No Automatic Retry by Vercel**: Vercel Cron does **not** automatically retry failed requests. If an invocation returns non-200 or times out, Vercel will simply wait until the next scheduled interval.
+- **Internal Recovery & Idempotency**:
+  - Certification reconciliation records transient failures in `certificationReconciliationQueue`, processing up to 5 attempts with 5-minute lease isolation (`MAX_CERTIFICATION_RETRY_ATTEMPTS = 5`, `CERTIFICATION_RETRY_LEASE_MS = 300_000`).
+  - Account cleanup processes bounded batches of 10 accounts (`MAX_ACCOUNTS = 10`), retaining incomplete deletions in Firestore until the next invocation.
+- **Redeployment Requirement**: Modifying `CRON_SECRET` in the Vercel Dashboard requires a redeployment for running serverless functions and edge middleware to pick up the updated environment variable.
 
 ---
 

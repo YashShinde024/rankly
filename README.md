@@ -31,6 +31,21 @@ Each audit produces a shareable report (`/audit/RKL-XXXX…`) with per-check fin
 
 Requires **Node.js >= 20.9**.
 
+## Vercel Cron Schedules & Maintenance
+
+Rankly configures scheduled background maintenance in [`vercel.json`](vercel.json):
+- `/api/cron/certification-reconciliation?mode=all`: Reconciles queued certification retries and audits (runs every 2 hours).
+- `/api/cron/account-cleanup`: Executes permanent deletion for accounts whose 30-day grace period has elapsed (runs daily at 03:00 UTC). Supports both `GET` (Vercel Cron standard) and `POST`.
+
+> [!IMPORTANT]
+> **Vercel Cron Invocations & Retries**:
+> Vercel Cron executes scheduled routes via single HTTP `GET` requests and **does not automatically retry** failed invocations.
+> To protect against transient failures:
+> 1. Rankly endpoints are completely idempotent and safe for repeated calls.
+> 2. The certification reconciliation system employs a durable transactional retry queue (`certificationReconciliationQueue`) with 5-minute leases and up to 5 attempts.
+> 3. Account cleanup processes bounded batches (10 accounts per run) and retains incomplete accounts for subsequent scheduled runs.
+> 4. `CRON_SECRET` must be set in Vercel Project Settings and requests must present `Authorization: Bearer <CRON_SECRET>`. Note that updating `CRON_SECRET` requires a new deployment to take effect.
+
 ## Getting started
 
 ```bash

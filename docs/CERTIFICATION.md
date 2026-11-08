@@ -4,19 +4,33 @@ Rankly provides an authoritative, tamper-resistant digital certification standar
 
 ---
 
-## 1. Eligibility Criteria
+## 1. System Constants & Eligibility Criteria
+
+The certification system enforces the following exact constants:
+
+- **`SCORE_VERSION`**: `"3"` (current scoring rubric version)
+- **`CERTIFICATION_VERIFICATION_VERSION`**: `"3"` (aligned with rubric version)
+- **`CERTIFICATION_MIN_OVERALL`**: `97` (overall score floor, exact, no rounding)
+- **`CERTIFICATION_MIN_PILLAR`**: `97` (SEO, AEO, and GEO must each score $\ge 97$)
+- **`CERTIFICATION_MIN_CONFIDENCE`**: `95` (evidence-coverage confidence threshold)
+- **`MAX_CERTIFICATION_RETRY_ATTEMPTS`**: `5` (maximum retry attempts before task is marked failed)
+- **`CERTIFICATION_RETRY_LEASE_MS`**: `300000` ms (5-minute lease duration for retry worker concurrency control)
+
+### Eligibility Requirements
 
 A website receives a **Rankly Certified™** designation if and only if all of the following requirements are met:
 
 1. **Overall Score Gate**: Overall score $\ge 97 / 100$.
 2. **Pillar Score Floor**: Each of the three pillars (SEO, AEO, and GEO) must individually score $\ge 97 / 100$.
-3. **Retention & Ownership**:
-   - The audit must be performed by an authenticated user.
-   - The user's email address must be verified.
+3. **Audit Confidence**: Audit confidence $\ge 95\%$.
+4. **Clean Findings**: Zero critical findings (`status === "error"`) and zero high/critical severity findings.
+5. **No Active Ceiling**: No active score ceilings triggered.
+6. **Retention & Ownership**:
+   - The audit must be performed by an authenticated user with a verified email address.
    - The audit must have public visibility (`visibility: "public"`).
-   - The audit must have non-expiring retention (`expiresAt == null`). (Anonymous guest audits have a 7-day TTL and are ineligible until linked to an authenticated account).
-4. **Authoritative Consistency**: Scores stored in the certification record must exactly match the authoritative audit report.
-5. **Score & Verification Version Alignment**: The rubric version (`SCORE_VERSION = "3"`) and verification version (`CERTIFICATION_VERIFICATION_VERSION = 1`) must match the current system standard.
+   - The audit must have non-expiring retention (`expiresAt == null`). (Guest audits with 7-day TTL are ineligible until linked to a verified account).
+7. **Authoritative Consistency**: Stored certification scores must match the authoritative stored audit report exactly.
+8. **Version Alignment**: Both `scoreVersion === "3"` and `verificationVersion === "3"`.
 
 ---
 
@@ -60,8 +74,8 @@ Certification updates operate on a **fail-open, bounded-retry** architecture so 
 
 1. When an audit completes, `reconcileCertificationForAudit(auditId)` is called.
 2. If Firestore is unavailable or a write fails during post-link / audit completion, the audit ID is durably committed to the `certificationReconciliationQueue` collection with `status: "pending"`.
-3. **Claim & Lease Strategy**: The scheduled worker (`POST /api/cron/certification-reconciliation`) queries pending tasks or tasks with expired leases (`status: "processing"` with `leaseExpiresAt <= now`).
-4. **Deterministic Concurrency Control**: Each claim generates a unique `leaseId` (UUID) with a 60-second lease window (`CERTIFICATION_RETRY_LEASE_MS = 60_000`) inside a Firestore transaction, preventing concurrent workers from running the same audit reconciliation.
-5. **Bounded Attempt Policy**: Tasks are capped at a maximum of 3 attempts (`MAX_CERTIFICATION_RETRY_ATTEMPTS = 3`). Tasks exceeding the attempt limit transition permanently to `status: "failed"`, preventing infinite execution loops. The retry policy is lease-based rather than interval exponential backoff.
+3. **Claim & Lease Strategy**: The scheduled worker (`POST` or `GET /api/cron/certification-reconciliation`) queries pending tasks or tasks with expired leases (`status: "processing"` with `leaseExpiresAt <= now`).
+4. **Deterministic Concurrency Control**: Each claim generates a unique `leaseId` (UUID) with a 5-minute lease window (`CERTIFICATION_RETRY_LEASE_MS = 300_000`) inside a Firestore transaction, preventing concurrent workers from running the same audit reconciliation.
+5. **Bounded Attempt Policy**: Tasks are capped at a maximum of 5 attempts (`MAX_CERTIFICATION_RETRY_ATTEMPTS = 5`). Tasks exceeding the attempt limit transition permanently to `status: "failed"`, preventing infinite execution loops. The retry policy is lease-based rather than interval exponential backoff.
 6. When an authenticated user links guest audits or verifies their email, `reconcileUserAudits(uid)` automatically sweeps and elevates previously unverified qualifying audits.
 

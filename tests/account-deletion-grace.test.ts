@@ -42,7 +42,7 @@ import { permanentlyDeleteAccount } from "@/lib/account/permanent-deletion";
 import { resolveCertificationState } from "@/lib/certification/records";
 import { reconcileCertificationForAudit } from "@/lib/certification/records";
 import { POST as cancelPOST } from "../src/app/api/account/cancel-deletion/route";
-import { POST as cronPOST } from "../src/app/api/cron/account-cleanup/route";
+import { POST as cronPOST, GET as cronGET } from "../src/app/api/cron/account-cleanup/route";
 import { DEMO_AUDIT } from "../src/lib/demo-data";
 import type { SeoAuditReport } from "@/types/audit";
 
@@ -220,15 +220,51 @@ describe("grace-period cancellation", () => {
 });
 
 describe("scheduled cleanup", () => {
-  it("rejects missing/wrong secrets indistinguishably; fails closed when unconfigured", async () => {
-    const noSecret = await cronPOST(authedReq("/api/cron/account-cleanup", {}, { authorization: "Bearer wrong" }));
-    expect(noSecret.status).toBe(404);
+  it("rejects missing/wrong secrets indistinguishably; fails closed when unconfigured (POST & GET)", async () => {
+    const noSecretPost = await cronPOST(authedReq("/api/cron/account-cleanup", {}, { authorization: "Bearer wrong" }));
+    expect(noSecretPost.status).toBe(404);
+
+    const noSecretGet = await cronGET(authedReq("/api/cron/account-cleanup", {}, { authorization: "Bearer wrong" }));
+    expect(noSecretGet.status).toBe(404);
 
     delete process.env.CRON_SECRET;
-    const unconfigured = await cronPOST(
+    const unconfiguredPost = await cronPOST(
       authedReq("/api/cron/account-cleanup", {}, { authorization: `Bearer ${"a".repeat(64)}` })
     );
-    expect(unconfigured.status).toBe(503);
+    expect(unconfiguredPost.status).toBe(503);
+
+    const unconfiguredGet = await cronGET(
+      authedReq("/api/cron/account-cleanup", {}, { authorization: `Bearer ${"a".repeat(64)}` })
+    );
+    expect(unconfiguredGet.status).toBe(503);
+  });
+
+  it("handles GET identically to POST for Vercel Cron compatibility", async () => {
+    seedUser("active");
+    seedOwnedAudit("RKL-AAAAAAAAAAAA");
+    await requestAccountDeletion(UID, { nowMs: NOW - 31 * DAY });
+
+    const res = await cronGET(
+      authedReq("/api/cron/account-cleanup", {}, { authorization: `Bearer ${"a".repeat(64)}` })
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { processed: number; deleted: number; incomplete: number; failed: number };
+    expect(body).toMatchObject({ processed: 1, deleted: 1, incomplete: 0, failed: 0 });
+    expect(db._store.get("users/grace-user-1")?.exists).toBe(false);
+  });
+
+  it("returns 503 when Firestore is unavailable during cleanup invocation", async () => {
+    const origGetAdminDb = vi.spyOn(await import("@/lib/firebase/firestore-repo"), "listAccountsDueForDeletion");
+    const { FirestoreUnavailableError } = await import("@/lib/firebase/firestore-repo");
+    origGetAdminDb.mockRejectedValueOnce(new FirestoreUnavailableError("database offline"));
+
+    const res = await cronGET(
+      authedReq("/api/cron/account-cleanup", {}, { authorization: `Bearer ${"a".repeat(64)}` })
+    );
+    expect(res.status).toBe(503);
+    const data = await res.json();
+    expect(data.error).toBe("FIRESTORE_UNAVAILABLE");
+    origGetAdminDb.mockRestore();
   });
 
   it("permanently deletes due accounts: audits, certs, directory rows, profile, auth", async () => {
