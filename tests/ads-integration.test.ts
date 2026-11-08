@@ -161,6 +161,48 @@ describe("Ad loader execution and isolation (renderAdsterraUnit)", () => {
     container1.remove();
     container2.remove();
   });
+
+  it("reports honest lifecycle states: mounted -> script_requested -> script_loaded -> render_state_unknown", () => {
+    const states: string[] = [];
+    let loadedCalled = false;
+
+    const cleanup = renderAdsterraUnit({
+      container,
+      slotType: "rectangle",
+      onStateChange: (state) => states.push(state),
+      onLoaded: () => {
+        loadedCalled = true;
+      },
+    });
+
+    expect(states).toContain("mounted");
+    expect(states).toContain("script_requested");
+
+    const iframe = container.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+
+    // Trigger frame load event manually to verify callback flow
+    iframe?.dispatchEvent(new Event("load"));
+
+    expect(states).toContain("script_loaded");
+    expect(states).toContain("render_state_unknown");
+    // Ensure we do NOT falsely assert creative_rendered
+    expect(states).not.toContain("creative_rendered");
+    expect(loadedCalled).toBe(true);
+
+    cleanup();
+  });
+
+  it("cleans up timeout and removes iframe on unmount", () => {
+    const cleanup = renderAdsterraUnit({
+      container,
+      slotType: "rectangle",
+    });
+
+    expect(container.querySelector("iframe")).not.toBeNull();
+    cleanup();
+    expect(container.querySelector("iframe")).toBeNull();
+  });
 });
 
 describe("Cookie Consent and Preferences", () => {

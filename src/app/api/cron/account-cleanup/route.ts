@@ -35,7 +35,7 @@ const MAX_ACCOUNTS = 10;
  * retried on the next invocation. One account's failure never aborts the
  * batch — the job continues with the next UID.
  */
-export async function POST(req: NextRequest) {
+async function handleAccountCleanup(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (!secret || secret.length < 32) {
     console.error("[cron/account-cleanup] CRON_SECRET is missing or too short — refusing to run (fail closed).");
@@ -88,4 +88,12 @@ export async function POST(req: NextRequest) {
     { success: true, processed: due.length, deleted, incomplete, failed },
     { status: 200 }
   );
+}
+
+export async function POST(req: NextRequest) {
+  return handleAccountCleanup(req);
+}
+
+export async function GET(req: NextRequest) {
+  return handleAccountCleanup(req);
 }

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/cron/certification-reconciliation?mode=all",
+      "schedule": "0 */2 * * *"
+    },
+    {
+      "path": "/api/cron/account-cleanup",
+      "schedule": "0 3 * * *"
+    }
+  ]
+}
+

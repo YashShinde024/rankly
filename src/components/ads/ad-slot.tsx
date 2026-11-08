@@ -45,6 +45,7 @@ export function AdSlot({
   });
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const [diagnosticState, setDiagnosticState] = useState<string>("init");
 
   const shouldRender = context.enabled && context.isPermitted && enabled && !hasError;
 
@@ -59,6 +60,7 @@ export function AdSlot({
         for (const entry of entries) {
           if (entry.isIntersecting) {
             setIsVisible(true);
+            setDiagnosticState("visible");
             observer.disconnect();
             break;
           }
@@ -85,6 +87,9 @@ export function AdSlot({
       slotType,
       nonce: context.nonce,
       personalized: context.advertisingConsentGranted,
+      onStateChange: (state) => {
+        setDiagnosticState(state);
+      },
       onLoaded: () => setIsLoaded(true),
       onError: (err) => {
         console.warn(`[ad-slot] failed to load ${slotType}:`, err);
@@ -105,6 +110,7 @@ export function AdSlot({
     <div
       className={`my-8 flex flex-col items-center justify-center ${className}`}
       data-ad-slot={slotType}
+      data-ad-state={diagnosticState}
     >
       <div className="flex flex-col items-center">
         {/* Subtle, uppercase sponsor/ad badge */}
