@@ -68,10 +68,14 @@ describe("buildContentSecurityPolicy", () => {
   it("uses a self-only default and explicitly lists the enabled Firebase and Adsterra resources", () => {
     expect(prod).toContain("default-src 'self'");
     expect(prod).toContain(
-      `connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")} https://bicea.org`
+      `connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")} https://bicea.org https://static.nresystems.com https://cdn.storageimagedisplay.com https://mamshirt.com`
     );
-    expect(prod).toContain("img-src 'self' blob: data: https://bicea.org");
-    expect(prod).toContain(`frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")} https://bicea.org`);
+    expect(prod).toContain(
+      "img-src 'self' blob: data: https://bicea.org https://static.nresystems.com https://cdn.storageimagedisplay.com https://mamshirt.com"
+    );
+    expect(prod).toContain(
+      `frame-src 'self' ${FIREBASE_AUTH_FRAME_ORIGINS.join(" ")} https://bicea.org https://static.nresystems.com https://cdn.storageimagedisplay.com https://mamshirt.com`
+    );
     expect(prod).not.toMatch(/(?:connect-src|img-src|frame-src)[^;]*\*/);
 
     // No Google image origins remain allowlisted (provider avatars and the

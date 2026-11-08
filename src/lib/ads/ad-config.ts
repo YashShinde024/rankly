@@ -81,9 +81,14 @@ export const AD_UNITS: Record<AdSlotType, AdUnitConfig> = {
 } as const;
 
 /**
- * Adsterra host origin required by CSP connect-src, frame-src, and img-src.
+ * Adsterra host origins required by CSP connect-src, frame-src, and img-src.
+ * Includes the script endpoint (bicea.org), asset CDNs (static.nresystems.com, cdn.storageimagedisplay.com),
+ * and tracking/partner domain (mamshirt.com).
  */
 export const ADSTERRA_ORIGINS = [
   "https://bicea.org",
+  "https://static.nresystems.com",
+  "https://cdn.storageimagedisplay.com",
+  "https://mamshirt.com",
 ] as const;
 

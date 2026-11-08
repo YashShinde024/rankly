@@ -55,9 +55,12 @@ export const FIREBASE_AUTH_FRAME_ORIGINS = [
   "https://rankly-752d1.firebaseapp.com",
 ] as const;
 
-/** Exact Adsterra ad serving origins used by the advertising system. */
+/** Exact Adsterra ad serving and creative delivery origins used by the advertising system. */
 export const ADSTERRA_ORIGINS = [
   "https://bicea.org",
+  "https://static.nresystems.com",
+  "https://cdn.storageimagedisplay.com",
+  "https://mamshirt.com",
 ] as const;
 
 /** Request header Proxy uses to hand the nonce to server components. */
