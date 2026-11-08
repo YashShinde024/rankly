@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Global allowlist for public Adsterra publisher keys"
+regexes = [
+    '''16dcb35002b38c1f5d8a200f0165ef46''',
+    '''85e9bf61508a26e68ce2fab5e0313dce''',
+    '''1485664faaee9987cb2ac65fbf0b1caa''',
+    '''bc7da7d02de5fb5ea7e0689844fb46d0''',
+    '''51b82f11a81576f70182ab97559c87d7''',
+    '''c338df2ed99efc7f70235fcf9bb9ede2'''
+]
