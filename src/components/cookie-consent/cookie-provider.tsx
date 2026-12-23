@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useCallback } from "react";
+import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
 import {
   type CookieConsentPreferences,
   CONSENT_COOKIE_NAME,
@@ -99,16 +99,24 @@ export function persistConsent(prefs: CookieConsentPreferences) {
 }
 
 export function CookieConsentProvider({ children }: { children: React.ReactNode }) {
-  const [consent, setConsent] = useState<CookieConsentPreferences | null>(() => {
-    return readStoredConsent() ?? DEFAULT_CONSENT;
-  });
-  const [hasDecided, setHasDecided] = useState<boolean>(() => {
-    return readStoredConsent() !== null;
-  });
-  const [isBannerOpen, setIsBannerOpen] = useState<boolean>(() => {
-    return readStoredConsent() === null;
-  });
+  const [consent, setConsent] = useState<CookieConsentPreferences | null>(DEFAULT_CONSENT);
+  const [hasDecided, setHasDecided] = useState(false);
+  const [isBannerOpen, setIsBannerOpen] = useState(true);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+
+  // The initial client render must match static server HTML; storage is only
+  // available after hydration and may differ from the server's default.
+  useEffect(() => {
+    const stored = readStoredConsent();
+    if (stored) {
+      // Reading browser-only storage after the server-matching render is
+      // required for hydration; this one-time synchronization is intentional.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setConsent(stored);
+      setHasDecided(true);
+      setIsBannerOpen(false);
+    }
+  }, []);
 
   const acceptAll = useCallback(() => {
     const newPrefs: CookieConsentPreferences = {

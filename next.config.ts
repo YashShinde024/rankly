@@ -43,11 +43,8 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(), payment=(), usb=()" },
-          // NOTE: Content-Security-Policy is intentionally NOT set here.
-          // The App Router needs a PER-REQUEST nonce for its inline runtime
-          // scripts — a static header value cannot carry one and would block
-          // hydration (React error #418). The nonce-based CSP is issued by
-          // src/proxy.ts (see src/lib/csp/policy.ts for the policy rationale).
+          // NOTE: Content-Security-Policy is intentionally NOT set globally here.
+          // Document routes receive a per-request nonce-based CSP from proxy.
           { key: "X-Frame-Options", value: "DENY" },
         ],
       },

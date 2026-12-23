@@ -147,7 +147,7 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
 
     doc.open();
 
-    const configJson = JSON.stringify({
+    const atOptions = {
       key: config.key,
       format: config.format,
       height: config.height,
@@ -156,9 +156,7 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
         ...(config.params || {}),
         ...(!personalized ? { npa: "1" } : {}),
       },
-    });
-
-    const nonceAttr = nonce ? ` nonce="${nonce}"` : "";
+    };
 
     const htmlContent = `<!DOCTYPE html>
 <html>
@@ -177,12 +175,7 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
     }
   </style>
 </head>
-<body>
-  <script type="text/javascript"${nonceAttr}>
-    window.atOptions = ${configJson};
-  </script>
-  <script type="text/javascript"${nonceAttr} src="${config.scriptUrl}" onload="window.__rklAdLoaded && window.__rklAdLoaded()" onerror="window.__rklAdError && window.__rklAdError(event)"></script>
-</body>
+<body></body>
 </html>`;
 
     onStateChange?.("script_requested");
@@ -194,6 +187,21 @@ export function renderAdsterraUnit(options: RenderAdOptions): () => void {
 
     doc.write(htmlContent);
     doc.close();
+
+    // Assign publisher options directly on the isolated friendly-iframe window
+    // and load the external script via DOM API. Avoids inline <script> tags and
+    // inline event-handler attributes (onload/onerror), keeping Adsterra compatible
+    // with strict CSP + 'strict-dynamic' even on static pages without a nonce.
+    (win as unknown as { atOptions?: typeof atOptions }).atOptions = atOptions;
+    const script = doc.createElement("script");
+    script.type = "text/javascript";
+    if (nonce) {
+      script.nonce = nonce;
+    }
+    script.src = config.scriptUrl;
+    script.addEventListener("load", () => markScriptLoaded());
+    script.addEventListener("error", (event) => markScriptError(event));
+    doc.body.appendChild(script);
   } catch (err) {
     markScriptError(err);
   }

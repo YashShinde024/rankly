@@ -66,6 +66,7 @@ async function handleAccountCleanup(req: NextRequest) {
     throw err;
   }
 
+  const startedAt = Date.now();
   let deleted = 0;
   let incomplete = 0;
   let failed = 0;
@@ -84,8 +85,12 @@ async function handleAccountCleanup(req: NextRequest) {
     }
   }
 
+  const durationMs = Date.now() - startedAt;
+  console.info(
+    `[cron/account-cleanup] processed=${due.length} deleted=${deleted} incomplete=${incomplete} failed=${failed} durationMs=${durationMs}`
+  );
   return NextResponse.json(
-    { success: true, processed: due.length, deleted, incomplete, failed },
+    { success: true, processed: due.length, deleted, incomplete, failed, durationMs },
     { status: 200 }
   );
 }

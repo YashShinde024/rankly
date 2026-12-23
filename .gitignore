@@ -47,6 +47,7 @@ next-env.d.ts
 # local persistent storage
 .data/
 .kilo/
+.security-readiness/
 
 # diagnostic and execution outputs
 eslint-out*.txt

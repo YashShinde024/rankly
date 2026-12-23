@@ -14,11 +14,21 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const entries = await listVerifiedSites(50);
-    return NextResponse.json({ entries }, { status: 200 });
+    return NextResponse.json(
+      { entries },
+      {
+        status: 200,
+        headers: {
+          // Public non-PII directory — short CDN cache cuts repeated Firestore
+          // reads while keeping revocation/removal freshness bounded.
+          "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=120",
+        },
+      }
+    );
   } catch {
     return NextResponse.json(
       { error: "Service unavailable", message: "Verified Sites is temporarily unavailable." },
-      { status: 503 }
+      { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

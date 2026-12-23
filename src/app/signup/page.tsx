@@ -2,6 +2,8 @@ import React, { Suspense } from "react";
 import type { Metadata } from "next";
 import { AuthPanel } from "@/components/auth/auth-panel";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Create account | Rankly",
   description:

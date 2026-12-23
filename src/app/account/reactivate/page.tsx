@@ -3,6 +3,8 @@ import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { ReactivateView } from "./reactivate-view";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Reactivate your account | Rankly",
   description: "Restore your deactivated Rankly workspace.",

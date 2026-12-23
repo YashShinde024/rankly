@@ -161,6 +161,16 @@ export async function analyzeWithGemini(
   }
 }
 
+/** Module-level SDK client cache keyed by API key (reused across warm invocations). */
+let cachedGenAi: { apiKey: string; client: GoogleGenAI } | null = null;
+
+function getGenAiClient(apiKey: string): GoogleGenAI {
+  if (cachedGenAi && cachedGenAi.apiKey === apiKey) return cachedGenAi.client;
+  const client = new GoogleGenAI({ apiKey });
+  cachedGenAi = { apiKey, client };
+  return client;
+}
+
 async function runGemini(
   domain: string,
   overallScore: number,
@@ -173,7 +183,7 @@ async function runGemini(
   recommendations: AiRecommendation[];
 }> {
   try {
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = getGenAiClient(apiKey);
     const userPayload = buildGeminiUserPrompt({
       domain,
       overallScore,

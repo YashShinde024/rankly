@@ -2,6 +2,8 @@ import React, { Suspense } from "react";
 import type { Metadata } from "next";
 import { AuthPanel } from "@/components/auth/auth-panel";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Sign in | Rankly",
   description: "Sign in to your Rankly workspace to access your website visibility reports.",

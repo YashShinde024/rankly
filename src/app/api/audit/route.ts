@@ -101,7 +101,9 @@ function rateLimitMessage(limitType: string | undefined): string {
 
 export async function POST(req: NextRequest) {
   let currentStage = "VALIDATING";
-  const deadlineMs = Date.now() + REQUEST_BUDGET_MS;
+  const auditStartedAtMs = Date.now();
+  const stageMetrics: Record<string, number> = {};
+  const deadlineMs = auditStartedAtMs + REQUEST_BUDGET_MS;
   const remainingMs = () => deadlineMs - Date.now();
   const requireBudget = (stage: string, reserveMs = 0) => {
     if (remainingMs() <= reserveMs) throw new AuditBudgetExceeded(stage);
@@ -341,6 +343,7 @@ export async function POST(req: NextRequest) {
       const existing = await getAuditFromFirestore(reuseCandidateId).catch(() => null);
       if (existing && isReportAccessible(existing, authCtx?.uid ?? null)) {
         currentStage = "COMPLETE";
+        console.info(`[audit] reused · id=${reuseCandidateId} · totalMs=${Date.now() - auditStartedAtMs}`);
         const res = NextResponse.json(
           {
             success: true,
@@ -410,16 +413,23 @@ export async function POST(req: NextRequest) {
         { key: rateLimitKey("audit-pacing-ip", clientIp), max: 1, windowMs: 2 * 60 * 1000, limitType: "audit-pacing" },
       ];
 
-  // Read-only distributed previews. A definitive rejection answers 429 here;
-  // an infrastructure failure defers to the fail-closed reservation below.
+  // Read-only distributed previews (run in parallel to cut serial latency).
+  // A definitive rejection answers 429 here; an infrastructure failure defers
+  // to the fail-closed reservation below.
   let previewLimited:
     | { retryAfterSeconds: number; limitType?: string }
     | null = null;
   if (db) {
-    for (const w of limitWindows) {
-      const peek = await peekRateLimit(w.key, w.max, w.windowMs);
+    const peeks = await Promise.all(
+      limitWindows.map((w) => peekRateLimit(w.key, w.max, w.windowMs))
+    );
+    for (let i = 0; i < peeks.length; i++) {
+      const peek = peeks[i];
       if (peek && !peek.allowed) {
-        previewLimited = { retryAfterSeconds: peek.retryAfterSeconds, limitType: w.limitType };
+        previewLimited = {
+          retryAfterSeconds: peek.retryAfterSeconds,
+          limitType: limitWindows[i].limitType,
+        };
         break;
       }
     }
@@ -536,6 +546,7 @@ export async function POST(req: NextRequest) {
         const fsReport = await getAuditFromFirestore(cooldownClaim.existingAuditId).catch(() => null);
         if (fsReport && isReportAccessible(fsReport, authCtx?.uid ?? null)) {
           currentStage = "COMPLETE";
+          console.info(`[audit] reused-race · id=${cooldownClaim.existingAuditId} · totalMs=${Date.now() - auditStartedAtMs}`);
           const res = NextResponse.json(
             {
               success: true,
@@ -698,6 +709,7 @@ export async function POST(req: NextRequest) {
     currentStage = "FETCHING_WEBSITE";
     const targetUrl = validation.fetchUrl ?? validation.normalizedUrl;
     requireBudget("FETCHING_WEBSITE", PERSISTENCE_RESERVE_MS);
+    const tFetch = Date.now();
     const fetchResult = await fetchWebsite(targetUrl, { deadlineMs });
     requireBudget("FETCHING_WEBSITE", PERSISTENCE_RESERVE_MS);
 
@@ -707,23 +719,29 @@ export async function POST(req: NextRequest) {
       fetchAuxiliaryFile(baseUrl, "/robots.txt", { deadlineMs }),
       fetchAuxiliaryFile(baseUrl, "/sitemap.xml", { deadlineMs }),
     ]);
+    stageMetrics.fetchMs = Date.now() - tFetch;
 
     // 8. Cheerio DOM & Signal Parser
+    const tParse = Date.now();
     const parsedDoc = parseHtml(fetchResult.html, fetchResult.finalUrl);
+    stageMetrics.parseMs = Date.now() - tParse;
 
     // 9. Page-Type Detection (Deterministic classification)
     const pageType = detectPageType(parsedDoc, fetchResult.finalUrl);
 
     // 10. SEO, AEO, and GEO Deterministic Analyzers (Page-Type Aware)
     currentStage = "ANALYZING_SIGNALS";
+    const tAnalyze = Date.now();
     const checks = analyzeSeo(fetchResult, parsedDoc, robotsTxt, sitemapXml, pageType);
 
     // 10b. Deterministic page intelligence (measurable facts only — never
     // touches scores; the AI layer cannot see or mutate this block).
     const pageIntelligence = buildPageIntelligence(parsedDoc, fetchResult);
+    stageMetrics.analyzeMs = Date.now() - tAnalyze;
 
     // 11. Multi-Pillar Strict Scoring Engine — deductions, ceilings,
     // breakdown, confidence, priorities, signal matrix.
+    const tScore = Date.now();
     const {
       overallScore,
       scoreInterpretation,
@@ -758,11 +776,13 @@ export async function POST(req: NextRequest) {
         sitemapVerified: sitemapXml.exists || sitemapXml.status >= 400,
       }
     );
+    stageMetrics.scoreMs = Date.now() - tScore;
 
     // 12. AI Layer (Gemini is optional and shares the request deadline).
     // The AI call can never consume the whole Vercel runtime: a bounded
     // timeout falls back to deterministic output instead of failing.
     currentStage = "GENERATING_AI_INSIGHTS";
+    const tAi = Date.now();
     let aiInsightResult: { aiInsight: SeoAuditReport["aiInsight"]; recommendations: SeoAuditReport["recommendations"] };
 
     const aiBudgetMs = Math.min(MAX_AI_BUDGET_MS, remainingMs() - PERSISTENCE_RESERVE_MS);
@@ -816,6 +836,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { aiInsight, recommendations } = aiInsightResult;
+    stageMetrics.aiMs = Date.now() - tAi;
 
     // 13. Build Final Structured Report with Verified Canonical Identity
     const totalImgs = parsedDoc.images.length;
@@ -916,6 +937,7 @@ export async function POST(req: NextRequest) {
     // Firebase is not configured. The guest audit is consumed ONLY after a
     // successful, verified save.
     currentStage = "SAVING_REPORT";
+    const tSave = Date.now();
     persistenceState = "ANALYSIS_COMPLETE";
     requireBudget("SAVING_REPORT", PERSISTENCE_RESERVE_MS);
 
@@ -1038,6 +1060,11 @@ export async function POST(req: NextRequest) {
     }
 
     currentStage = "COMPLETE";
+    stageMetrics.saveMs = Date.now() - tSave;
+    stageMetrics.totalMs = Date.now() - auditStartedAtMs;
+    console.info(
+      `[audit] complete · id=${auditId} · ai=${aiInsight.isAvailable ? "gemini" : "fallback"} · fetchMs=${stageMetrics.fetchMs ?? 0} parseMs=${stageMetrics.parseMs ?? 0} analyzeMs=${stageMetrics.analyzeMs ?? 0} scoreMs=${stageMetrics.scoreMs ?? 0} aiMs=${stageMetrics.aiMs ?? 0} saveMs=${stageMetrics.saveMs ?? 0} totalMs=${stageMetrics.totalMs}`
+    );
 
     // Certification reconciliation — fail-open by design. It reads the
     // authoritative stored audit and computes eligibility server-side, so a

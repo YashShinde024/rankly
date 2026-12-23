@@ -3,6 +3,8 @@ import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { AccountView } from "@/components/auth/account-view";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Account | Rankly",
   description: "Your Rankly account.",

@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
 import { NextRequest } from "next/server";
-import { proxy } from "../src/proxy";
+import { proxy, config as proxyConfig } from "../src/proxy";
 import {
   buildContentSecurityPolicy,
+  buildStaticContentSecurityPolicy,
   CSP_NONCE_HEADER,
   CSP_PATHNAME_HEADER,
   FIREBASE_AUTH_CONNECT_ORIGINS,
@@ -130,5 +131,30 @@ describe("CSP proxy", () => {
     expect(requestPolicy).toContain("'nonce-");
     expect(requestPolicy).toBe(responsePolicy);
     expect(requestPath).toBe("/");
+  });
+
+  it("applies the nonce policy to document routes and excludes API/assets", () => {
+    const source = proxyConfig.matcher[0].source;
+    expect(source).toBe("/((?!api|_next/static|_next/image|favicon.ico).*)");
+  });
+});
+
+describe("buildStaticContentSecurityPolicy", () => {
+  const sampleHash = "sha256-ShBYXm0bozHwtpEyO5aFk2IZZCVLp+tJWaRlJgBgQhc=";
+  const policy = buildStaticContentSecurityPolicy([sampleHash, "invalid-token", sampleHash]);
+
+  it("allows same-origin chunks and exact hashes without strict-dynamic or unsafe script sources", () => {
+    const scriptSrc = policy.split("; ").find((d) => d.startsWith("script-src"))!;
+    expect(scriptSrc).toContain(`'${sampleHash}'`);
+    expect(scriptSrc).toContain("'self'");
+    expect(scriptSrc).not.toContain("'strict-dynamic'");
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    expect(scriptSrc).not.toContain("'unsafe-eval'");
+    expect(scriptSrc).not.toContain("invalid-token");
+  });
+
+  it("deduplicates repeated hashes", () => {
+    const matches = policy.match(new RegExp(sampleHash.replace(/[+/=]/g, "\\$&"), "g")) ?? [];
+    expect(matches.length).toBe(1);
   });
 });

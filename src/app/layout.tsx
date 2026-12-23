@@ -171,12 +171,9 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  // The per-request CSP nonce (issued by src/proxy.ts) must be stamped onto
-  // this inline JSON-LD script. Reading headers() also opts every route into
-  // dynamic rendering — required for nonce-based CSP (static HTML cannot
-  // contain a per-request nonce).
-  const requestHeaders = await headers();
-  const nonce = requestHeaders.get(CSP_NONCE_HEADER) ?? undefined;
+  // Until static CSP and third-party integrations are verified end to end,
+  // render documents per request with the nonce supplied by proxy.
+  const nonce = (await headers()).get(CSP_NONCE_HEADER) ?? undefined;
   return (
     <html lang="en" className="h-full antialiased">
       <head>

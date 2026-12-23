@@ -116,12 +116,18 @@ function getAdminApp(): App | null {
   }
 }
 
-/** Firestore instance, or null when Firebase is not configured (legacy fallback). */
+let cachedDb: Firestore | null = null;
+let cachedDbApp: App | null = null;
+
+/** Firestore instance (cached singleton), or null when Firebase is not configured. */
 export function getAdminDb(): Firestore | null {
   const app = getAdminApp();
   if (!app) return null;
+  if (cachedDb && cachedDbApp === app) return cachedDb;
   try {
-    return getFirestore(app);
+    cachedDb = getFirestore(app);
+    cachedDbApp = app;
+    return cachedDb;
   } catch (err) {
     console.error("[firebase/admin] Failed to get Firestore:", err);
     return null;

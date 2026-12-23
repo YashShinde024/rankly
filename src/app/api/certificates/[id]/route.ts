@@ -33,32 +33,40 @@ export async function GET(
       if (resolved.httpStatus === 503) {
         return NextResponse.json(
           { error: "Service unavailable", message: "Certificate verification is temporarily unavailable." },
-          { status: 503 }
+          { status: 503, headers: { "Cache-Control": "no-store" } }
         );
       }
       if (resolved.httpStatus === 410) {
         return NextResponse.json(
           { error: "Expired", message: "This certification has expired." },
-          { status: 410 }
+          { status: 410, headers: { "Cache-Control": "public, max-age=30, s-maxage=60" } }
         );
       }
       if (resolved.httpStatus === 409) {
         return NextResponse.json(
           { error: "Superseded", message: "This certification has been superseded." },
-          { status: 409 }
+          { status: 409, headers: { "Cache-Control": "public, max-age=30, s-maxage=60" } }
         );
       }
       return NextResponse.json(
         { error: "Not found", message: "No certificate found for this identifier." },
-        { status: 404 }
+        { status: 404, headers: { "Cache-Control": "public, max-age=15, s-maxage=30" } }
       );
     }
-    return NextResponse.json({ certificate: resolved.view }, { status: 200 });
+    return NextResponse.json(
+      { certificate: resolved.view },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "public, max-age=60, s-maxage=120, must-revalidate",
+        },
+      }
+    );
   } catch (err) {
     console.error("[certificate-api:diagnostic] code=SERVICE_UNAVAILABLE", err instanceof Error ? err.message : err);
     return NextResponse.json(
       { error: "Service unavailable", message: "Certificate verification is temporarily unavailable." },
-      { status: 503 }
+      { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

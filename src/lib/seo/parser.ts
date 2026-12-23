@@ -1,6 +1,9 @@
 import * as cheerio from "cheerio";
 import { HeadingItem, ParsedSeoDoc } from "@/types/audit";
 
+const QUESTION_RE =
+  /^(how|what|why|when|where|who|can|is|are|does|which|should|will)\b|\?$/i;
+
 export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
   const $ = cheerio.load(html);
 
@@ -25,59 +28,39 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
   const robotsMeta = $('meta[name="robots" i]').attr("content")?.trim() || undefined;
   const lang = $("html").attr("lang")?.trim() || undefined;
 
-  // 3. Headings & Heading Hierarchy Tree
+  // 3. Headings & Heading Hierarchy Tree (single DOM pass instead of 7)
   const h1s: string[] = [];
-  $("h1").each((_, el) => {
-    const text = $(el).text().trim();
-    if (text) h1s.push(text);
-  });
-
   const h2s: string[] = [];
-  $("h2").each((_, el) => {
-    const text = $(el).text().trim();
-    if (text) h2s.push(text);
-  });
-
   const h3s: string[] = [];
-  $("h3").each((_, el) => {
-    const text = $(el).text().trim();
-    if (text) h3s.push(text);
-  });
-
   const h4s: string[] = [];
-  $("h4").each((_, el) => {
-    const text = $(el).text().trim();
-    if (text) h4s.push(text);
-  });
-
   const h5s: string[] = [];
-  $("h5").each((_, el) => {
-    const text = $(el).text().trim();
-    if (text) h5s.push(text);
-  });
-
   const h6s: string[] = [];
-  $("h6").each((_, el) => {
-    const text = $(el).text().trim();
-    if (text) h6s.push(text);
-  });
-
   const allHeadingsInOrder: { tag: string; text: string }[] = [];
   const headingTree: HeadingItem[] = [];
+  let questionHeadingsCount = 0;
 
   $("h1, h2, h3, h4, h5, h6").each((_, el) => {
-    const tag = (el.tagName ? el.tagName.toLowerCase() : "h2") as HeadingItem["tag"];
-    const text = $(el).text().replace(/\s+/g, " ").trim();
-    if (text) {
-      allHeadingsInOrder.push({ tag, text });
-      const level = parseInt(tag.replace("h", ""), 10) || 2;
-      headingTree.push({ tag, text, level });
-    }
-  });
+    const rawTag = el.tagName ? el.tagName.toLowerCase() : "h2";
+    const tag = rawTag as HeadingItem["tag"];
+    const rawText = $(el).text();
+    const trimmed = rawText.trim();
+    if (!trimmed) return;
+    const normalized = rawText.replace(/\s+/g, " ").trim();
 
-  // Count question-oriented headings (AEO readiness)
-  const questionPattern = /^(how|what|why|when|where|who|can|is|are|does|which|should|will)\b|\?$/i;
-  const questionHeadingsCount = allHeadingsInOrder.filter((h) => questionPattern.test(h.text)).length;
+    switch (tag) {
+      case "h1": h1s.push(trimmed); break;
+      case "h2": h2s.push(trimmed); break;
+      case "h3": h3s.push(trimmed); break;
+      case "h4": h4s.push(trimmed); break;
+      case "h5": h5s.push(trimmed); break;
+      case "h6": h6s.push(trimmed); break;
+    }
+
+    allHeadingsInOrder.push({ tag, text: normalized });
+    const level = rawTag.charCodeAt(1) - 48; // '1'..'6' -> 1..6
+    headingTree.push({ tag, text: normalized, level: level >= 1 && level <= 6 ? level : 2 });
+    if (QUESTION_RE.test(normalized)) questionHeadingsCount++;
+  });
 
   // 4. Images & Alt Attributes (+ declared dimension attributes)
   const images: { src?: string; alt?: string; hasAlt: boolean; hasDimensions: boolean }[] = [];
@@ -160,28 +143,11 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
     $('meta[property="twitter:image" i]').attr("content")?.trim() ||
     undefined;
 
-  // 7. Schema.org JSON-LD Blocks & Schema Types
+  // 7. Schema.org JSON-LD Blocks & Schema Types (flatten once, reuse everywhere)
   const jsonLdBlocks: Record<string, unknown>[] = [];
+  const flattenedNodes: Record<string, unknown>[] = [];
   const schemaTypes: string[] = [];
   let invalidJsonLdCount = 0;
-
-  /** Recursively collect `sameAs` arrays (entity corroboration signals). */
-  const collectSameAs = (obj: unknown): number => {
-    if (!obj || typeof obj !== "object") return 0;
-    // Top-level JSON-LD arrays are valid structured data — walk each member.
-    if (Array.isArray(obj)) {
-      let n = 0;
-      for (const entry of obj) n += collectSameAs(entry);
-      return n;
-    }
-    let count = 0;
-    const rec = obj as Record<string, unknown>;
-    if (Array.isArray(rec.sameAs)) count += rec.sameAs.filter((u) => typeof u === "string").length;
-    if (Array.isArray(rec["@graph"])) {
-      for (const g of rec["@graph"]) count += collectSameAs(g);
-    }
-    return count;
-  };
 
   /** Flatten any JSON-LD node (object, @graph, or top-level array) into objects. */
   const flattenNodes = (obj: unknown): Record<string, unknown>[] => {
@@ -201,20 +167,18 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
       try {
         const parsed = JSON.parse(raw) as Record<string, unknown>;
         jsonLdBlocks.push(parsed);
-
-        const extractType = (obj: Record<string, unknown>) => {
-          if (!obj) return;
-          for (const node of flattenNodes(obj)) {
-            if (node["@type"]) {
-              if (Array.isArray(node["@type"])) {
-                schemaTypes.push(...(node["@type"] as string[]));
-              } else {
-                schemaTypes.push(node["@type"] as string);
-              }
+        const nodes = flattenNodes(parsed);
+        for (const node of nodes) {
+          flattenedNodes.push(node);
+          const nodeType = node["@type"];
+          if (nodeType) {
+            if (Array.isArray(nodeType)) {
+              schemaTypes.push(...(nodeType as string[]));
+            } else {
+              schemaTypes.push(nodeType as string);
             }
           }
-        };
-        extractType(parsed);
+        }
       } catch {
         // Structurally broken JSON-LD is itself a finding — counted, not ignored.
         invalidJsonLdCount++;
@@ -230,7 +194,15 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
     ["organization", "corporation", "localbusiness", "person", "brand"].includes(t)
   );
   const hasWebSiteSchema = typeList.includes("website") || typeList.includes("webpage");
-  const sameAsCount = jsonLdBlocks.reduce((acc, b) => acc + collectSameAs(b), 0);
+  // Count sameAs references directly over pre-flattened nodes (no re-traversal).
+  let sameAsCount = 0;
+  for (const node of flattenedNodes) {
+    if (Array.isArray(node.sameAs)) {
+      for (const u of node.sameAs) {
+        if (typeof u === "string") sameAsCount++;
+      }
+    }
+  }
   // ENTITY STRUCTURE FLAGS — breadcrumb & article coverage are tracked
   // separately so the report can distinguish "schema present" per type
   // instead of treating all schema equally.
@@ -323,8 +295,6 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
   // FAQ schema alone never substitutes for it.
   let answerBlocksCount = 0;
   const uncoveredQuestions: string[] = [];
-  const QUESTION_RE =
-    /^(how|what|why|when|where|who|can|is|are|does|which|should|will)\b|\?$/i;
   $("h1, h2, h3").each((_, el) => {
     const headingText = $(el).text().replace(/\s+/g, " ").trim();
     if (!headingText || !QUESTION_RE.test(headingText)) return;
@@ -353,34 +323,32 @@ export function parseHtml(html: string, baseUrl: string): ParsedSeoDoc {
   // FAQPage/QAPage data faithfully mirrors questions users can actually see.
   const cleanText = (s: string): string => s.replace(/\s+/g, " ").trim();
 
-  /** Question/answer pairs declared inside FAQPage/QAPage JSON-LD. */
+  /** Question/answer pairs declared inside FAQPage/QAPage JSON-LD (reuse flattenedNodes). */
   const faqSchemaEntries: { question: string; answer: string }[] = [];
-  for (const block of jsonLdBlocks) {
-    for (const node of flattenNodes(block)) {
-      const nodeType = String(node["@type"] ?? "").toLowerCase();
-      const entities: unknown[] = [];
-      if (nodeType === "faqpage" || nodeType === "qapage") {
-        const main = node.mainEntity;
-        if (Array.isArray(main)) entities.push(...main);
-        else if (main && typeof main === "object") entities.push(main);
-      } else if (nodeType === "question") {
-        entities.push(node);
-      }
-      for (const e of entities) {
-        if (!e || typeof e !== "object") continue;
-        const q = e as Record<string, unknown>;
-        const question = typeof q.name === "string" ? cleanText(q.name) : "";
-        let answer = "";
-        const accepted = q.acceptedAnswer;
-        const answerSources: unknown[] = Array.isArray(accepted) ? accepted : [accepted, q.suggestedAnswer];
-        for (const src of answerSources) {
-          if (src && typeof src === "object" && typeof (src as Record<string, unknown>).text === "string") {
-            answer = cleanText((src as Record<string, unknown>).text as string);
-            if (answer) break;
-          }
+  for (const node of flattenedNodes) {
+    const nodeType = String(node["@type"] ?? "").toLowerCase();
+    const entities: unknown[] = [];
+    if (nodeType === "faqpage" || nodeType === "qapage") {
+      const main = node.mainEntity;
+      if (Array.isArray(main)) entities.push(...main);
+      else if (main && typeof main === "object") entities.push(main);
+    } else if (nodeType === "question") {
+      entities.push(node);
+    }
+    for (const e of entities) {
+      if (!e || typeof e !== "object") continue;
+      const q = e as Record<string, unknown>;
+      const question = typeof q.name === "string" ? cleanText(q.name) : "";
+      let answer = "";
+      const accepted = q.acceptedAnswer;
+      const answerSources: unknown[] = Array.isArray(accepted) ? accepted : [accepted, q.suggestedAnswer];
+      for (const src of answerSources) {
+        if (src && typeof src === "object" && typeof (src as Record<string, unknown>).text === "string") {
+          answer = cleanText((src as Record<string, unknown>).text as string);
+          if (answer) break;
         }
-        if (question) faqSchemaEntries.push({ question, answer });
       }
+      if (question) faqSchemaEntries.push({ question, answer });
     }
   }
 

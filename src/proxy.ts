@@ -37,9 +37,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Document requests only — never API routes, static assets, or
-    // next/link prefetches (which don't render documents and would only
-    // waste a nonce).
+    // All documents require per-request nonces until static CSP is verified.
     {
       source: "/((?!api|_next/static|_next/image|favicon.ico).*)",
       missing: [

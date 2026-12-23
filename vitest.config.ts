@@ -10,7 +10,7 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     // Never pick up tests inside Kilo worktrees / build output.
-    exclude: ["**/node_modules/**", "**/.kilo/**", "**/.next/**", "**/dist/**"],
+    exclude: ["**/node_modules/**", "**/.kilo/**", "**/.security-readiness/**", "**/.next/**", "**/dist/**"],
   },
   resolve: {
     alias: {

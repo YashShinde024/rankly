@@ -70,7 +70,7 @@ export const CSP_NONCE_HEADER = "x-nonce";
 export const CSP_PATHNAME_HEADER = "x-rankly-pathname";
 
 /**
- * Builds the Content-Security-Policy header value for one request.
+ * Builds the Content-Security-Policy header value for one dynamic request.
  *
  * @param nonce  per-request base64 nonce (unpredictable, single-use)
  * @param isDev  development builds need 'unsafe-eval' (React dev overlays use
@@ -85,11 +85,39 @@ export function buildContentSecurityPolicy(nonce: string, isDev: boolean): strin
     ...(isDev ? ["'unsafe-eval'"] : []),
   ].join(" ");
 
+  return assembleCspHeader(scriptSrc);
+}
+
+/**
+ * Builds a strict, build-time hash-based Content-Security-Policy header value
+ * for statically prerendered public pages.
+ *
+ * Uses SHA-256 hashes of the exact inline runtime scripts emitted into the
+ * prerendered HTML and same-origin scripts. strict-dynamic would suppress
+ * self and block parser-inserted Next.js chunks without nonce or SRI.
+ */
+export function buildStaticContentSecurityPolicy(
+  scriptHashes: readonly string[],
+  isDev = false
+): string {
+  const uniqueHashes = Array.from(new Set(scriptHashes)).filter((h) =>
+    /^sha(?:256|384|512)-[A-Za-z0-9+/=]+$/.test(h)
+  );
+  const scriptSrc = [
+    "'self'",
+    ...uniqueHashes.map((h) => `'${h}'`),
+    ...(isDev ? ["'unsafe-eval'"] : []),
+  ].join(" ");
+
+  return assembleCspHeader(scriptSrc);
+}
+
+function assembleCspHeader(scriptSrc: string): string {
   return [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
     // React inline style attributes (style={{…}}) and Next.js inline <style>
-    // require 'unsafe-inline' for styles. Only script-src is nonce-gated.
+    // require 'unsafe-inline' for styles. Only script-src is nonce/hash-gated.
     "style-src 'self' 'unsafe-inline'",
     `connect-src 'self' ${FIREBASE_AUTH_CONNECT_ORIGINS.join(" ")} ${ADSTERRA_ORIGINS.join(" ")}`,
     // Avatars are custom uploads or deterministic initials; ad creatives may load images from bicea.org

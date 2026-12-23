@@ -4,6 +4,8 @@ import { Navbar } from "@/components/navbar/navbar";
 import { Footer } from "@/components/footer/footer";
 import { MyReportsView } from "@/components/reports/my-reports-view";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "My Reports | Rankly",
   description: "Your Rankly website visibility reports.",
